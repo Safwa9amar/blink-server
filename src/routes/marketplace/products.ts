@@ -3,6 +3,7 @@ import {
   normalizeStoreMenu,
   productSearchFilter,
 } from "../../lib/store-categories";
+import { canSeeCatalog, loadStoreAccess, viewerFromContext } from "../../lib/store-access";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { listStoreProductsSchema, StoreProductListResponse } from "../../validators/marketplace";
@@ -31,12 +32,16 @@ app.openapi(route, async (c) => {
 
   const { data: store } = await supabaseAdmin
     .from("stores")
-    .select("id")
+    .select("id, owner_id, visibility")
     .eq("id", id)
     .eq("status", "active")
     .maybeSingle();
   if (!store) {
     return c.json({ error: "Store not found" }, 404);
+  }
+  // Private store without access: an empty page, like a store with no products.
+  if (!canSeeCatalog(await loadStoreAccess(store, viewerFromContext(c)))) {
+    return c.json({ products: [], pagination: { page, limit, total: 0 } }, 200);
   }
 
   const filters: string[] = [];

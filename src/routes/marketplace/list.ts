@@ -1,5 +1,6 @@
 import { storeDeliveryModes } from "../../lib/pricing/store-quote";
 import { slugsMatching, toStorefront } from "../../lib/store-categories";
+import { accessMapFor, viewerFromContext } from "../../lib/store-access";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { listStoresSchema, StoreListResponse } from "../../validators/marketplace";
@@ -41,8 +42,22 @@ app.openapi(route, async (c) => {
     return c.json({ error: error.message }, 400);
   }
 
-  const modes = await storeDeliveryModes(data ?? []);
-  return c.json({ stores: (data ?? []).map((s) => ({ ...toStorefront(s), delivery_fee_mode: modes.get(s.id) ?? ("merchant" as const) })) }, 200);
+  // Private stores stay listed (locked) — each card says what the viewer may do.
+  const rows = data ?? [];
+  const [access, modes] = await Promise.all([
+    accessMapFor(rows, viewerFromContext(c)),
+    storeDeliveryModes(rows),
+  ]);
+  const now = new Date();
+  return c.json(
+    {
+      stores: rows.map((s) => ({
+        ...toStorefront(s, now, access.get(s.id)),
+        delivery_fee_mode: modes.get(s.id) ?? ("merchant" as const),
+      })),
+    },
+    200
+  );
 });
 
 export default app;

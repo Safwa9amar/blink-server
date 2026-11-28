@@ -56,7 +56,7 @@ export const StoreProductSchema = rowSchema(storeProducts, "StoreProduct")
   .openapi("StoreProduct");
 export const StoreSchema = rowSchema(stores, "StoreRow")
   // Server-only (staff reviewer ids): stripped from every customer / merchant response.
-  .omit({ document_review: true })
+  .omit({ document_review: true, invite_code: true })
   .openapi("StoreRow")
   .extend({
     delivery_fee_mode: z.enum(["merchant", "distance"]).optional().openapi({
@@ -69,8 +69,15 @@ export const StoreSchema = rowSchema(stores, "StoreRow")
         "While closed: when the weekly schedule next opens (ISO). Null when open, or closed until the merchant reopens.",
     }),
   })
-  .openapi("Store");
-export const StoreWithProductsSchema = StoreSchema.extend({
+  .openapi("StoreBase");
+/** A store as customers see it: the base row plus what the viewer may do with it. */
+export const StorefrontSchema = StoreSchema.extend({
+  access: z.enum(["owner", "public", "member", "pending", "declined", "blocked", "none"]).openapi({
+    description:
+      "The viewer's access: owner / public / member can see the catalog; none / pending / declined / blocked see a locked private store",
+  }),
+}).openapi("Store");
+export const StoreWithProductsSchema = StorefrontSchema.extend({
   products: z.array(StoreProductSchema).optional().openapi({
     description: "Every available product — absent with `?products=false`",
   }),
@@ -88,8 +95,13 @@ export const StoreResponse = z
 export const StoreProductListResponse = z
   .object({ products: z.array(StoreProductSchema), pagination: PaginationSchema })
   .openapi("StoreProductListResponse");
+export const LookupProductSchema = StoreProductSchema.extend({
+  price: z.number().nullable().openapi({
+    description: "Null (with `is_available: false`) when the product belongs to a private store the viewer can't see",
+  }),
+}).openapi("LookupProduct");
 export const LookupProductsResponse = z
-  .object({ products: z.array(StoreProductSchema) })
+  .object({ products: z.array(LookupProductSchema) })
   .openapi("LookupProductsResponse");
 
 // ─── Packs (src/lib/pack-pricing.ts CustomerPack) ───────────────────

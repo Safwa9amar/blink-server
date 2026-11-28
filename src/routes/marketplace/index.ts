@@ -7,6 +7,7 @@ import products from "./products";
 import productsLookup from "./products-lookup";
 import packs from "./packs";
 import branchSuggestion from "./branch-suggestion";
+import storeAccess from "./store-access";
 
 const app = router();
 
@@ -21,5 +22,6 @@ app.route("/", products);
 app.route("/", productsLookup);
 app.route("/", packs);
 app.route("/", branchSuggestion);
+app.route("/", storeAccess);
 
 export default app;

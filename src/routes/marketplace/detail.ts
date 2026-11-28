@@ -1,5 +1,6 @@
 import { storeDeliveryModes } from "../../lib/pricing/store-quote";
 import { normalizeStoreMenu, toStorefront } from "../../lib/store-categories";
+import { canSeeCatalog, loadStoreAccess, viewerFromContext } from "../../lib/store-access";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { getStoreSchema, StoreResponse } from "../../validators/marketplace";
@@ -45,11 +46,25 @@ app.openapi(route, async (c) => {
   // Merchant-managed stores name categories freely — map them onto the
   // menu-category ids the app filters by.
   const { products: rows, ...row } = data;
+  // Private store without access: the profile only — no menu, no products.
+  const access = await loadStoreAccess(row, viewerFromContext(c));
+  if (!canSeeCatalog(access)) {
+    return c.json(
+      {
+        store: {
+          ...toStorefront(row, new Date(), access),
+          menu_categories: [],
+          ...(withProducts ? { products: [] } : {}),
+        },
+      },
+      200
+    );
+  }
   const { menu, products } = normalizeStoreMenu(row.menu_categories, rows ?? []);
   return c.json(
     {
       store: {
-        ...toStorefront(row),
+        ...toStorefront(row, new Date(), access),
         delivery_fee_mode: (await storeDeliveryModes([row])).get(row.id) ?? ("merchant" as const),
         menu_categories: menu,
         ...(withProducts ? { products } : {}),

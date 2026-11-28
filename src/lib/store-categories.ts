@@ -3,6 +3,7 @@
 // stores.menu_categories[].id == store_products.menu_category. These helpers
 // keep the two in step.
 import { withoutPriceAttribution } from "./price-history";
+import type { StoreAccess } from "./store-access";
 
 /** Stable id for a category name ("Fresh Produce" → "fresh-produce"). */
 export function categorySlug(name: string, fallback = "other"): string {
@@ -180,6 +181,7 @@ type StoreLike = {
   opening_hours?: string | null;
   hours?: unknown;
   manual_override?: boolean;
+  visibility?: "public" | "private" | null;
 };
 
 export type StoreOpenState = {
@@ -222,6 +224,8 @@ export const PRIVATE_STORE_FIELDS = [
   "document_review",
   "review_note",
   "weekly_goal",
+  // The key to a private store: only the owner reads it (GET .../invite-link).
+  "invite_code",
 ] as const;
 export type PrivateStoreField = (typeof PRIVATE_STORE_FIELDS)[number];
 
@@ -240,14 +244,18 @@ export function stripPrivateStoreFields<S extends object>(row: S): Omit<S, Priva
  */
 export function toStorefront<S extends StoreLike>(
   store: S,
-  now = new Date()
-): Omit<S, PrivateStoreField> & StoreOpenState & { is_supermarket: boolean } {
+  now = new Date(),
+  access: StoreAccess = "public"
+): Omit<S, PrivateStoreField> &
+  StoreOpenState & { is_supermarket: boolean; visibility: "public" | "private"; access: StoreAccess } {
   const category_slugs = marketplaceSlugs(store.category_slugs);
   const hours = scheduleOf(store.hours);
   return {
     ...stripPrivateStoreFields(store),
     category_slugs,
     is_supermarket: !!store.is_supermarket || category_slugs.includes("supermarket"),
+    visibility: store.visibility ?? "public",
+    access,
     // From the full row: the schedule and the merchant's manual override.
     ...storeOpenState(store, now),
     ...(hours ? { opening_hours: store.opening_hours ?? todayLabel(hours, localNow(now).day) } : {}),

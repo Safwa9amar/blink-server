@@ -1,4 +1,6 @@
 import { normalizeStoreMenu } from "../../lib/store-categories";
+import { accessMapFor, viewerFromContext } from "../../lib/store-access";
+import { applyLookupAccess } from "../../lib/store-gating";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { LookupProductsResponse, lookupProductsSchema } from "../../validators/marketplace";
@@ -26,7 +28,7 @@ app.openapi(route, async (c) => {
   // products, manual merchant products only once staff approved them.
   const { data, error } = await supabaseAdmin
     .from("store_products")
-    .select("*, store:stores!inner(status)")
+    .select("*, store:stores!inner(status, owner_id, visibility)")
     .in("id", ids)
     .eq("is_available", true)
     .eq("review_status", "approved")
@@ -35,9 +37,17 @@ app.openapi(route, async (c) => {
     return c.json({ error: error.message }, 400);
   }
 
+  const stores = new Map<string, { id: string; owner_id: string | null; visibility: "public" | "private" }>();
+  for (const row of data ?? []) {
+    const s = row.store as { owner_id: string | null; visibility: "public" | "private" };
+    stores.set(row.store_id, { id: row.store_id, owner_id: s.owner_id, visibility: s.visibility });
+  }
+  const access = await accessMapFor([...stores.values()], viewerFromContext(c));
+
   const rows = (data ?? []).map(({ store: _store, ...product }) => product);
   const { products } = normalizeStoreMenu(null, rows);
-  return c.json({ products }, 200);
+  // Products of a private store the viewer can't see come back unorderable, with no price.
+  return c.json({ products: applyLookupAccess(products, access) }, 200);
 });
 
 export default app;

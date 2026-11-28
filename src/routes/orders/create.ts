@@ -9,6 +9,7 @@ import { quoteStoreDelivery, type StoreDeliveryResult } from "../../lib/pricing/
 import { priceCourierCoupon } from "../courier/shared";
 import { createNotification } from "../../lib/notifications";
 import { withoutOffer } from "../../lib/rider-offer";
+import { canSeeCatalog, loadStoreAccess, viewerFromContext } from "../../lib/store-access";
 import { storeOpenState } from "../../lib/store-categories";
 import { packStockUsage, priceStoreOrder, type CustomerPack, type PricedOrderLine } from "../../lib/pack-pricing";
 import { priceProductLines, productStockUsage } from "../../lib/product-pricing";
@@ -70,7 +71,7 @@ app.openapi(route, async (c) => {
   if (body.store_id) {
     const { data: store } = await supabaseAdmin
       .from("stores")
-      .select("name, owner_id, status, is_open, hours, manual_override, delivery_fee, latitude, longitude")
+      .select("id, name, owner_id, visibility, status, is_open, hours, manual_override, delivery_fee, latitude, longitude")
       .eq("id", body.store_id)
       .maybeSingle();
     if (!store || store.status !== "active") {
@@ -78,6 +79,10 @@ app.openapi(route, async (c) => {
     }
     if (!storeOpenState(store).is_open) {
       return c.json({ error: `Store closed: ${store.name} is closed right now` }, 400);
+    }
+    // Private stores only take orders from their customers (the app matches "Store private:").
+    if (!canSeeCatalog(await loadStoreAccess(store, viewerFromContext(c)))) {
+      return c.json({ error: `Store private: ${store.name} only takes orders from its customers` }, 400);
     }
     storeOwnerId = store.owner_id;
     storeDeliveryFee = Number(store.delivery_fee ?? 0);

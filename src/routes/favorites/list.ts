@@ -1,6 +1,8 @@
 import { storeDeliveryModes } from "../../lib/pricing/store-quote";
 import { withoutPriceAttribution } from "../../lib/price-history";
 import { toStorefront } from "../../lib/store-categories";
+import { accessMapFor, viewerFromContext } from "../../lib/store-access";
+import { filterVisibleByStore } from "../../lib/store-gating";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { FavoriteListResponse } from "../../validators/favorites";
@@ -38,17 +40,27 @@ app.openapi(route, async (c) => {
       ? supabaseAdmin.from("stores").select("*").in("id", storeIds).eq("status", "active")
       : Promise.resolve({ data: [] as any[] }),
     productIds.length
-      ? supabaseAdmin.from("store_products").select("*, store:stores(name)").in("id", productIds)
+      ? supabaseAdmin.from("store_products").select("*, store:stores(name, owner_id, visibility)").in("id", productIds)
       : Promise.resolve({ data: [] as any[] }),
   ]);
 
   // Dangling ids (deleted store/product) drop out here.
-  const modes = await storeDeliveryModes(stores.data ?? []);
+  // Store targets stay (locked cards); products of stores the viewer can't see drop out.
+  const productStores = new Map<string, { id: string; owner_id: string | null; visibility: "public" | "private" }>();
+  for (const p of products.data ?? []) {
+    if (p.store) productStores.set(p.store_id, { id: p.store_id, ...p.store });
+  }
+  const [access, modes] = await Promise.all([
+    accessMapFor([...(stores.data ?? []), ...productStores.values()], viewerFromContext(c)),
+    storeDeliveryModes(stores.data ?? []),
+  ]);
+  const now = new Date();
   const storeRows = (stores.data ?? []).map((s: any) => ({
-    ...toStorefront(s),
+    ...toStorefront(s, now, access.get(s.id)),
     delivery_fee_mode: modes.get(s.id) ?? ("merchant" as const),
   }));
-  const productRows = (products.data ?? []).map(({ store, ...p }: any) => ({
+  const visibleProducts = filterVisibleByStore(products.data ?? [], (p: any) => p.store_id, access);
+  const productRows = visibleProducts.map(({ store, ...p }: any) => ({
     ...withoutPriceAttribution(p),
     store_name: store?.name ?? "",
   }));

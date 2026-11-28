@@ -65,6 +65,8 @@ export async function buildStrategy(merchantId: string, store: StoreRow) {
         .from("stores")
         .select("id, rating, category_slugs")
         .eq("status", "active")
+        // Private stores are never part of another merchant's benchmark.
+        .eq("visibility", "public")
         .neq("id", store.id),
       packNamesByStore([store.id]),
       supabaseAdmin
@@ -170,9 +172,11 @@ export async function buildStrategy(merchantId: string, store: StoreRow) {
   const { data: market } = libIds.length
     ? await supabaseAdmin
         .from("store_products")
-        .select("library_product_id, price")
+        .select("library_product_id, price, store:stores!inner(visibility)")
         .in("library_product_id", libIds)
         .neq("store_id", store.id)
+        // Prices of private stores stay private.
+        .eq("store.visibility", "public")
     : { data: [] as { library_product_id: string; price: number }[] };
   const marketAvg = new Map<string, number>();
   const grouped = new Map<string, number[]>();

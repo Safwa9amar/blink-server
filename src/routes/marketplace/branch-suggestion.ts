@@ -8,6 +8,8 @@ import {
   type CartLine,
   withQuotedFees,
 } from "../../lib/branch-suggestion";
+import { accessMapFor, viewerFromContext } from "../../lib/store-access";
+import { canSeeStore } from "../../lib/store-gating";
 import { storeOpenState } from "../../lib/store-categories";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
@@ -63,8 +65,9 @@ app.openapi(route, async (c) => {
 
   const { data: storeRows } = await supabaseAdmin
     .from("stores")
-    .select("id, name, owner_id, wilaya, latitude, longitude, delivery_fee, status, is_open, hours, manual_override")
+    .select("id, name, owner_id, visibility, wilaya, latitude, longitude, delivery_fee, status, is_open, hours, manual_override")
     .in("id", storeIds);
+  const access = await accessMapFor(storeRows ?? [], viewerFromContext(c));
   const baseStores = new Map<string, BranchStore>(
     (storeRows ?? []).map((s) => [
       s.id,
@@ -73,7 +76,7 @@ app.openapi(route, async (c) => {
         name: s.name,
         owner_id: s.owner_id,
         delivery_fee: Number(s.delivery_fee) || 0,
-        open: s.status === "active" && storeOpenState(s).is_open,
+        open: s.status === "active" && storeOpenState(s).is_open && canSeeStore(access, s.id),
       },
     ])
   );

@@ -158,12 +158,14 @@ describe("store privacy", () => {
     document_review: { nif: { status: "approved", reviewed_by: "staff-7" } },
     review_note: "Owner called — RC scan blurry, accepted anyway",
     weekly_goal: 50000,
+    invite_code: "secret",
   };
 
-  it("lists exactly the four private columns", () => {
+  it("lists exactly the private columns", () => {
     assert.deepEqual([...PRIVATE_STORE_FIELDS].sort(), [
       "document_review",
       "documents",
+      "invite_code",
       "review_note",
       "weekly_goal",
     ]);
@@ -172,7 +174,7 @@ describe("store privacy", () => {
   it("stripPrivateStoreFields drops them and keeps every other column", () => {
     const out = stripPrivateStoreFields(row);
     for (const key of PRIVATE_STORE_FIELDS) assert.equal(key in out, false, key);
-    const { documents, document_review, review_note, weekly_goal, ...rest } = row;
+    const { documents, document_review, review_note, weekly_goal, invite_code, ...rest } = row;
     assert.deepEqual(out, rest);
     // The input row is left alone.
     assert.equal(row.weekly_goal, 50000);
