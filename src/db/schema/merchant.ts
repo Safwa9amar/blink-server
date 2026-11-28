@@ -61,7 +61,7 @@ export const storePacks = pgTable(
     index("idx_store_packs_store").on(t.storeId),
     pgPolicy("store_packs_select_all", {
       for: "select",
-      using: sql`auth.role() = 'authenticated'`,
+      using: sql`auth.role() = 'authenticated' AND EXISTS (SELECT 1 FROM stores s WHERE s.id = store_id AND (s.visibility = 'public' OR s.owner_id = auth.uid() OR EXISTS (SELECT 1 FROM store_customers c WHERE c.store_id = s.id AND c.user_id = auth.uid() AND c.status = 'member')))`,
     }),
   ]
 );

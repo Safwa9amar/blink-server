@@ -26,6 +26,10 @@ const money = (name: string) => numeric(name, { precision: 10, scale: 2 }).$type
 
 // `under_review` = merchant-created, awaiting staff approval (00035_merchant.sql).
 export const storeStatus = pgEnum("store_status", ["active", "inactive", "under_review"]);
+// Private stores show their card to everyone, their catalog only to members.
+export const storeVisibility = pgEnum("store_visibility", ["public", "private"]);
+export const storeCustomerStatus = pgEnum("store_customer_status", ["member", "pending", "declined", "blocked"]);
+export const storeCustomerSource = pgEnum("store_customer_source", ["phone", "request", "link"]);
 // Manual merchant products need staff review before customers see them.
 export const productReviewStatus = pgEnum("product_review_status", [
   "approved",
@@ -151,6 +155,11 @@ export const stores = pgTable(
     // src/lib/store-documents.ts). Server-written only; never sent to the
     // merchant raw (they get the computed `documents_status`).
     documentReview: jsonb("document_review").$type<StoreDocumentReview>().notNull().default({}),
+    // Private stores show their card to everyone but their catalog only to
+    // members (store_customers). 20261128120000_private_stores.sql
+    visibility: storeVisibility("visibility").notNull().default("public"),
+    // Invite link / QR code; null until first requested, replaced on reset.
+    inviteCode: text("invite_code").unique(),
     ...timestamps,
   },
   (t) => [
@@ -209,7 +218,7 @@ export const storeProducts = pgTable(
     index("idx_store_products_store").on(t.storeId),
     pgPolicy("store_products_select_all", {
       for: "select",
-      using: sql`auth.role() = 'authenticated'`,
+      using: sql`auth.role() = 'authenticated' AND EXISTS (SELECT 1 FROM stores s WHERE s.id = store_id AND (s.visibility = 'public' OR s.owner_id = auth.uid() OR EXISTS (SELECT 1 FROM store_customers c WHERE c.store_id = s.id AND c.user_id = auth.uid() AND c.status = 'member')))`,
     }),
   ]
 );

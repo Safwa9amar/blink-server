@@ -20,12 +20,12 @@ import {
   updateDriverSchema,
 } from "../../validators/merchant";
 import { deliveriesByRider, fullName, IN_DELIVERY, usersById } from "./orders-shared";
+import { phoneKey } from "../../lib/phone-key";
 import { ownedStore } from "./shared";
 
 const app = router();
 
-/** Last 9 digits — matches 0555…, +213555…, 213 555… alike. */
-export const phoneKey = (phone: string) => phone.replace(/\D/g, "").slice(-9);
+export { phoneKey };
 
 async function toDrivers(rows: Record<string, any>[]) {
   const riderIds = rows.map((r) => r.rider_user_id).filter(Boolean);
