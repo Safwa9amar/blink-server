@@ -2,7 +2,7 @@ import { marketplaceSlugs } from "../../lib/store-categories";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { MerchantStoreResponse, updateMerchantStoreSchema } from "../../validators/merchant";
-import { normalizeStore, ownedStore, storeSalesStats } from "./shared";
+import { normalizeStore, ownedStore, storeCustomerCounts, storeSalesStats } from "./shared";
 
 const app = router();
 
@@ -68,8 +68,8 @@ app.openapi(route, async (c) => {
     return c.json({ error: error?.message ?? "Store not found" }, 400);
   }
 
-  const stats = await storeSalesStats([id]);
-  return c.json({ store: { ...normalizeStore(data), ...stats.get(id)! } as any }, 200);
+  const [stats, customers] = await Promise.all([storeSalesStats([id]), storeCustomerCounts([id])]);
+  return c.json({ store: { ...normalizeStore(data), ...stats.get(id)!, ...customers.get(id)! } as any }, 200);
 });
 
 export default app;

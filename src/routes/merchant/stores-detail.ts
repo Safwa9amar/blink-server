@@ -1,6 +1,6 @@
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { MerchantStoreResponse } from "../../validators/merchant";
-import { normalizeStore, ownedStore, storeSalesStats } from "./shared";
+import { normalizeStore, ownedStore, storeCustomerCounts, storeSalesStats } from "./shared";
 
 const app = router();
 
@@ -26,8 +26,8 @@ app.openapi(route, async (c) => {
   const store = await ownedStore(user.id, id);
   if (!store) return c.json({ error: "Store not found" }, 404);
 
-  const stats = await storeSalesStats([id]);
-  return c.json({ store: { ...normalizeStore(store), ...stats.get(id)! } as any }, 200);
+  const [stats, customers] = await Promise.all([storeSalesStats([id]), storeCustomerCounts([id])]);
+  return c.json({ store: { ...normalizeStore(store), ...stats.get(id)!, ...customers.get(id)! } as any }, 200);
 });
 
 export default app;

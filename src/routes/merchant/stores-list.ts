@@ -1,6 +1,6 @@
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { MerchantStoreListResponse } from "../../validators/merchant";
-import { normalizeStore, ownedStores, storeSalesStats } from "./shared";
+import { normalizeStore, ownedStores, storeCustomerCounts, storeSalesStats } from "./shared";
 
 const app = router();
 
@@ -21,11 +21,12 @@ const route = createRoute({
 app.openapi(route, async (c) => {
   const user = c.get("user");
   const stores = await ownedStores(user.id);
-  const stats = await storeSalesStats(stores.map((s) => s.id));
+  const ids = stores.map((s) => s.id);
+  const [stats, customers] = await Promise.all([storeSalesStats(ids), storeCustomerCounts(ids)]);
 
   return c.json(
     {
-      stores: stores.map((s) => ({ ...normalizeStore(s), ...stats.get(s.id)! })) as any,
+      stores: stores.map((s) => ({ ...normalizeStore(s), ...stats.get(s.id)!, ...customers.get(s.id)! })) as any,
     },
     200
   );

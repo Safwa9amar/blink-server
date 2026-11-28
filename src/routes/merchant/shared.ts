@@ -231,6 +231,25 @@ export async function storeSalesStats(storeIds: string[]) {
   return stats;
 }
 
+/** Members and pending requests per store, in one query. */
+export async function storeCustomerCounts(storeIds: string[]) {
+  const counts = new Map<string, { customers_count: number; requests_count: number }>();
+  for (const id of storeIds) counts.set(id, { customers_count: 0, requests_count: 0 });
+  if (!storeIds.length) return counts;
+  const { data } = await supabaseAdmin
+    .from("store_customers")
+    .select("store_id, status")
+    .in("store_id", storeIds)
+    .in("status", ["member", "pending"]);
+  for (const r of (data ?? []) as { store_id: string; status: string }[]) {
+    const c = counts.get(r.store_id);
+    if (!c) continue;
+    if (r.status === "member") c.customers_count += 1;
+    else c.requests_count += 1;
+  }
+  return counts;
+}
+
 /** Merchant's net from an order: goods subtotal (delivery/service fees are Blink's). */
 export const orderSale = (o: Pick<StoreOrder, "subtotal">) => o.subtotal;
 

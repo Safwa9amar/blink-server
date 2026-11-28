@@ -37,6 +37,7 @@ import ordersAssign from "./orders-assign";
 import ordersOffer from "./orders-offer";
 import ordersReply from "./orders-reply";
 import drivers from "./drivers";
+import customers from "./customers";
 import categories from "./categories";
 import strategy from "./strategy";
 
@@ -77,6 +78,7 @@ app.route("/", ordersReply);
 app.route("/", ordersDetail);
 app.route("/", ordersAction);
 app.route("/", drivers);
+app.route("/", customers);
 app.route("/", categories);
 app.route("/", strategy);
 app.route("/", earnings);

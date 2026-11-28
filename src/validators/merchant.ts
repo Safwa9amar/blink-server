@@ -75,6 +75,9 @@ export const updateMerchantStoreSchema = z
     delivery_fee: z.number().nonnegative().optional(),
     min_order: z.number().nonnegative().optional(),
     delivery_time: z.string().nullable().optional(),
+    visibility: z.enum(["public", "private"]).optional().openapi({
+      description: "private: the store card shows to everyone, its catalog only to members (store_customers)",
+    }),
   })
   .openapi("UpdateMerchantStoreBody");
 
@@ -116,6 +119,8 @@ export const MerchantStoreSchema = z.object(StoreSchema.shape).extend({
   }),
   total_sales: z.number(),
   orders_count: z.number().int(),
+  customers_count: z.number().int().openapi({ description: "Members of a private store" }),
+  requests_count: z.number().int().openapi({ description: "Pending access requests" }),
 }).openapi("MerchantStore");
 
 export const MerchantStoreListResponse = z
