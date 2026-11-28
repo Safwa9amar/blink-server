@@ -3,7 +3,7 @@
 // stores.menu_categories[].id == store_products.menu_category. These helpers
 // keep the two in step.
 import { withoutPriceAttribution } from "./price-history";
-import type { StoreAccess } from "./store-access";
+import { canSeeCatalog, type StoreAccess } from "./store-access";
 
 /** Stable id for a category name ("Fresh Produce" → "fresh-produce"). */
 export function categorySlug(name: string, fallback = "other"): string {
@@ -224,8 +224,6 @@ export const PRIVATE_STORE_FIELDS = [
   "document_review",
   "review_note",
   "weekly_goal",
-  // The key to a private store: only the owner reads it (GET .../invite-link).
-  "invite_code",
 ] as const;
 export type PrivateStoreField = (typeof PRIVATE_STORE_FIELDS)[number];
 
@@ -252,6 +250,8 @@ export function toStorefront<S extends StoreLike>(
   const hours = scheduleOf(store.hours);
   return {
     ...stripPrivateStoreFields(store),
+    // A locked store's menu category names are catalog content: hidden until access.
+    ...(canSeeCatalog(access) ? {} : { menu_categories: [] }),
     category_slugs,
     is_supermarket: !!store.is_supermarket || category_slugs.includes("supermarket"),
     visibility: store.visibility ?? "public",

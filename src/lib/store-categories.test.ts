@@ -130,6 +130,16 @@ describe("toStorefront", () => {
     assert.deepEqual(out.category_slugs, ["grocery", "supermarket"]);
     assert.equal(out.is_supermarket, true);
   });
+
+  it("hides menu category names of a locked store, keeps category_slugs", () => {
+    const store = { category_slugs: ["grocery"], menu_categories: [{ id: "c1", name: "Secret" }], visibility: "private" as const };
+    const locked = toStorefront(store, at("2026-10-10T10:00:00Z"), "none");
+    assert.deepEqual((locked as any).menu_categories, []);
+    assert.ok(locked.category_slugs.includes("grocery"));
+    for (const a of ["member", "owner", "public"] as const) {
+      assert.equal((toStorefront(store, at("2026-10-10T10:00:00Z"), a) as any).menu_categories.length, 1, a);
+    }
+  });
 });
 
 describe("store privacy", () => {
@@ -158,14 +168,12 @@ describe("store privacy", () => {
     document_review: { nif: { status: "approved", reviewed_by: "staff-7" } },
     review_note: "Owner called — RC scan blurry, accepted anyway",
     weekly_goal: 50000,
-    invite_code: "secret",
   };
 
   it("lists exactly the private columns", () => {
     assert.deepEqual([...PRIVATE_STORE_FIELDS].sort(), [
       "document_review",
       "documents",
-      "invite_code",
       "review_note",
       "weekly_goal",
     ]);
@@ -174,7 +182,7 @@ describe("store privacy", () => {
   it("stripPrivateStoreFields drops them and keeps every other column", () => {
     const out = stripPrivateStoreFields(row);
     for (const key of PRIVATE_STORE_FIELDS) assert.equal(key in out, false, key);
-    const { documents, document_review, review_note, weekly_goal, invite_code, ...rest } = row;
+    const { documents, document_review, review_note, weekly_goal, ...rest } = row;
     assert.deepEqual(out, rest);
     // The input row is left alone.
     assert.equal(row.weekly_goal, 50000);

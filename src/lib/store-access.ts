@@ -29,6 +29,10 @@ const RANK: Record<StoreCustomerStatus, number> = { blocked: 4, member: 3, pendi
 export const pickStrongerStatus = (a: StoreCustomerStatus, b: StoreCustomerStatus) =>
   RANK[a] >= RANK[b] ? a : b;
 
+/** Did the lazy phone claim update actually take the row (no error AND a row came back)? */
+export const claimOutcome = (error: unknown, updatedRows: number): "claimed" | "reread" =>
+  !error && updatedRows > 0 ? "claimed" : "reread";
+
 /** The status an owner action leads to, "delete" to drop the row, null when invalid for `current`. */
 export function nextStatusForAction(
   current: StoreCustomerStatus,
@@ -97,16 +101,18 @@ export async function loadViewerStoreStatuses(
   for (const r of (unclaimed ?? []) as Row[]) {
     const existing = mine.get(r.store_id);
     if (!existing) {
-      const { error } = await supabaseAdmin
+      const { data: claimed, error } = await supabaseAdmin
         .from("store_customers")
         .update({ user_id: viewer.id })
         .eq("id", r.id)
-        .is("user_id", null);
-      if (!error) {
+        .is("user_id", null)
+        .select("id");
+      if (claimOutcome(error, claimed?.length ?? 0) === "claimed") {
         out.set(r.store_id, r.status);
         continue;
       }
-      // Lost a race with a concurrent claim: fall through to the merge path.
+      // Nothing was claimed (lost a race, or the row changed/vanished): never
+      // trust the unclaimed row's status. Use the viewer's own row, if any.
       const { data: now } = await supabaseAdmin
         .from("store_customers")
         .select("id, store_id, user_id, status")
@@ -121,7 +127,7 @@ export async function loadViewerStoreStatuses(
     if (stronger !== keep.status) {
       await supabaseAdmin.from("store_customers").update({ status: stronger }).eq("id", keep.id);
     }
-    await supabaseAdmin.from("store_customers").delete().eq("id", r.id);
+    await supabaseAdmin.from("store_customers").delete().eq("id", r.id).is("user_id", null);
     out.set(r.store_id, stronger);
   }
   return out;

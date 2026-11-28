@@ -1,3 +1,5 @@
+import { canSeePromotion, promotionAccessMap } from "../../lib/promotion-gating";
+import { viewerFromContext } from "../../lib/store-access";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { PromotionResponse } from "../../validators/promotions";
@@ -26,6 +28,10 @@ app.openapi(route, async (c) => {
     .maybeSingle();
 
   if (error || !data) {
+    return c.json({ error: "Promotion not found" }, 404);
+  }
+
+  if (data.store_id && !canSeePromotion(data, await promotionAccessMap([data], viewerFromContext(c)))) {
     return c.json({ error: "Promotion not found" }, 404);
   }
 

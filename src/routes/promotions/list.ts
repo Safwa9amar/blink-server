@@ -1,4 +1,6 @@
 import { type PromotionUsage, promotionAvailability } from "../../lib/coupons";
+import { filterVisiblePromotions, promotionAccessMap } from "../../lib/promotion-gating";
+import { viewerFromContext } from "../../lib/store-access";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { listPromotionsSchema, PromotionListResponse } from "../../validators/promotions";
@@ -37,11 +39,13 @@ app.openapi(route, async (c) => {
     return c.json({ error: error.message }, 400);
   }
 
+  const access = await promotionAccessMap(data ?? [], viewerFromContext(c));
+  const visible = filterVisiblePromotions(data ?? [], access);
   const activated = new Set((held ?? []).map((r) => r.promotion_id));
   // Only capped promotions need usage; if that lookup fails, hide them (fail closed).
   const usage = new Map<string, PromotionUsage | null>();
   await Promise.all(
-    (data ?? [])
+    visible
       .filter((p) => p.max_coupons != null || p.discount_budget != null)
       .map(async (p) => {
         const { data: rows, error: usageError } = await supabaseAdmin.rpc("promotion_usage", { p_id: p.id });
@@ -53,7 +57,7 @@ app.openapi(route, async (c) => {
       })
   );
   const now = Date.now();
-  const promotions = (data ?? [])
+  const promotions = visible
     .filter((p) => {
       const u = usage.has(p.id) ? usage.get(p.id) : { issued: 0, discount_given: 0 };
       return u != null && promotionAvailability(p, u, now) === "live";

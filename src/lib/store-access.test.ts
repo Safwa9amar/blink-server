@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   canSeeCatalog,
+  claimOutcome,
   nextStatusForAction,
   pickStrongerStatus,
   requestTransition,
@@ -83,5 +84,13 @@ describe("requestTransition", () => {
     assert.equal(requestTransition("pending"), "noop");
     assert.equal(requestTransition("member"), "noop");
     assert.equal(requestTransition("blocked"), "blocked");
+  });
+});
+
+describe("claimOutcome", () => {
+  it("claims only when no error and a row came back", () => {
+    assert.equal(claimOutcome(null, 1), "claimed");
+    assert.equal(claimOutcome(null, 0), "reread");
+    assert.equal(claimOutcome({ message: "x" }, 1), "reread");
   });
 });

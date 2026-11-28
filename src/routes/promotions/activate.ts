@@ -1,4 +1,6 @@
 import { isLive, issueCoupon, presentCoupon, PromotionUnavailableError } from "../../lib/coupons";
+import { canSeePromotion, promotionAccessMap } from "../../lib/promotion-gating";
+import { viewerFromContext } from "../../lib/store-access";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireRole } from "../../middleware/auth";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
@@ -36,6 +38,10 @@ app.openapi(route, async (c) => {
     .maybeSingle();
 
   if (!promotion || !isLive(promotion)) {
+    return c.json({ error: "Promotion not found" }, 404);
+  }
+
+  if (promotion.store_id && !canSeePromotion(promotion, await promotionAccessMap([promotion], viewerFromContext(c)))) {
     return c.json({ error: "Promotion not found" }, 404);
   }
 

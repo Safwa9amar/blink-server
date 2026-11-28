@@ -12,6 +12,7 @@ import {
   real,
   text,
   timestamp,
+  unique,
   uuid,
 } from "drizzle-orm/pg-core";
 import { timestamps } from "./_shared";
@@ -158,8 +159,6 @@ export const stores = pgTable(
     // Private stores show their card to everyone but their catalog only to
     // members (store_customers). 20261128120000_private_stores.sql
     visibility: storeVisibility("visibility").notNull().default("public"),
-    // Invite link / QR code; null until first requested, replaced on reset.
-    inviteCode: text("invite_code").unique(),
     ...timestamps,
   },
   (t) => [
@@ -255,3 +254,17 @@ export const storeProductPriceChanges = pgTable(
     }),
   ]
 );
+
+// Invite link / QR code per private store. RLS on with no policies: only the
+// server (service role) reads it, since `stores` is readable through PostgREST.
+export const storeInvites = pgTable(
+  "store_invites",
+  {
+    storeId: uuid("store_id")
+      .primaryKey()
+      .references(() => stores.id, { onDelete: "cascade" }),
+    code: text("code").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("store_invites_code_key").on(t.code)]
+).enableRLS();

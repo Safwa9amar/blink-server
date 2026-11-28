@@ -44,7 +44,15 @@ app.openapi(route, async (c) => {
     .from("store_products")
     .select("id, store_id, price, library_product_id, barcode")
     .in("id", [...new Set(wanted.map((w) => w.product_id))]);
-  const byId = new Map((cartProducts ?? []).map((p) => [p.id, p]));
+  // Drop cart lines of stores the viewer can't see: their prices stay private.
+  const cartStoreIds = [...new Set((cartProducts ?? []).map((p) => p.store_id))];
+  const { data: cartStores } = cartStoreIds.length
+    ? await supabaseAdmin.from("stores").select("id, owner_id, visibility").in("id", cartStoreIds)
+    : { data: [] as { id: string; owner_id: string | null; visibility: "public" | "private" | null }[] };
+  const cartAccess = await accessMapFor(cartStores ?? [], viewerFromContext(c));
+  const byId = new Map(
+    (cartProducts ?? []).filter((p) => canSeeStore(cartAccess, p.store_id)).map((p) => [p.id, p])
+  );
   const lines: CartLine[] = wanted.flatMap((w) => {
     const p = byId.get(w.product_id);
     return p

@@ -1,4 +1,6 @@
 import { isLive, issueCoupon, presentCoupon, PromotionUnavailableError } from "../../lib/coupons";
+import { filterVisiblePromotions, promotionAccessMap } from "../../lib/promotion-gating";
+import { viewerFromContext } from "../../lib/store-access";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { CouponResponse, PromotionUnavailableResponse, redeemCouponSchema } from "../../validators/promotions";
@@ -32,7 +34,9 @@ app.openapi(route, async (c) => {
     .ilike("code", code)
     .eq("is_active", true);
 
-  const promotion = (matches ?? []).find(isLive);
+  const live = (matches ?? []).filter(isLive);
+  const access = await promotionAccessMap(live, viewerFromContext(c));
+  const promotion = filterVisiblePromotions(live, access)[0];
   if (!promotion) {
     return c.json({ error: "Invalid or expired code" }, 404);
   }

@@ -300,12 +300,17 @@ app.openapi(
 );
 
 // ── Invite link ──────────────────────────────────────────────────────
-/** Set a fresh code on the store (when `onlyIfMissing`, keep an existing one); retries once on a unique clash. */
-async function ensureInviteCode(storeId: string, existing: string | null, reset: boolean) {
-  if (existing && !reset) return existing;
+/** The store's invite code (service-only `store_invites`); creates or, on `reset`, replaces it. Retries once on a unique clash. */
+async function ensureInviteCode(storeId: string, reset: boolean) {
+  if (!reset) {
+    const { data } = await supabaseAdmin.from("store_invites").select("code").eq("store_id", storeId).maybeSingle();
+    if (data?.code) return data.code as string;
+  }
   for (let attempt = 0; attempt < 2; attempt++) {
     const code = newInviteCode();
-    const { error } = await supabaseAdmin.from("stores").update({ invite_code: code }).eq("id", storeId);
+    const { error } = await supabaseAdmin
+      .from("store_invites")
+      .upsert({ store_id: storeId, code, created_at: new Date().toISOString() }, { onConflict: "store_id" });
     if (!error) return code;
     if (error.code !== "23505") break;
   }
@@ -334,7 +339,7 @@ const inviteHandler = (reset: boolean) => async (c: any) => {
   const { id } = c.req.valid("param");
   const store = await ownedStore(user.id, id);
   if (!store) return c.json({ error: "Store not found" }, 404);
-  const code = await ensureInviteCode(id, (store.invite_code as string | null) ?? null, reset);
+  const code = await ensureInviteCode(id, reset);
   if (!code) return c.json({ error: "Could not create the invite link" }, 400);
   return c.json({ code, url: inviteUrl(code) }, 200);
 };

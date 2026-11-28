@@ -8,10 +8,11 @@ type Copy = { title: string; description: string };
 export type StoreAccessCopy = { en: Copy; fr: Copy; ar: Copy };
 
 export type StoreAccessEvent =
-  | { kind: "store_access_request"; store: string; customer: string }
+  | { kind: "store_access_request"; store: string; store_id: string; customer: string }
   | { kind: "store_access_granted"; store: string; store_id: string };
 
-export const merchantCustomersHref = () => "/(merchant)/my-store/store-settings/customers";
+export const merchantCustomersHref = (storeId: string) =>
+  `/(merchant)/my-store/store-settings/customers?store_id=${storeId}`;
 export const customerStoreHref = (storeId: string) => `/(customer)/marketplace/store/${storeId}`;
 
 export function storeAccessCopy(e: StoreAccessEvent): StoreAccessCopy {
@@ -32,7 +33,7 @@ export function storeAccessCopy(e: StoreAccessEvent): StoreAccessCopy {
 }
 
 export function storeAccessHref(e: StoreAccessEvent): string {
-  return e.kind === "store_access_request" ? merchantCustomersHref() : customerStoreHref(e.store_id);
+  return e.kind === "store_access_request" ? merchantCustomersHref(e.store_id) : customerStoreHref(e.store_id);
 }
 
 /** Tell the store owner a customer asked to join (best effort, never throws). */
@@ -42,7 +43,7 @@ export function notifyStoreAccessRequest(p: {
   storeName: string;
   customerName: string;
 }) {
-  const event: StoreAccessEvent = { kind: "store_access_request", store: p.storeName, customer: p.customerName };
+  const event: StoreAccessEvent = { kind: "store_access_request", store: p.storeName, store_id: p.storeId, customer: p.customerName };
   const { en, fr, ar } = storeAccessCopy(event);
   return createNotification({
     userId: p.ownerId,

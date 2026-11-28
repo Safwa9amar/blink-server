@@ -77,12 +77,21 @@ app.openapi(requestRoute, async (c) => {
   if (next === "noop") return c.json({ access: current as "member" | "pending" }, 200);
 
   if (current === "declined") {
-    const { error } = await supabaseAdmin
+    const { data, error } = await supabaseAdmin
       .from("store_customers")
       .update({ status: "pending", source: "request", decided_at: null })
       .eq("store_id", id)
-      .eq("user_id", viewer.id);
+      .eq("user_id", viewer.id)
+      .eq("status", "declined")
+      .select("id");
     if (error) return c.json({ error: error.message, code: "request_failed" }, 400);
+    if (!data?.length) {
+      // The row changed under us (e.g. blocked): report what is there now.
+      const now = (await loadViewerStoreStatuses([id], viewer)).get(id);
+      if (now === "blocked") return c.json({ error: "Access isn't available for this store", code: "blocked" }, 403);
+      if (now === "pending" || now === "member") return c.json({ access: now }, 200);
+      return c.json({ error: "Request could not be recorded", code: "request_failed" }, 400);
+    }
   } else {
     const { error } = await supabaseAdmin
       .from("store_customers")
@@ -153,6 +162,7 @@ const acceptRoute = createRoute({
   request: { params: InviteCodeParam },
   responses: {
     200: json(InviteAcceptResponse, "The viewer can now see the store (or already could)"),
+    400: json(CodedError, "`invite_failed`: could not join (try again)"),
     403: json(CodedError, "`blocked`: the store owner blocked this customer"),
     404: json(CodedError, "`invite_invalid`: unknown, reset or inactive store"),
   },
@@ -162,11 +172,14 @@ app.openapi(acceptRoute, async (c) => {
   const { code } = c.req.valid("param");
   const viewer = viewerFromContext(c);
 
-  const { data: store } = await supabaseAdmin
-    .from("stores")
-    .select(STORE_COLUMNS)
-    .eq("invite_code", code)
+  const { data: invite } = await supabaseAdmin
+    .from("store_invites")
+    .select("store_id")
+    .eq("code", code)
     .maybeSingle();
+  const { data: store } = invite
+    ? await supabaseAdmin.from("stores").select(STORE_COLUMNS).eq("id", invite.store_id).maybeSingle()
+    : { data: null };
   if (!store || store.status !== "active") {
     return c.json({ error: "This invite link is no longer valid", code: "invite_invalid" }, 404);
   }
@@ -184,23 +197,30 @@ app.openapi(acceptRoute, async (c) => {
   const now = new Date().toISOString();
   if (current) {
     // pending / declined → member (the source stays what it was, e.g. "request").
+    // Guarded: a concurrent block (or an existing member) is never overwritten.
     await supabaseAdmin
       .from("store_customers")
       .update({ status: "member", decided_at: now })
       .eq("store_id", store.id)
-      .eq("user_id", viewer.id);
+      .eq("user_id", viewer.id)
+      .in("status", ["pending", "declined"]);
   } else {
-    await supabaseAdmin
+    const { error } = await supabaseAdmin
       .from("store_customers")
-      .upsert(
-        { store_id: store.id, user_id: viewer.id, status: "member", source: "link", decided_at: now },
-        { onConflict: "store_id,user_id" }
-      );
+      .insert({ store_id: store.id, user_id: viewer.id, status: "member", source: "link", decided_at: now });
+    // Lost a race with a concurrent insert: the re-read below returns per its status.
+    if (error && error.code !== "23505") {
+      return c.json({ error: "Could not join the store", code: "invite_failed" }, 400);
+    }
   }
   // Re-read: a concurrent block must still win.
   const access = await loadStoreAccess(store, viewer);
   if (access === "blocked") {
     return c.json({ error: "Access isn't available for this store", code: "blocked" }, 403);
+  }
+  if (access !== "member") {
+    // e.g. a concurrent request left the row pending: not a member yet.
+    return c.json({ error: "Could not join the store", code: "invite_failed" }, 400);
   }
   return c.json({ store_id: store.id, access: "member" as const }, 200);
 });

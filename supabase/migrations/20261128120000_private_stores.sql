@@ -13,8 +13,18 @@ DO $$ BEGIN
 EXCEPTION WHEN duplicate_object THEN NULL; END $$;
 
 ALTER TABLE public.stores
-  ADD COLUMN IF NOT EXISTS visibility store_visibility NOT NULL DEFAULT 'public',
-  ADD COLUMN IF NOT EXISTS invite_code text UNIQUE;
+  ADD COLUMN IF NOT EXISTS visibility store_visibility NOT NULL DEFAULT 'public';
+
+-- Invite link / QR codes live apart from `stores`: that table is readable by
+-- anon/authenticated through PostgREST, and the code is the key to the store.
+-- RLS on with no policies = service role only.
+CREATE TABLE IF NOT EXISTS public.store_invites (
+  store_id    uuid PRIMARY KEY REFERENCES public.stores(id) ON DELETE CASCADE,
+  code        text NOT NULL,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT store_invites_code_key UNIQUE (code)
+);
+ALTER TABLE public.store_invites ENABLE ROW LEVEL SECURITY;
 
 CREATE TABLE IF NOT EXISTS public.store_customers (
   id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),

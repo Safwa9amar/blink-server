@@ -25354,6 +25354,16 @@
               }
             }
           },
+          "400": {
+            "description": "`invite_failed`: could not join (try again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreAccessError"
+                }
+              }
+            }
+          },
           "403": {
             "description": "`blocked`: the store owner blocked this customer",
             "content": {
