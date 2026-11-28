@@ -7905,12 +7905,55 @@
           "stores": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/StoreBase"
+              "$ref": "#/components/schemas/Store"
             }
           }
         },
         "required": [
           "stores"
+        ]
+      },
+      "Store": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StoreBase"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "access": {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "public",
+                  "member",
+                  "pending",
+                  "declined",
+                  "blocked",
+                  "none"
+                ],
+                "description": "The viewer's access: owner / public / member can see the catalog; none / pending / declined / blocked see a locked private store"
+              }
+            },
+            "required": [
+              "access"
+            ]
+          }
+        ]
+      },
+      "StoreMenuCategory": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
         ]
       },
       "StoreBase": {
@@ -7942,21 +7985,6 @@
               }
             }
           }
-        ]
-      },
-      "StoreMenuCategory": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "title": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "title"
         ]
       },
       "StoreRow": {
@@ -8391,34 +8419,6 @@
           "review_note",
           "created_at",
           "updated_at"
-        ]
-      },
-      "Store": {
-        "allOf": [
-          {
-            "$ref": "#/components/schemas/StoreBase"
-          },
-          {
-            "type": "object",
-            "properties": {
-              "access": {
-                "type": "string",
-                "enum": [
-                  "owner",
-                  "public",
-                  "member",
-                  "pending",
-                  "declined",
-                  "blocked",
-                  "none"
-                ],
-                "description": "The viewer's access: owner / public / member can see the catalog; none / pending / declined / blocked see a locked private store"
-              }
-            },
-            "required": [
-              "access"
-            ]
-          }
         ]
       },
       "StoreProductListResponse": {

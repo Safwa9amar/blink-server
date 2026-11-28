@@ -87,7 +87,7 @@ export const MarketplaceCategoryListResponse = z
   .object({ categories: z.array(MarketplaceCategorySchema) })
   .openapi("MarketplaceCategoryListResponse");
 export const StoreListResponse = z
-  .object({ stores: z.array(StoreSchema) })
+  .object({ stores: z.array(StorefrontSchema) })
   .openapi("StoreListResponse");
 export const StoreResponse = z
   .object({ store: StoreWithProductsSchema })
