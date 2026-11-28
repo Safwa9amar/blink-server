@@ -7905,7 +7905,7 @@
           "stores": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/Store"
+              "$ref": "#/components/schemas/StoreBase"
             }
           }
         },
@@ -7913,7 +7913,7 @@
           "stores"
         ]
       },
-      "Store": {
+      "StoreBase": {
         "allOf": [
           {
             "$ref": "#/components/schemas/StoreRow"
@@ -8171,6 +8171,13 @@
             "type": "string",
             "nullable": true
           },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
           "created_at": {
             "type": "string"
           },
@@ -8212,6 +8219,7 @@
           "is_primary",
           "weekly_goal",
           "review_note",
+          "visibility",
           "created_at",
           "updated_at"
         ]
@@ -8385,6 +8393,34 @@
           "updated_at"
         ]
       },
+      "Store": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StoreBase"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "access": {
+                "type": "string",
+                "enum": [
+                  "owner",
+                  "public",
+                  "member",
+                  "pending",
+                  "declined",
+                  "blocked",
+                  "none"
+                ],
+                "description": "The viewer's access: owner / public / member can see the catalog; none / pending / declined / blocked see a locked private store"
+              }
+            },
+            "required": [
+              "access"
+            ]
+          }
+        ]
+      },
       "StoreProductListResponse": {
         "type": "object",
         "properties": {
@@ -8409,12 +8445,29 @@
           "products": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/StoreProduct"
+              "$ref": "#/components/schemas/LookupProduct"
             }
           }
         },
         "required": [
           "products"
+        ]
+      },
+      "LookupProduct": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/StoreProduct"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "price": {
+                "type": "number",
+                "nullable": true,
+                "description": "Null (with `is_available: false`) when the product belongs to a private store the viewer can't see"
+              }
+            }
+          }
         ]
       },
       "LookupProductsBody": {
@@ -8644,6 +8697,61 @@
           "from_store_ids",
           "swaps",
           "saving"
+        ]
+      },
+      "StoreAccessResponse": {
+        "type": "object",
+        "properties": {
+          "access": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "public",
+              "member",
+              "pending",
+              "declined",
+              "blocked",
+              "none"
+            ]
+          }
+        },
+        "required": [
+          "access"
+        ]
+      },
+      "StoreAccessError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ]
+      },
+      "StoreInviteAcceptResponse": {
+        "type": "object",
+        "properties": {
+          "store_id": {
+            "type": "string"
+          },
+          "access": {
+            "type": "string",
+            "enum": [
+              "owner",
+              "public",
+              "member"
+            ]
+          }
+        },
+        "required": [
+          "store_id",
+          "access"
         ]
       },
       "PromotionListResponse": {
@@ -9483,6 +9591,13 @@
             "nullable": true,
             "description": "Why staff rejected / deactivated the store. Set on an inactive store = fix it, then POST /merchant/stores/{id}/resubmit; kept while it is back in review (the earlier reason); cleared on approval. Null on an inactive store = taken offline for another reason (can't be resubmitted)"
           },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ]
+          },
           "created_at": {
             "type": "string"
           },
@@ -9510,6 +9625,14 @@
           },
           "orders_count": {
             "type": "integer"
+          },
+          "customers_count": {
+            "type": "integer",
+            "description": "Members of a private store"
+          },
+          "requests_count": {
+            "type": "integer",
+            "description": "Pending access requests"
           }
         },
         "required": [
@@ -9546,11 +9669,14 @@
           "is_primary",
           "weekly_goal",
           "review_note",
+          "visibility",
           "created_at",
           "updated_at",
           "documents_status",
           "total_sales",
-          "orders_count"
+          "orders_count",
+          "customers_count",
+          "requests_count"
         ]
       },
       "StoreDocumentsStatus": {
@@ -9784,6 +9910,14 @@
           "delivery_time": {
             "type": "string",
             "nullable": true
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "private"
+            ],
+            "description": "private: the store card shows to everyone, its catalog only to members (store_customers)"
           }
         }
       },
@@ -11276,6 +11410,220 @@
             ]
           }
         }
+      },
+      "StoreCustomerListResponse": {
+        "type": "object",
+        "properties": {
+          "requests": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreCustomer"
+            },
+            "description": "All pending requests, newest first"
+          },
+          "customers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoreCustomer"
+            },
+            "description": "Members and blocked, newest first, paged"
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "members": {
+                "type": "integer"
+              },
+              "requests": {
+                "type": "integer"
+              },
+              "blocked": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "members",
+              "requests",
+              "blocked"
+            ]
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "requests",
+          "customers",
+          "counts",
+          "pagination"
+        ]
+      },
+      "StoreCustomer": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "user_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "name": {
+            "type": "string",
+            "nullable": true
+          },
+          "avatar": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone_masked": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "member",
+              "pending",
+              "declined",
+              "blocked"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "phone",
+              "request",
+              "link"
+            ]
+          },
+          "orders_count": {
+            "type": "integer"
+          },
+          "on_blink": {
+            "type": "boolean",
+            "description": "false = added by phone, no Blink account yet"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "user_id",
+          "name",
+          "avatar",
+          "phone_masked",
+          "status",
+          "source",
+          "orders_count",
+          "on_blink",
+          "created_at",
+          "updated_at"
+        ]
+      },
+      "StoreCustomerResponse": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/StoreCustomer"
+          }
+        },
+        "required": [
+          "customer"
+        ]
+      },
+      "StoreCustomerError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "own_phone",
+              "already_member",
+              "invalid_state",
+              "stale"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "AddStoreCustomerBody": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "required": [
+          "phone"
+        ]
+      },
+      "StoreCustomerActionResponse": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "$ref": "#/components/schemas/StoreCustomer"
+          },
+          "deleted": {
+            "type": "boolean"
+          }
+        }
+      },
+      "StoreCustomerActionBody": {
+        "type": "object",
+        "properties": {
+          "action": {
+            "type": "string",
+            "enum": [
+              "approve",
+              "decline",
+              "block",
+              "unblock"
+            ]
+          },
+          "expected_updated_at": {
+            "type": "string",
+            "description": "The entry's updated_at as the app last saw it; a mismatch is 409 stale"
+          }
+        },
+        "required": [
+          "action"
+        ]
+      },
+      "StoreCustomerDeleteResponse": {
+        "type": "object",
+        "properties": {
+          "deleted": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "deleted"
+        ]
+      },
+      "StoreInviteLinkResponse": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "url"
+        ]
       },
       "StoreCategoryListResponse": {
         "type": "object",
@@ -12834,7 +13182,7 @@
       "AdminReviewedStore": {
         "allOf": [
           {
-            "$ref": "#/components/schemas/Store"
+            "$ref": "#/components/schemas/StoreBase"
           },
           {
             "type": "object",
@@ -24865,6 +25213,170 @@
         }
       }
     },
+    "/marketplace/stores/{id}/access-request": {
+      "post": {
+        "operationId": "requestStoreAccess",
+        "tags": [
+          "marketplace"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request recorded (or already pending / member)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreAccessResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "`not_private` or `own_store`",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreAccessError"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`blocked`: the store owner blocked this customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreAccessError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "cancelStoreAccessRequest",
+        "tags": [
+          "marketplace"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Request withdrawn",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreAccessResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`not_pending`: there is no pending request to cancel",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreAccessError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/marketplace/store-invites/{code}/accept": {
+      "post": {
+        "operationId": "acceptStoreInvite",
+        "tags": [
+          "marketplace"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": true,
+            "name": "code",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The viewer can now see the store (or already could)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreInviteAcceptResponse"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "`blocked`: the store owner blocked this customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreAccessError"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "`invite_invalid`: unknown, reset or inactive store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreAccessError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/promotions": {
       "get": {
         "operationId": "listPromotions",
@@ -27516,6 +28028,497 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/stores/{id}/customers": {
+      "get": {
+        "operationId": "listStoreCustomers",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Name or phone digits"
+            },
+            "required": false,
+            "description": "Name or phone digits",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "exclusiveMinimum": true,
+              "maximum": 50,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCustomerListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "addStoreCustomer",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddStoreCustomerBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCustomerResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad phone (400) or your own number (code own_phone)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCustomerError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already a member (code already_member)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCustomerError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/store-customers/{id}": {
+      "patch": {
+        "operationId": "updateStoreCustomer",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StoreCustomerActionBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The updated entry, or { deleted: true } (unblock)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCustomerActionResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not valid for the current status (invalid_state) or changed meanwhile (stale)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCustomerError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "deleteStoreCustomer",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreCustomerDeleteResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/stores/{id}/invite-link": {
+      "get": {
+        "operationId": "getStoreInviteLink",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreInviteLinkResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/stores/{id}/invite-link/reset": {
+      "post": {
+        "operationId": "resetStoreInviteLink",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StoreInviteLinkResponse"
                 }
               }
             }
