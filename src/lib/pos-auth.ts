@@ -139,6 +139,44 @@ export function verifyPickToken(token: string): PosPickClaims | null {
   return c && c.typ === "pos_pick" && c.sub ? c : null;
 }
 
+/**
+ * Which app (Supabase-JWT) endpoints a POS token may also call, so the POS uses
+ * the very same merchant features and rules as the app:
+ *  - "orders": the merchant order endpoints — any till role except repair staff;
+ *  - "manage": store settings, categories, packs, products + price history,
+ *    library, pack suggestions, required actions, strategy + Blink AI, uploads,
+ *    and the merchant's notifications — owner or manager only.
+ * Everything else (creating stores, dues, earnings, drivers, admin…) stays
+ * app-only. Store scope is enforced by lib/pos-scope.ts in the merchant helpers.
+ */
+export type PosMerchantAccess = "orders" | "manage";
+const ID = "[^/]+";
+const MANAGE_RULES: [RegExp, RegExp][] = [
+  [/^GET$/, /^\/merchant\/stores$/],
+  [/^(GET|PATCH)$/, new RegExp(`^/merchant/stores/${ID}$`)],
+  [/^(GET|PUT)$/, new RegExp(`^/merchant/stores/${ID}/categories$`)],
+  [/^(GET|POST)$/, new RegExp(`^/merchant/stores/${ID}/(packs|products)$`)],
+  [/^GET$/, new RegExp(`^/merchant/stores/${ID}/pack-suggestions$`)],
+  [/^POST$/, new RegExp(`^/merchant/stores/${ID}/resubmit$`)],
+  [/^(PATCH|DELETE)$/, new RegExp(`^/merchant/(packs|products)/${ID}$`)],
+  [/^GET$/, new RegExp(`^/merchant/products/${ID}/price-history$`)],
+  [/^GET$/, /^\/merchant\/(library|required-actions|strategy)$/],
+  [/^(GET|POST)$/, /^\/merchant\/strategy\/chat$/],
+  [/^PATCH$/, new RegExp(`^/merchant/suggestions/${ID}$`)],
+  [/^POST$/, /^\/merchant\/uploads$/],
+  [/^GET$/, /^\/notifications$/],
+  [/^PATCH$/, /^\/notifications\/read-all$/],
+  [/^GET$/, new RegExp(`^/notifications/${ID}$`)],
+  [/^PATCH$/, new RegExp(`^/notifications/${ID}/read$`)],
+];
+export function posMerchantAccess(method: string, path: string, basePath = ""): PosMerchantAccess | null {
+  let p = basePath && path.startsWith(basePath) ? path.slice(basePath.length) : path;
+  if (p.length > 1) p = p.replace(/\/+$/, "");
+  if (/^\/merchant\/orders(\/|$)/.test(p)) return "orders";
+  const m = method.toUpperCase();
+  return MANAGE_RULES.some(([mr, pr]) => mr.test(m) && pr.test(p)) ? "manage" : null;
+}
+
 /** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out. */
 const LOCKED_ALLOWED = /^\/pos\/(staff\/(pick|unlock|lock)|me|auth\/logout)\/?$/;
 export function allowedWhileLocked(path: string, basePath = ""): boolean {

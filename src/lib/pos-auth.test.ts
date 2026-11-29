@@ -84,3 +84,37 @@ it("a locked till only reaches the lock-screen endpoints", async () => {
     assert.equal(allowedWhileLocked(p), false, p);
   }
 });
+
+it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
+  const { posMerchantAccess } = await import("./pos-auth");
+  const cases: [string, string, string | null][] = [
+    ["GET", "/merchant/orders", "orders"],
+    ["PATCH", "/merchant/orders/o1", "orders"],
+    ["GET", "/merchant/stores", "manage"],
+    ["POST", "/merchant/stores", null],
+    ["PATCH", "/merchant/stores/s1", "manage"],
+    ["PUT", "/merchant/stores/s1/categories", "manage"],
+    ["POST", "/merchant/stores/s1/packs", "manage"],
+    ["GET", "/merchant/stores/s1/pack-suggestions", "manage"],
+    ["PATCH", "/merchant/packs/p1", "manage"],
+    ["GET", "/merchant/products/p1/price-history", "manage"],
+    ["GET", "/merchant/library", "manage"],
+    ["GET", "/merchant/required-actions", "manage"],
+    ["POST", "/merchant/strategy/chat", "manage"],
+    ["POST", "/merchant/uploads", "manage"],
+    ["GET", "/notifications", "manage"],
+    ["PATCH", "/notifications/n1/read", "manage"],
+    ["POST", "/notifications/devices", null],
+    ["DELETE", "/notifications/n1", null],
+    ["GET", "/merchant/dues", null],
+    ["POST", "/merchant/dues/pay", null],
+    ["GET", "/merchant/earnings", null],
+    ["GET", "/merchant/admin/dues", null],
+    ["GET", "/merchant/stores/s1/drivers", null],
+    ["GET", "/trips", null],
+    ["GET", "/blink/merchant/library", "manage"],
+  ];
+  for (const [m, p, want] of cases) {
+    assert.equal(posMerchantAccess(m, p, p.startsWith("/blink") ? "/blink" : ""), want, `${m} ${p}`);
+  }
+});

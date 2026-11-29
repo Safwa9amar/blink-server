@@ -95,6 +95,8 @@ export async function ownedProduct(userId: string, productId: string) {
     .select("*, store:stores!inner(owner_id)")
     .eq("id", productId)
     .eq("store.owner_id", userId)
+    // A POS token only ever sees its own store (lib/pos-scope.ts).
+    .match(posScopedStoreId() ? { store_id: posScopedStoreId() } : {})
     .maybeSingle();
   if (!data) return null;
   const { store: _store, ...product } = data as Record<string, unknown>;
@@ -108,6 +110,7 @@ export async function ownedPack(userId: string, packId: string) {
     .select("*, store:stores!inner(owner_id)")
     .eq("id", packId)
     .eq("store.owner_id", userId)
+    .match(posScopedStoreId() ? { store_id: posScopedStoreId() } : {})
     .maybeSingle();
   if (!data) return null;
   const { store: _store, ...pack } = data as Record<string, unknown>;

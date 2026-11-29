@@ -5,7 +5,7 @@ import { isAuthOutage } from "../lib/auth-outage";
 import { rejectedTokenMessage } from "../lib/token-issuer";
 import { supabaseAdmin } from "../lib/supabase";
 import type { UserRole, UserRow } from "../types/database";
-import type { PosContext } from "../lib/pos-auth";
+import { posMerchantAccess, type PosContext } from "../lib/pos-auth";
 import { runInPosStore } from "../lib/pos-scope";
 import { resolvePosToken } from "./pos-auth";
 
@@ -28,9 +28,6 @@ function isPosToken(token: string): boolean {
   }
 }
 
-/** The merchant order endpoints the POS reuses with its own token (/merchant/orders*). */
-const POS_MERCHANT_ORDERS = /^\/merchant\/orders(\/|$)/;
-const stripBase = (path: string) => (env.BASE_PATH && path.startsWith(env.BASE_PATH) ? path.slice(env.BASE_PATH.length) : path);
 
 // Verify Supabase JWT and attach user to context
 export const auth = createMiddleware<AuthEnv>(async (c, next) => {
@@ -44,13 +41,15 @@ export const auth = createMiddleware<AuthEnv>(async (c, next) => {
   // A POS token is accepted on the merchant order endpoints only, limited to
   // the token's store (lib/pos-scope.ts). Everything else is untouched.
   if (isPosToken(token)) {
-    if (!POS_MERCHANT_ORDERS.test(stripBase(c.req.path))) {
-      return c.json({ error: "POS tokens only work on /pos and /merchant/orders", code: "pos_token_scope" }, 403);
+    const access = posMerchantAccess(c.req.method, c.req.path, env.BASE_PATH);
+    if (!access) {
+      return c.json({ error: "This endpoint is not available to Blink POS", code: "pos_token_scope" }, 403);
     }
     const r = await resolvePosToken(c, token);
     if ("res" in r) return r.res;
-    if (r.pos.staff?.role === "repair") {
-      return c.json({ error: "Access denied for repair staff", code: "pos_role_denied" }, 403);
+    const role = r.pos.staff?.role;
+    if (access === "orders" ? role === "repair" : role !== undefined && role !== "manager") {
+      return c.json({ error: "Access denied for this till role", code: "pos_role_denied" }, 403);
     }
     c.set("user", r.user);
     c.set("userId", r.user.id);
