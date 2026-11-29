@@ -166,6 +166,7 @@ const ACCOUNT_RULES: Rule[] = [
   [/^GET$/, /^\/merchant\/(dashboard\/global|dues|earnings)$/],
   [/^POST$/, /^\/merchant\/dues\/pay$/],
   [/^GET$/, /^\/payments\/methods$/],
+  [/^GET$/, /^\/blink-cash\/settings$/],
   [/^GET$/, new RegExp(`^/payments/${ID}$`)],
   [/^POST$/, new RegExp(`^/payments/${ID}/cancel$`)],
   [/^(GET|PATCH)$/, /^\/auth\/profile$/],
@@ -177,8 +178,11 @@ const OWNER_WIDE_READS: Rule[] = [
   [/^GET$/, new RegExp(`^/merchant/stores/${ID}$`)],
   [/^GET$/, /^\/merchant\/dashboard$/],
 ];
+/** `path` without the deploy's BASE_PATH (a whole segment only: "/blink" never eats "/blink-cash"). */
+const stripBasePath = (path: string, basePath: string) =>
+  basePath && (path === basePath || path.startsWith(`${basePath}/`)) ? path.slice(basePath.length) || "/" : path;
 const norm = (path: string, basePath: string) => {
-  const p = basePath && path.startsWith(basePath) ? path.slice(basePath.length) : path;
+  const p = stripBasePath(path, basePath);
   return p.length > 1 ? p.replace(/\/+$/, "") : p;
 };
 const hits = (rules: Rule[], method: string, path: string) => rules.some(([mr, pr]) => mr.test(method) && pr.test(path));
@@ -210,8 +214,7 @@ export function isOwnerWideRead(method: string, path: string, basePath = ""): bo
 /** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out. */
 const LOCKED_ALLOWED = /^\/pos\/(staff\/(pick|unlock|lock)|me|auth\/logout)\/?$/;
 export function allowedWhileLocked(path: string, basePath = ""): boolean {
-  const p = basePath && path.startsWith(basePath) ? path.slice(basePath.length) : path;
-  return LOCKED_ALLOWED.test(p);
+  return LOCKED_ALLOWED.test(stripBasePath(path, basePath));
 }
 
 // ─── DB: sessions & tokens ───────────────────────────────────────────

@@ -118,6 +118,8 @@ it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
     ["POST", "/merchant/dues/pay", "account"],
     ["GET", "/merchant/earnings", "account"],
     ["GET", "/payments/methods", "account"],
+    ["GET", "/blink-cash/settings", "account"],
+    ["GET", "/blink-cash/admin/settings", null],
     ["GET", "/payments/pay1", "account"],
     ["GET", "/auth/profile", "account"],
     ["PATCH", "/auth/profile", "account"],
@@ -132,7 +134,9 @@ it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
     ["GET", "/blink/merchant/library", "manage"],
   ];
   for (const [m, p, want] of cases) {
-    assert.equal(posMerchantAccess(m, p, p.startsWith("/blink") ? "/blink" : ""), want, `${m} ${p}`);
+    assert.equal(posMerchantAccess(m, p, p.startsWith("/blink/") ? "/blink" : ""), want, `${m} ${p}`);
+    // A "/blink" base path must not eat "/blink-cash".
+    if (!p.startsWith("/blink/")) assert.equal(posMerchantAccess(m, p, "/blink"), want, `base /blink: ${m} ${p}`);
   }
   assert.equal(isOwnerWideRead("GET", "/merchant/stores"), true);
   assert.equal(isOwnerWideRead("GET", "/merchant/stores/s2"), true);
