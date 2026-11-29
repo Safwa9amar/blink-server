@@ -4,7 +4,9 @@ import {
   calculateTotals,
   clampDiscount,
   exceedsCreditLimit,
+  maxSellablePacks,
   mergeLines,
+  toSqlPacks,
   parseDueDateInput,
   parsePosDbError,
   resolveAmountPaid,
@@ -104,5 +106,32 @@ describe("pos sales: SQL error codes", () => {
       message: "Not enough stock for Oil. Available: 0, requested: 1.",
     });
     assert.equal(parsePosDbError("duplicate key"), null);
+  });
+});
+
+describe("pos sales: packs", () => {
+  const items = [
+    { product_id: "milk", quantity: 2, free_qty: 1 },
+    { product_id: "bread", quantity: 1, free_qty: 0 },
+  ];
+  it("max sellable is the tightest content product (qty + free units)", () => {
+    assert.equal(maxSellablePacks(items, new Map([["milk", 10], ["bread", 50]])), 3);
+    assert.equal(maxSellablePacks(items, new Map([["milk", 30], ["bread", 2]])), 2);
+    assert.equal(maxSellablePacks(items, new Map([["milk", 2], ["bread", 5]])), 0);
+  });
+  it("a missing product or reserved loose units lower the count", () => {
+    assert.equal(maxSellablePacks(items, new Map([["milk", 9]])), 0);
+    assert.equal(maxSellablePacks(items, new Map([["milk", 9], ["bread", 9]]), new Map([["milk", 3]])), 2);
+  });
+  it("an empty pack sells nothing", () => assert.equal(maxSellablePacks([], new Map()), 0));
+  it("maps priced packs to the SQL shape", () => {
+    const out = toSqlPacks([
+      {
+        id: "p1", store_id: "s", name: "Pack", description: null, image: null, discount_percent: 0, free_delivery: false,
+        item_count: 2, original_price: 220, price: 220, savings: 0,
+        items: [{ product_id: "milk", name: "Milk", image: null, unit: null, unit_price: 100, quantity: 2, free_qty: 1 }],
+      },
+    ]);
+    assert.deepEqual(out, [{ pack_id: "p1", name: "Pack", price: 220, items: [{ product_id: "milk", name: "Milk", quantity: 2, free_qty: 1 }] }]);
   });
 });

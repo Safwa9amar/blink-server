@@ -31,7 +31,7 @@ app.openapi(
       .select(
         "id, receipt_no, sale_date, total_amount, discount, payment_type, amount_paid, due_date, customer_id, staff_id," +
           " customer:pos_customers(name, phone), cashier:pos_staff!staff_id(name)," +
-          " items:pos_sale_items(id, product_id, product_title, quantity, price, discount, unit_cost, product:store_products(sale_unit))"
+          " items:pos_sale_items(id, product_id, pack_id, pack_items, product_title, quantity, price, discount, unit_cost, product:store_products(sale_unit))"
       )
       .eq("store_id", storeId)
       .order("sale_date", { ascending: false })
@@ -58,7 +58,13 @@ app.openapi(
       customer: s.customer ?? null,
       staff_id: s.staff_id,
       cashier_name: s.cashier?.name ?? null,
-      items: (s.items ?? []).map(({ product, ...i }: any) => ({ ...i, unit: product?.sale_unit ?? null })),
+      items: (s.items ?? []).map(({ product, pack_items, ...i }: any) => ({
+        ...i,
+        pack_items: Array.isArray(pack_items)
+          ? pack_items.map((p: any) => ({ product_id: p.product_id ?? null, name: String(p.name ?? ""), quantity: Number(p.quantity ?? 0), free_qty: Number(p.free_qty ?? 0) }))
+          : null,
+        unit: pack_items ? "pack" : (product?.sale_unit ?? null),
+      })),
     }));
     const store = storeRes.data;
     return c.json(

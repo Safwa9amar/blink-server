@@ -4,6 +4,8 @@
 // function `pos_complete_sale` (supabase/migrations/20261129121020_pos_sales.sql);
 // this module mirrors its money rules for display values (change) and input checks.
 
+import type { CustomerPack } from "./pack-pricing";
+
 export type PosPaymentType = "cash" | "card" | "credit";
 
 /** 2-decimal money rounding (epsilon-nudged so 1.005 rounds the way a receipt reader expects). */
@@ -77,6 +79,36 @@ export function mergeLines<T extends { product_id: string; quantity: number }>(i
   const by = new Map<string, number>();
   for (const i of items) by.set(i.product_id, roundQty((by.get(i.product_id) ?? 0) + i.quantity));
   return [...by].map(([product_id, quantity]) => ({ product_id, quantity }));
+}
+
+/** The priced-pack shape pos_complete_sale takes in `p_packs` (price + contents incl. free units). */
+export function toSqlPacks(packs: readonly CustomerPack[]) {
+  return packs.map((p) => ({
+    pack_id: p.id,
+    name: p.name,
+    price: p.price,
+    items: p.items.map((i) => ({ product_id: i.product_id, name: i.name, quantity: i.quantity, free_qty: i.free_qty })),
+  }));
+}
+
+/**
+ * How many whole packs the stock can cover: the tightest content product,
+ * floor(stock / (quantity + free units)). `reserved` = units of a product
+ * already claimed (e.g. loose lines in the same cart).
+ */
+export function maxSellablePacks(
+  items: readonly { product_id: string; quantity: number; free_qty: number }[],
+  stock: ReadonlyMap<string, number>,
+  reserved: ReadonlyMap<string, number> = new Map()
+): number {
+  let max = Infinity;
+  for (const i of items) {
+    const per = i.quantity + i.free_qty;
+    if (!(per > 0)) continue;
+    const free = (stock.get(i.product_id) ?? 0) - (reserved.get(i.product_id) ?? 0);
+    max = Math.min(max, Math.max(0, Math.floor((free + 1e-9) / per)));
+  }
+  return Number.isFinite(max) ? max : 0;
 }
 
 /** `YYYY-MM-DD` -> UTC midnight, or null when it is not a real calendar date. */

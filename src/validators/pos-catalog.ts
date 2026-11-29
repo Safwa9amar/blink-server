@@ -28,6 +28,7 @@ export const PosProductSchema = z
     review_status: z.enum(["approved", "pending", "rejected"]),
     review_note: z.string().nullable(),
     suggested_price: z.number().nullable(),
+    blink_price: z.number().nullable().openapi({ description: "Blink's reference price (the ±20% auto-accept band centres on it); null when unset" }),
     suggestion_status: z.enum(["pending", "accepted", "declined"]).nullable(),
     library_product_id: z.string().uuid().nullable(),
     created_at: z.string(),
@@ -182,8 +183,20 @@ export const PosLibraryProductSchema = z
     in_store: z.boolean().openapi({ description: "Already in this store's catalog" }),
   })
   .openapi("PosLibraryProduct");
+export const PosLibraryCategorySchema = z
+  .object({
+    name_en: z.string(),
+    name_fr: z.string(),
+    name_ar: z.string(),
+    icon: z.string().openapi({ description: "SF-Symbol name (the app's icon vocabulary)" }),
+  })
+  .openapi("PosLibraryCategory");
 export const PosLibraryListResponse = z
-  .object({ products: z.array(PosLibraryProductSchema), categories: z.array(z.string()) })
+  .object({
+    products: z.array(PosLibraryProductSchema),
+    categories: z.array(z.string()),
+    category_details: z.array(PosLibraryCategorySchema),
+  })
   .openapi("PosLibraryListResponse");
 export const posLibraryAddSchema = z
   .object({

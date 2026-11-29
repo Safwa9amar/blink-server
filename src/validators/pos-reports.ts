@@ -32,6 +32,12 @@ export const PosSalesHistoryItem = z
   .object({
     id: z.string(),
     product_id: z.string().nullable(),
+    pack_id: z.string().nullable().optional().describe("Set on pack lines (product_id is null then)"),
+    pack_items: z
+      .array(z.object({ product_id: z.string().nullable(), name: z.string(), quantity: z.number(), free_qty: z.number() }))
+      .nullable()
+      .optional()
+      .describe("Contents of ONE pack on pack lines"),
     product_title: z.string(),
     quantity: z.number(),
     price: z.number(),

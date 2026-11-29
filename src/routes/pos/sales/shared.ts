@@ -7,9 +7,13 @@ export const SALE_SELECT = `id, receipt_no, sale_date, total_amount, discount, p
   customer_id, staff_id, created_at,
   customer:pos_customers(id, name, phone),
   staff:pos_staff(name),
-  items:pos_sale_items(id, product_id, product_title, quantity, price, discount, unit_cost, created_at, product:store_products(sale_unit))`;
+  items:pos_sale_items(id, product_id, pack_id, pack_items, product_title, quantity, price, discount, unit_cost, created_at, product:store_products(sale_unit))`;
 
 const num = (v: unknown) => Number(v ?? 0);
+
+/** The pack_items snapshot without the cost (never sent to the till). */
+const toPackContents = (items: any[]) =>
+  items.map((p) => ({ product_id: (p.product_id as string | null) ?? null, name: String(p.name ?? ""), quantity: num(p.quantity), free_qty: num(p.free_qty) }));
 
 /** A pos_sales row (SALE_SELECT) -> the API's PosSale. Cost snapshots only for owner/manager. */
 export function toPosSale(row: any, opts: { showCost: boolean }) {
@@ -22,8 +26,10 @@ export function toPosSale(row: any, opts: { showCost: boolean }) {
     .map((i: any) => ({
       id: i.id,
       product_id: i.product_id ?? null,
+      pack_id: i.pack_id ?? null,
+      pack_items: Array.isArray(i.pack_items) ? toPackContents(i.pack_items) : null,
       product_title: i.product_title,
-      unit: normalizeSaleUnit(i.product?.sale_unit) ?? "each",
+      unit: i.pack_items ? "pack" : (normalizeSaleUnit(i.product?.sale_unit) ?? "each"),
       quantity: num(i.quantity),
       price: num(i.price),
       discount: num(i.discount),

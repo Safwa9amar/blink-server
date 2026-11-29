@@ -7,14 +7,24 @@ export const posCompleteSaleSchema = z
   .object({
     items: z
       .array(
-        z.object({
-          product_id: z.string().uuid(),
-          quantity: z.number().positive().finite().openapi({ description: "Fractional for goods sold by weight (3 decimals)" }),
-        })
+        z
+          .object({
+            product_id: z.string().uuid().optional().openapi({ description: "A catalog product (XOR pack_id)" }),
+            pack_id: z.string().uuid().optional().openapi({ description: "A sellable pack (XOR product_id): sold whole, priced server-side like online orders" }),
+            quantity: z
+              .number()
+              .positive()
+              .finite()
+              .openapi({ description: "Fractional for goods sold by weight (3 decimals); a whole number for packs" }),
+          })
+          .refine((l) => (l.product_id === undefined) !== (l.pack_id === undefined), {
+            message: "A line needs exactly one of product_id or pack_id",
+          })
+          .refine((l) => l.pack_id === undefined || Number.isInteger(l.quantity), { message: "Packs are sold whole" })
       )
       .min(1, "Cart is empty")
       .max(500)
-      .openapi({ description: "Ids + quantities only: every price is read from the store's catalog inside the transaction" }),
+      .openapi({ description: "Ids + quantities only: every price (products and packs) is read server-side inside the transaction" }),
     payment_type: paymentType,
     customer_id: z.string().uuid().optional().openapi({ description: "Required for credit sales" }),
     amount_paid: z.number().nonnegative().finite().optional().openapi({
@@ -25,10 +35,21 @@ export const posCompleteSaleSchema = z
   })
   .openapi("PosCompleteSaleBody");
 
+export const PosSalePackItemSchema = z
+  .object({
+    product_id: z.string().uuid().nullable(),
+    name: z.string(),
+    quantity: z.number().openapi({ description: "Charged units in ONE pack" }),
+    free_qty: z.number().openapi({ description: "Free (buy-X-get-Y) units in ONE pack" }),
+  })
+  .openapi("PosSalePackItem");
+
 export const PosSaleItemSchema = z
   .object({
     id: z.string().uuid(),
     product_id: z.string().uuid().nullable(),
+    pack_id: z.string().uuid().nullable().openapi({ description: "Set on pack lines (null if the pack was deleted since); product_id is null then" }),
+    pack_items: z.array(PosSalePackItemSchema).nullable().openapi({ description: "Contents snapshot of ONE pack; null on product lines" }),
     product_title: z.string(),
     unit: z.string().openapi({ description: "Sale unit of the product (each when the product was deleted)" }),
     quantity: z.number(),
@@ -99,3 +120,31 @@ export const PosSaleListResponse = z
     total: z.number().int().openapi({ description: "Matching sales (ignoring limit/offset)" }),
   })
   .openapi("PosSaleListResponse");
+
+export const PosSellablePackSchema = z
+  .object({
+    id: z.string().uuid(),
+    name: z.string(),
+    description: z.string().nullable(),
+    image: z.string().nullable(),
+    price: z.number().openapi({ description: "What one pack costs (same as the online price)" }),
+    original_price: z.number(),
+    savings: z.number(),
+    discount_percent: z.number(),
+    item_count: z.number().int(),
+    max_sellable: z.number().int().openapi({ description: "Packs the current stock can cover (0 = out of stock)" }),
+    items: z.array(
+      z.object({
+        product_id: z.string().uuid(),
+        name: z.string(),
+        image: z.string().nullable(),
+        unit_price: z.number(),
+        quantity: z.number().int(),
+        free_qty: z.number().int(),
+        stock: z.number(),
+      })
+    ),
+  })
+  .openapi("PosSellablePack");
+
+export const PosSellablePacksResponse = z.object({ packs: z.array(PosSellablePackSchema) }).openapi("PosSellablePacksResponse");

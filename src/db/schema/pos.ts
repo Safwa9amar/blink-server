@@ -21,6 +21,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { timestamps } from "./_shared";
 import { stores, storeProducts } from "./marketplace";
+import { storePacks } from "./merchant";
 import { users } from "./users";
 
 const money = (name: string) => numeric(name, { precision: 12, scale: 2 }).$type<number>();
@@ -213,6 +214,10 @@ export const posSaleItems = pgTable(
       .notNull()
       .references(() => posSales.id, { onDelete: "cascade" }),
     productId: uuid("product_id").references(() => storeProducts.id, { onDelete: "set null" }),
+    // Pack lines (20261129130000_pos_sale_packs.sql): product_id is null; pack_items
+    // snapshots ONE pack's contents [{product_id, name, quantity, free_qty, unit_cost}].
+    packId: uuid("pack_id").references(() => storePacks.id, { onDelete: "set null" }),
+    packItems: jsonb("pack_items"),
     productTitle: text("product_title").notNull(),
     quantity: qty("quantity").notNull(),
     price: money("price").notNull(),
@@ -225,6 +230,7 @@ export const posSaleItems = pgTable(
     index("idx_pos_sale_items_store").on(t.storeId),
     index("idx_pos_sale_items_sale").on(t.saleId),
     index("idx_pos_sale_items_product").on(t.productId),
+    index("idx_pos_sale_items_pack").on(t.packId),
   ]
 );
 

@@ -40,7 +40,7 @@ app.openapi(
       .select(COLUMNS)
       .eq("status", "published")
       .order("name_en", { ascending: true })
-      .limit(100);
+      .limit(300);
     if (category) query = query.eq("category", category);
     const term = q ? searchTerm(q) : "";
     if (term) {
@@ -50,7 +50,7 @@ app.openapi(
     }
     const [{ data, error }, { data: cats }] = await Promise.all([
       query,
-      supabaseAdmin.from("library_categories").select("name_en").eq("status", "active").order("sort_order", { ascending: true }),
+      supabaseAdmin.from("library_categories").select("name_en, name_fr, name_ar, icon").eq("status", "active").order("sort_order", { ascending: true }),
     ]);
     if (error) return c.json({ error: error.message }, 400);
 
@@ -68,6 +68,9 @@ app.openapi(
       {
         products: (data ?? []).map((p: any) => ({ ...p, photos: p.photos ?? [], in_store: have.has(p.id) })),
         categories: (cats ?? []).map((r: { name_en: string }) => r.name_en).filter(Boolean),
+        category_details: (cats ?? [])
+          .filter((r: { name_en: string }) => r.name_en)
+          .map((r: any) => ({ name_en: r.name_en, name_fr: r.name_fr ?? "", name_ar: r.name_ar ?? "", icon: r.icon || "square.grid.2x2.fill" })),
       },
       200
     );

@@ -82,6 +82,7 @@ export interface PosProductRow {
   review_status?: string | null;
   review_note?: string | null;
   suggested_price?: number | string | null;
+  blink_price?: number | string | null;
   suggestion_status?: string | null;
   library_product_id?: string | null;
   created_at: string;
@@ -118,6 +119,7 @@ export function toPosProduct(row: PosProductRow, opts: { showCost: boolean }) {
     review_status: (row.review_status ?? "approved") as "approved" | "pending" | "rejected",
     review_note: row.review_note ?? null,
     suggested_price: nn(row.suggested_price),
+    blink_price: nn(row.blink_price),
     suggestion_status: (row.suggestion_status ?? null) as "pending" | "accepted" | "declined" | null,
     library_product_id: row.library_product_id ?? null,
     created_at: row.created_at,
