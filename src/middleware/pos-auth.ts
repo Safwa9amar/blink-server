@@ -1,0 +1,76 @@
+// Blink POS bearer auth. See lib/pos-auth.ts and the spec §2.
+import type { Context } from "hono";
+import { createMiddleware } from "hono/factory";
+import { env } from "../config/env";
+import {
+  posNotConfiguredBody,
+  posPrincipal,
+  posRoleAllowed,
+  allowedWhileLocked,
+  verifyPosAccess,
+  type PosClaims,
+  type PosContext,
+  type PosStaffRole,
+} from "../lib/pos-auth";
+import type { AuthEnv } from "./auth";
+
+/** Verify a POS bearer token and load the principal. Returns the response to send on failure. */
+export async function resolvePosToken(
+  c: Context<AuthEnv>,
+  token: string
+): Promise<{ res: Response } | { claims: PosClaims; user: NonNullable<AuthEnv["Variables"]["user"]>; pos: PosContext }> {
+  if (!env.POS_JWT_SECRET) return { res: c.json(posNotConfiguredBody, 503) };
+  const claims = verifyPosAccess(token);
+  if (!claims) return { res: c.json({ error: "Invalid or expired token", code: "token_expired" }, 401) };
+  const state = await posPrincipal(claims.sid, claims.sub, claims.store_id);
+  if (state === "error") return { res: c.json({ error: "Service temporarily unavailable, please retry" }, 503) };
+  if (!state.ok) {
+    return state.reason === "not_merchant"
+      ? { res: c.json({ error: "This account is not a merchant", code: "not_merchant" }, 403) }
+      : { res: c.json({ error: "POS session ended", code: "session_ended" }, 401) };
+  }
+  // A token minted before the till was locked/unlocked no longer matches the session.
+  if ((claims.staff_id ?? null) !== state.staffId) {
+    return { res: c.json({ error: "Stale POS token, refresh it", code: "stale_token" }, 401) };
+  }
+  // Till locked: only the lock screen's endpoints answer until a PIN unlocks it.
+  if (state.locked && !allowedWhileLocked(c.req.path, env.BASE_PATH)) {
+    return { res: c.json({ error: "The till is locked, unlock it with a PIN", code: "till_locked" }, 423 as any) };
+  }
+  return { claims, user: state.user, pos: { storeId: claims.store_id, sessionId: claims.sid, staff: state.staff } };
+}
+
+/** Bearer = POS access token. Sets c.var.user / userId / pos. */
+export const posAuth = createMiddleware<AuthEnv>(async (c, next) => {
+  const header = c.req.header("Authorization");
+  if (!header?.startsWith("Bearer ")) return c.json({ error: "Missing or invalid authorization header" }, 401);
+  const r = await resolvePosToken(c, header.slice(7));
+  if ("res" in r) return r.res;
+  c.set("user", r.user);
+  c.set("userId", r.user.id);
+  c.set("pos", r.pos);
+  await next();
+});
+
+/** The POS context of the request (throws if `posAuth` did not run). */
+export function getPos(c: Context<AuthEnv>): PosContext {
+  const pos = c.get("pos");
+  if (!pos) throw new Error("getPos: request is not POS-authenticated");
+  return pos;
+}
+
+/**
+ * Gate by staff role: the owner (no staff unlocked) always passes; staff pass when
+ * their role is listed. Mapping from safwanPos: ADMIN -> ("manager"), CASHIER -> ("cashier"),
+ * PHONE_REPAIR -> ("repair"); list several to allow several.
+ */
+export function requirePosRole(...roles: PosStaffRole[]) {
+  return createMiddleware<AuthEnv>(async (c, next) => {
+    const pos = c.get("pos");
+    if (!pos) return c.json({ error: "Missing or invalid authorization header" }, 401);
+    if (!posRoleAllowed(pos.staff, roles)) {
+      return c.json({ error: `Access denied. Required: owner or ${roles.join(" | ")}`, code: "pos_role_denied" }, 403);
+    }
+    await next();
+  });
+}

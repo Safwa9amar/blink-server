@@ -22,15 +22,27 @@ type ProductLike = { category?: string | null; menu_category?: string | null };
  * Fill each product's menu_category from its category name, and make sure the
  * store's menu_categories lists every category in use (existing order first).
  */
+/**
+ * Blink POS columns on store_products that only the merchant sees: their buying
+ * price, the in-store till price and the low-stock threshold.
+ */
+export const MERCHANT_ONLY_PRODUCT_FIELDS = ["cost_price", "pos_price", "min_stock"] as const;
+export function withoutMerchantOnlyProductFields<T extends Record<string, any>>(row: T): T {
+  const out = { ...row } as Record<string, unknown>;
+  for (const key of MERCHANT_ONLY_PRODUCT_FIELDS) delete out[key];
+  return out as T;
+}
+
 export function normalizeStoreMenu<P extends ProductLike>(
   menu: MenuCategory[] | null | undefined,
   products: P[]
 ): { menu: MenuCategory[]; products: P[] } {
   const out = [...(menu ?? [])];
   const known = new Set(out.map((m) => m.id));
-  // Also drops the write-only price attribution columns from what customers get.
+  // Also drops the write-only price attribution columns and the merchant-only
+  // POS columns from what customers get.
   const mapped = products.map((row) => {
-    const p = withoutPriceAttribution(row) as unknown as P;
+    const p = withoutMerchantOnlyProductFields(withoutPriceAttribution(row)) as unknown as P;
     if (p.menu_category || !p.category) return p;
     const id = categorySlug(p.category);
     if (!known.has(id)) {
@@ -224,6 +236,8 @@ export const PRIVATE_STORE_FIELDS = [
   "document_review",
   "review_note",
   "weekly_goal",
+  // Blink POS invoice settings (tax ids, address, invoice text) — merchant only.
+  "pos_settings",
 ] as const;
 export type PrivateStoreField = (typeof PRIVATE_STORE_FIELDS)[number];
 

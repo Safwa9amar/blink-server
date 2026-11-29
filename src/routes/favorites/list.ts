@@ -1,5 +1,6 @@
 import { storeDeliveryModes } from "../../lib/pricing/store-quote";
 import { withoutPriceAttribution } from "../../lib/price-history";
+import { withoutMerchantOnlyProductFields } from "../../lib/store-categories";
 import { toStorefront } from "../../lib/store-categories";
 import { accessMapFor, viewerFromContext } from "../../lib/store-access";
 import { filterVisibleByStore } from "../../lib/store-gating";
@@ -61,7 +62,7 @@ app.openapi(route, async (c) => {
   }));
   const visibleProducts = filterVisibleByStore(products.data ?? [], (p: any) => p.store_id, access);
   const productRows = visibleProducts.map(({ store, ...p }: any) => ({
-    ...withoutPriceAttribution(p),
+    ...withoutMerchantOnlyProductFields(withoutPriceAttribution(p)),
     store_name: store?.name ?? "",
   }));
 

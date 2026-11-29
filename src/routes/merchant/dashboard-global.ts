@@ -1,3 +1,4 @@
+import { fetchInStoreSales, summarizeInStore } from "../../lib/pos-in-store";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import {
   dashboardQuerySchema,
@@ -31,7 +32,10 @@ app.openapi(route, async (c) => {
 
   const stores = await ownedStores(user.id);
   const ids = stores.map((s) => s.id);
-  const orders = await storeOrders(ids, range.prevStart, range.end);
+  const [orders, posSales] = await Promise.all([
+    storeOrders(ids, range.prevStart, range.end),
+    fetchInStoreSales(ids, range.start, range.end),
+  ]);
 
   const stats: GlobalStoreStat[] = stores.map((s) => {
     const mine = orders.filter((o) => o.store_id === s.id);
@@ -63,7 +67,18 @@ app.openapi(route, async (c) => {
     };
   });
 
-  return c.json(buildGlobalTabs(period, stats), 200);
+  const built = buildGlobalTabs(period, stats);
+  const inStoreByStore = new Map(
+    ids.map((id) => [id, summarizeInStore(posSales.filter((s) => s.store_id === id)).revenue] as const)
+  );
+  return c.json(
+    {
+      ...built,
+      in_store: summarizeInStore(posSales),
+      stores: built.stores.map((s) => ({ ...s, in_store_revenue: inStoreByStore.get(s.id) ?? 0 })),
+    },
+    200
+  );
 });
 
 export default app;

@@ -40,6 +40,7 @@ import drivers from "./drivers";
 import customers from "./customers";
 import categories from "./categories";
 import strategy from "./strategy";
+import posHandoff from "./pos-handoff";
 
 const app = router();
 
@@ -47,11 +48,16 @@ app.use("/*", auth);
 // Staff endpoints (/merchant/admin/*) carry their own staff guard —
 // requireStaffRole (store review: ops / hr; catalog review + pack editor:
 // commerce; dues: finance); everything else is the merchant app.
+// A POS token (accepted by `auth` on /merchant/orders* only) was already checked
+// as merchant + active store, so a merchant whose ACTIVE app role is customer
+// still passes; the role/verification guards read users.role and would refuse them.
 app.use("/*", async (c, next) => {
+  if (c.get("pos")) return next();
   if (c.req.path.includes("/merchant/admin/")) return next();
   return requireRole("merchant")(c, next);
 });
-app.use("/*", requireVerifiedPartner({ prefix: "/merchant", allow: MERCHANT_ONBOARDING, skip: "/admin/" }));
+const verifiedPartner = requireVerifiedPartner({ prefix: "/merchant", allow: MERCHANT_ONBOARDING, skip: "/admin/" });
+app.use("/*", (c, next) => (c.get("pos") ? next() : verifiedPartner(c, next)));
 
 // Each endpoint lives in its own file and is mounted at the router root.
 app.route("/", storesList);
@@ -87,6 +93,7 @@ app.route("/", duesPay);
 app.route("/", dashboardGlobal);
 app.route("/", dashboard);
 app.route("/", uploads);
+app.route("/", posHandoff);
 app.route("/", requiredActions);
 app.route("/", adminReview);
 app.route("/", adminCatalogReview);

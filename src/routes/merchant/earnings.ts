@@ -1,4 +1,5 @@
 import { addSale, feeFromSales, type SalesByRate } from "../../lib/merchant-dues";
+import { inStoreFigures } from "../../lib/pos-in-store";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { earningsQuerySchema, MerchantEarningsResponse } from "../../validators/merchant";
@@ -42,7 +43,10 @@ app.openapi(route, async (c) => {
 
   const stores = (await ownedStores(user.id)).filter((s) => !store_id || s.id === store_id);
   const names = new Map(stores.map((s) => [s.id, s.name]));
-  const orders = await storeOrders([...names.keys()], range.start, range.end);
+  const [orders, in_store] = await Promise.all([
+    storeOrders([...names.keys()], range.start, range.end),
+    inStoreFigures([...names.keys()], range.start, range.end),
+  ]);
   const current = new Map(await Promise.all(stores.map(async (s) => [s.id, await storeRatesFor(s)] as const)));
 
   let grossSales = 0;
@@ -106,6 +110,7 @@ app.openapi(route, async (c) => {
 
   return c.json(
     {
+      in_store,
       net_income: round2(gross - taxes),
       sales_count: salesCount,
       gross_income: {

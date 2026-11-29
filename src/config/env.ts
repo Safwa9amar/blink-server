@@ -143,6 +143,18 @@ const envSchema = z.object({
     (v) => (v === "" ? undefined : v),
     z.coerce.number().int().min(5).max(1440).default(60)
   ),
+
+  // ─── Blink POS (src/lib/pos-auth.ts) ─────────────────────────────────
+  // Optional so existing setups boot; any /pos endpoint (and the app's
+  // POST /merchant/pos/handoff) answers 503 `pos_not_configured` until set.
+  // POS_JWT_SECRET signs the POS access tokens (HS256, >= 32 chars:
+  // openssl rand -hex 32). POS_PUBLIC_URL is the POS web origin the handoff
+  // link points at (https://pos.blink.dz).
+  POS_JWT_SECRET: z.preprocess(blankToUndefined, z.string().trim().min(32).optional()),
+  POS_PUBLIC_URL: z.preprocess(
+    blankToUndefined,
+    z.string().trim().url().transform((v) => v.replace(/\/$/, "")).optional()
+  ),
 });
 
 export const env = envSchema.parse(process.env);

@@ -3,13 +3,13 @@
 // copy is English like the dashboard insights. Also feeds the merchant's
 // "Efficiency" notifications (lib: generateImprovementNotifications).
 import type { StoreInsights } from "../../lib/merchant-ai";
+import { LOW_STOCK } from "../../lib/low-stock";
 import { createNotification } from "../../lib/notifications";
 import { supabaseAdmin } from "../../lib/supabase";
 import { fullName, packNamesByStore, usersById } from "./orders-shared";
 import { orderSale, round2, type StoreRow } from "./shared";
 
 const DAY = 864e5;
-const LOW_STOCK = 5;
 const DAY_LABELS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
 const ALGIERS_OFFSET_MS = 36e5; // UTC+1, no DST
 

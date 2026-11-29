@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  date,
   doublePrecision,
   index,
   integer,
@@ -22,6 +23,18 @@ import { users } from "./users";
 // mobile app's MarketplaceCategory / MarketplaceStore / MarketplaceProduct
 // (blink/types/marketplace.types.ts). Catalog rows are public-read for any
 // signed-in user; writes are server-side (service role) — 00032_marketplace.sql.
+
+export interface PosSettings {
+  invoice_title?: string;
+  invoice_footer?: string;
+  tax_id1_label?: string;
+  tax_id1_value?: string;
+  tax_id2_label?: string;
+  tax_id2_value?: string;
+  address?: string;
+  email?: string;
+  website?: string;
+}
 
 const money = (name: string) => numeric(name, { precision: 10, scale: 2 }).$type<number>();
 
@@ -159,6 +172,9 @@ export const stores = pgTable(
     // Private stores show their card to everyone but their catalog only to
     // members (store_customers). 20261128120000_private_stores.sql
     visibility: storeVisibility("visibility").notNull().default("public"),
+    // Blink POS invoice settings (invoice_title, invoice_footer, tax_id1_label/value,
+    // tax_id2_label/value, address, email, website) — 20261129120000_blink_pos.sql.
+    posSettings: jsonb("pos_settings").$type<PosSettings>().notNull().default({}),
     ...timestamps,
   },
   (t) => [
@@ -195,7 +211,17 @@ export const storeProducts = pgTable(
     barcode: text("barcode").notNull().default(""),
     brand: text("brand").notNull().default(""),
     category: text("category").notNull().default(""),
-    stock: integer("stock").notNull().default(0),
+    // numeric(12,3): the POS sells by kg / l / m (20261129120000_blink_pos.sql).
+    // PostgREST returns it as a JS number.
+    stock: numeric("stock", { precision: 12, scale: 3 }).$type<number>().notNull().default(0),
+    // In-store till price (null = use `price`); merchant-controlled, no Blink review.
+    posPrice: numeric("pos_price", { precision: 10, scale: 2 }).$type<number>(),
+    costPrice: numeric("cost_price", { precision: 10, scale: 2 }).$type<number>(),
+    minStock: numeric("min_stock", { precision: 12, scale: 3 }).$type<number>().notNull().default(0),
+    // each | kg | g | l | ml | m | box | pack
+    saleUnit: text("sale_unit").notNull().default("each"),
+    productionDate: date("production_date"),
+    expiryDate: date("expiry_date"),
     photos: text("photos").array().notNull().default(sql`'{}'::text[]`),
     // Plain uuid (FK in the migration) — library_products isn't in this barrel.
     libraryProductId: uuid("library_product_id"),

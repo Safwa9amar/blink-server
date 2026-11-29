@@ -56,7 +56,7 @@ export const StoreProductSchema = rowSchema(storeProducts, "StoreProduct")
   .openapi("StoreProduct");
 export const StoreSchema = rowSchema(stores, "StoreRow")
   // Server-only (staff reviewer ids): stripped from every customer / merchant response.
-  .omit({ document_review: true })
+  .omit({ document_review: true, pos_settings: true })
   .openapi("StoreRow")
   .extend({
     delivery_fee_mode: z.enum(["merchant", "distance"]).optional().openapi({

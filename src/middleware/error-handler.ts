@@ -16,6 +16,11 @@ export const errorHandler: ErrorHandler = (err, c) => {
     );
   }
 
+  // POS endpoints before POS_JWT_SECRET is set (src/lib/pos-auth.ts).
+  if (err.name === "PosNotConfigured") {
+    return c.json({ error: "Blink POS is not configured", code: "pos_not_configured" }, 503);
+  }
+
   console.error("[Error]", err.message, err.stack);
 
   return c.json(

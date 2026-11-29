@@ -1,0 +1,379 @@
+// Blink POS authentication. blink-server mints its own short-lived JWTs for the
+// POS web app (HS256, env POS_JWT_SECRET) next to an opaque rotating refresh token
+// kept hashed in pos_sessions. Design: docs/superpowers/specs/2026-11-29-blink-pos-design.md §2.
+// The top half is pure (node-tested in pos-auth.test.ts); the bottom half is DB.
+import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+import { env } from "../config/env";
+import { normalizeGranted } from "./roles";
+import { supabaseAdmin } from "./supabase";
+import type { UserRow } from "../types/database";
+
+// ─── Constants ───────────────────────────────────────────────────────
+export const POS_ACCESS_TTL_S = 12 * 3600;
+export const POS_REFRESH_TTL_S = 30 * 24 * 3600;
+export const POS_PICK_TTL_S = 5 * 60;
+export const POS_HANDOFF_TTL_S = 60;
+
+export type PosStaffRole = "manager" | "cashier" | "repair";
+
+export interface PosClaims {
+  typ: "pos";
+  sub: string; // users.id
+  sid: string; // pos_sessions.id
+  store_id: string;
+  staff_id?: string;
+  staff_role?: PosStaffRole;
+  iat: number;
+  exp: number;
+}
+export interface PosPickClaims {
+  typ: "pos_pick";
+  sub: string;
+  exp: number;
+  iat: number;
+}
+
+/** What `posAuth` puts on the request (c.var.pos). `staff: null` = the store owner. */
+export interface PosContext {
+  storeId: string;
+  sessionId: string;
+  staff: { id: string; role: PosStaffRole; name: string } | null;
+}
+
+// ─── Pure helpers ────────────────────────────────────────────────────
+const b64url = (b: Buffer | string) => Buffer.from(b).toString("base64url");
+const sign = (data: string, secret: string) => createHmac("sha256", secret).update(data).digest();
+
+/** HS256 JWT. */
+export function signJwt(payload: Record<string, unknown>, secret: string): string {
+  const head = b64url(JSON.stringify({ alg: "HS256", typ: "JWT" }));
+  const body = b64url(JSON.stringify(payload));
+  return `${head}.${body}.${b64url(sign(`${head}.${body}`, secret))}`;
+}
+
+/** Verified payload, or null (bad shape / alg / signature / expired). */
+export function verifyJwt<T extends { exp: number }>(
+  token: string,
+  secret: string,
+  nowS: number = Math.floor(Date.now() / 1000)
+): T | null {
+  const parts = token.split(".");
+  if (parts.length !== 3) return null;
+  try {
+    const head = JSON.parse(Buffer.from(parts[0], "base64url").toString("utf8"));
+    if (head?.alg !== "HS256") return null;
+    const want = sign(`${parts[0]}.${parts[1]}`, secret);
+    const got = Buffer.from(parts[2], "base64url");
+    if (got.length !== want.length || !timingSafeEqual(got, want)) return null;
+    const payload = JSON.parse(Buffer.from(parts[1], "base64url").toString("utf8")) as T;
+    if (typeof payload.exp !== "number" || payload.exp <= nowS) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+export const sha256Hex = (s: string) => createHash("sha256").update(s).digest("hex");
+
+/** 32 random bytes, base64url (refresh token / handoff code). */
+export const randomToken = (bytes = 32) => randomBytes(bytes).toString("base64url");
+
+export function buildAccessClaims(
+  s: { userId: string; sessionId: string; storeId: string; staff?: { id: string; role: PosStaffRole } | null },
+  nowS: number = Math.floor(Date.now() / 1000)
+): PosClaims {
+  return {
+    typ: "pos",
+    sub: s.userId,
+    sid: s.sessionId,
+    store_id: s.storeId,
+    ...(s.staff ? { staff_id: s.staff.id, staff_role: s.staff.role } : {}),
+    iat: nowS,
+    exp: nowS + POS_ACCESS_TTL_S,
+  };
+}
+
+/** Owner always passes; staff passes when its role is listed. */
+export function posRoleAllowed(staff: { role: PosStaffRole } | null, roles: readonly PosStaffRole[]): boolean {
+  return staff === null || roles.includes(staff.role);
+}
+
+/** An account can use the POS when `merchant` is among its roles (active OR granted). */
+export function holdsMerchant(user: { role?: string | null; granted_roles?: readonly string[] | null }): boolean {
+  return normalizeGranted(user.granted_roles, user.role).includes("merchant");
+}
+
+/** The link the app opens: `${POS_PUBLIC_URL}/auth/handoff?code=…`. */
+export const handoffUrl = (base: string, code: string) => `${base.replace(/\/$/, "")}/auth/handoff?code=${encodeURIComponent(code)}`;
+
+/** 4–6 digit staff PIN. */
+export const isValidStaffPin = (pin: string) => /^\d{4,6}$/.test(pin);
+
+// ─── Config ──────────────────────────────────────────────────────────
+export class PosNotConfigured extends Error {
+  readonly name = "PosNotConfigured";
+  constructor() {
+    super("Blink POS is not configured on this server (POS_JWT_SECRET)");
+  }
+}
+export const posNotConfiguredBody = { error: "Blink POS is not configured", code: "pos_not_configured" } as const;
+
+export function posSecret(): string {
+  if (!env.POS_JWT_SECRET) throw new PosNotConfigured();
+  return env.POS_JWT_SECRET;
+}
+
+export function signPosAccess(claims: PosClaims): string {
+  return signJwt(claims as unknown as Record<string, unknown>, posSecret());
+}
+export function verifyPosAccess(token: string): PosClaims | null {
+  const c = verifyJwt<PosClaims>(token, posSecret());
+  return c && c.typ === "pos" && c.sub && c.sid && c.store_id ? c : null;
+}
+export function signPickToken(userId: string, nowS: number = Math.floor(Date.now() / 1000)): string {
+  const claims: PosPickClaims = { typ: "pos_pick", sub: userId, iat: nowS, exp: nowS + POS_PICK_TTL_S };
+  return signJwt(claims as unknown as Record<string, unknown>, posSecret());
+}
+export function verifyPickToken(token: string): PosPickClaims | null {
+  const c = verifyJwt<PosPickClaims>(token, posSecret());
+  return c && c.typ === "pos_pick" && c.sub ? c : null;
+}
+
+/** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out. */
+const LOCKED_ALLOWED = /^\/pos\/(staff\/(pick|unlock|lock)|me|auth\/logout)\/?$/;
+export function allowedWhileLocked(path: string, basePath = ""): boolean {
+  const p = basePath && path.startsWith(basePath) ? path.slice(basePath.length) : path;
+  return LOCKED_ALLOWED.test(p);
+}
+
+// ─── DB: sessions & tokens ───────────────────────────────────────────
+export interface PosSessionRow {
+  id: string;
+  store_id: string;
+  user_id: string;
+  staff_id: string | null;
+  refresh_hash: string;
+  expires_at: string;
+  revoked_at: string | null;
+}
+
+export interface PosTokenResponse {
+  access_token: string;
+  refresh_token: string;
+  /** ISO time the access token expires. */
+  expires_at: string;
+  user: { id: string; full_name: string; phone: string | null; avatar: string | null };
+  store: { id: string; name: string; logo: string | null };
+  staff: { id: string; name: string; role: PosStaffRole } | null;
+}
+
+const fullName = (u: { first_name?: string | null; middle_name?: string | null; last_name?: string | null }) =>
+  [u.first_name, u.last_name].filter(Boolean).join(" ").trim();
+
+// A revoked/rotated session is checked on every request; a short cache (≤ 30 s) keeps that cheap.
+// Everything that changes who the session is (unlock/lock/rotate/logout/staff edits) calls forgetPosSession.
+const SESSION_CACHE_MS = 30_000;
+export type PosPrincipalState =
+  | { ok: true; user: UserRow; staff: PosContext["staff"]; staffId: string | null; locked: boolean }
+  | { ok: false; reason: "ended" | "not_merchant" | "store_gone" };
+const sessionCache = new Map<string, { until: number; state: PosPrincipalState }>();
+export const forgetPosSession = (sid?: string) => (sid ? sessionCache.delete(sid) : sessionCache.clear());
+
+/**
+ * Everything `posAuth` needs about a token's session in one cached lookup: the
+ * session is alive, its current staff is still active, the user is still a
+ * merchant and still owns the (active) store. "error" = DB unreachable (503).
+ */
+export async function posPrincipal(sid: string, userId: string, storeId: string): Promise<PosPrincipalState | "error"> {
+  const hit = sessionCache.get(sid);
+  if (hit && hit.until > Date.now()) return hit.state;
+  const [sess, userRes, store] = await Promise.all([
+    supabaseAdmin
+      .from("pos_sessions")
+      .select("user_id, store_id, staff_id, expires_at, revoked_at, locked_at, staff:pos_staff(id, name, role, is_active)")
+      .eq("id", sid)
+      .maybeSingle(),
+    supabaseAdmin.from("users").select("*").eq("id", userId).maybeSingle(),
+    loadPosStore(userId, storeId).catch(() => "error" as const),
+  ]);
+  if (sess.error || userRes.error || store === "error") return "error";
+  const row = sess.data as any;
+  let state: PosPrincipalState;
+  if (!row || row.revoked_at || Date.parse(row.expires_at) <= Date.now() || row.user_id !== userId || row.store_id !== storeId) {
+    state = { ok: false, reason: "ended" };
+  } else if (row.staff_id && row.staff?.is_active === false) {
+    state = { ok: false, reason: "ended" };
+  } else if (!userRes.data || !holdsMerchant(userRes.data as UserRow)) {
+    state = { ok: false, reason: "not_merchant" };
+  } else if (!store || store.status !== "active") {
+    state = { ok: false, reason: "store_gone" };
+  } else {
+    state = {
+      ok: true,
+      user: userRes.data as UserRow,
+      staffId: (row.staff_id as string | null) ?? null,
+      locked: !!row.locked_at,
+      staff: row.staff_id && row.staff ? { id: row.staff.id, role: row.staff.role, name: row.staff.name } : null,
+    };
+  }
+  sessionCache.set(sid, { until: Date.now() + SESSION_CACHE_MS, state });
+  return state;
+}
+
+/** The store if `userId` owns it and it is active (the POS only runs on live stores). */
+export async function loadPosStore(userId: string, storeId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("stores")
+    .select("id, name, logo, image, status, owner_id")
+    .eq("id", storeId)
+    .eq("owner_id", userId)
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data as { id: string; name: string; logo: string | null; image: string; status: string; owner_id: string } | null;
+}
+
+/** Stores the merchant could sign in to (any status — the app shows the status). */
+export async function listPosStores(userId: string) {
+  const { data } = await supabaseAdmin
+    .from("stores")
+    .select("id, name, logo, image, status")
+    .eq("owner_id", userId)
+    .order("is_primary", { ascending: false })
+    .order("created_at", { ascending: true });
+  return ((data ?? []) as { id: string; name: string; logo: string | null; image: string; status: string }[]).map((s) => ({
+    id: s.id,
+    name: s.name,
+    logo: s.logo || s.image || null,
+    status: s.status,
+  }));
+}
+
+/** Build the token response for a session (the caller already rotated / created `refreshToken`). */
+async function respond(
+  session: Pick<PosSessionRow, "id" | "store_id" | "user_id" | "staff_id">,
+  refreshToken: string
+): Promise<PosTokenResponse | null> {
+  const [{ data: user }, store, staff] = await Promise.all([
+    supabaseAdmin.from("users").select("id, first_name, middle_name, last_name, phone_number, profile_picture").eq("id", session.user_id).maybeSingle(),
+    loadPosStore(session.user_id, session.store_id),
+    session.staff_id
+      ? supabaseAdmin.from("pos_staff").select("id, name, role, is_active").eq("id", session.staff_id).eq("store_id", session.store_id).maybeSingle()
+      : Promise.resolve({ data: null }),
+  ]);
+  if (!user || !store) return null;
+  const st = staff.data as { id: string; name: string; role: PosStaffRole; is_active: boolean } | null;
+  // A session bound to a staff member that is gone / deactivated must NOT fall back
+  // to owner rights: it is dead (the till goes back to the sign-in screen).
+  if (session.staff_id && !(st && st.is_active)) return null;
+  const activeStaff = st;
+  const claims = buildAccessClaims({
+    userId: session.user_id,
+    sessionId: session.id,
+    storeId: session.store_id,
+    staff: activeStaff,
+  });
+  const u = user as any;
+  return {
+    access_token: signPosAccess(claims),
+    refresh_token: refreshToken,
+    expires_at: new Date(claims.exp * 1000).toISOString(),
+    user: { id: u.id, full_name: fullName(u), phone: u.phone_number ?? null, avatar: u.profile_picture ?? null },
+    store: { id: store.id, name: store.name, logo: store.logo || store.image || null },
+    staff: activeStaff ? { id: activeStaff.id, name: activeStaff.name, role: activeStaff.role } : null,
+  };
+}
+
+/** New session (owner, no staff unlocked) + its first tokens. */
+export async function createPosSession(userId: string, storeId: string, userAgent?: string | null): Promise<PosTokenResponse | null> {
+  const refresh = randomToken();
+  const { data, error } = await supabaseAdmin
+    .from("pos_sessions")
+    .insert({
+      user_id: userId,
+      store_id: storeId,
+      refresh_hash: sha256Hex(refresh),
+      user_agent: userAgent ?? null,
+      expires_at: new Date(Date.now() + POS_REFRESH_TTL_S * 1000).toISOString(),
+      last_used_at: new Date().toISOString(),
+    })
+    .select("id, store_id, user_id, staff_id")
+    .single();
+  if (error || !data) throw new Error(error?.message ?? "Could not create the POS session");
+  return respond(data as PosSessionRow, refresh);
+}
+
+/**
+ * Rotate the session's refresh token (30 d from now) and optionally change its
+ * store / staff, then answer with fresh tokens. `patch.staff_id: null` = owner.
+ */
+export async function rotatePosSession(
+  sessionId: string,
+  patch: { store_id?: string; staff_id?: string | null; locked_at?: string | null } = {}
+): Promise<PosTokenResponse | null> {
+  const refresh = randomToken();
+  const { data, error } = await supabaseAdmin
+    .from("pos_sessions")
+    .update({
+      ...patch,
+      refresh_hash: sha256Hex(refresh),
+      expires_at: new Date(Date.now() + POS_REFRESH_TTL_S * 1000).toISOString(),
+      last_used_at: new Date().toISOString(),
+    })
+    .eq("id", sessionId)
+    .is("revoked_at", null)
+    .select("id, store_id, user_id, staff_id")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  if (!data) return null;
+  forgetPosSession(sessionId);
+  return respond(data as PosSessionRow, refresh);
+}
+
+/** Exchange a refresh token for new tokens (rotating it). Null = invalid / expired / revoked. */
+export async function refreshPosSession(refreshToken: string): Promise<PosTokenResponse | null> {
+  const { data, error } = await supabaseAdmin
+    .from("pos_sessions")
+    .select("id, store_id, user_id, staff_id, expires_at, revoked_at")
+    .eq("refresh_hash", sha256Hex(refreshToken))
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  const s = data as PosSessionRow | null;
+  if (!s || s.revoked_at || Date.parse(s.expires_at) <= Date.now()) return null;
+  // The store must still be the user's and the account must still be a merchant.
+  const store = await loadPosStore(s.user_id, s.store_id);
+  if (!store || store.status !== "active") return null;
+  return rotatePosSession(s.id);
+}
+
+export async function revokePosSession(sessionId: string) {
+  await supabaseAdmin.from("pos_sessions").update({ revoked_at: new Date().toISOString() }).eq("id", sessionId).is("revoked_at", null);
+  forgetPosSession(sessionId);
+}
+
+// ─── DB: app → POS handoff ───────────────────────────────────────────
+/** Mint a single-use code (60 s). Only sha256(code) is stored. */
+export async function createHandoffCode(userId: string, storeId: string): Promise<string> {
+  const code = randomToken(24);
+  const { error } = await supabaseAdmin.from("pos_handoff_codes").insert({
+    code_hash: sha256Hex(code),
+    user_id: userId,
+    store_id: storeId,
+    expires_at: new Date(Date.now() + POS_HANDOFF_TTL_S * 1000).toISOString(),
+  });
+  if (error) throw new Error(error.message);
+  return code;
+}
+
+/** Consume a handoff code atomically (the UPDATE claims it). Null = unknown / used / expired. */
+export async function consumeHandoffCode(code: string): Promise<{ userId: string; storeId: string } | null> {
+  const { data, error } = await supabaseAdmin
+    .from("pos_handoff_codes")
+    .update({ used_at: new Date().toISOString() })
+    .eq("code_hash", sha256Hex(code))
+    .is("used_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .select("user_id, store_id")
+    .maybeSingle();
+  if (error) throw new Error(error.message);
+  return data ? { userId: (data as any).user_id, storeId: (data as any).store_id } : null;
+}

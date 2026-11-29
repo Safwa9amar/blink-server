@@ -1,3 +1,4 @@
+import { inStoreFigures } from "../../lib/pos-in-store";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { dashboardQuerySchema, MerchantDashboardResponse } from "../../validators/merchant";
@@ -33,13 +34,14 @@ app.openapi(route, async (c) => {
   if (!store) return c.json({ error: "Store not found" }, 404);
 
   const range = periodRange(period);
-  const [orders, { data: products }, { data: packs }] = await Promise.all([
+  const [orders, { data: products }, { data: packs }, in_store] = await Promise.all([
     storeOrders([store.id], range.prevStart, range.end),
     supabaseAdmin
       .from("store_products")
       .select("title, photos, image, is_available")
       .eq("store_id", store.id),
     supabaseAdmin.from("store_packs").select("name, status").eq("store_id", store.id),
+    inStoreFigures([store.id], range.start, range.end),
   ]);
 
   const cur = orders.filter((o) => new Date(o.created_at) >= range.start);
@@ -55,7 +57,7 @@ app.openapi(route, async (c) => {
     packs: packs ?? [],
   });
 
-  return c.json({ tabs }, 200);
+  return c.json({ tabs, in_store }, 200);
 });
 
 export default app;

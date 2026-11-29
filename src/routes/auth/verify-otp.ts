@@ -1,4 +1,5 @@
-import { createAuthClient, supabaseAdmin } from "../../lib/supabase";
+import { verifyPhoneOtp } from "../../lib/phone-otp";
+import { supabaseAdmin } from "../../lib/supabase";
 import { createRoute, ErrorSchema, errorResponses, json, router } from "../../openapi";
 import { VerifyOtpResponse, verifyOtpSchema, publicUser } from "../../validators/auth";
 import { e164, ensureRoleProfile, type ServerRole } from "./shared";
@@ -27,18 +28,9 @@ const route = createRoute({
 app.openapi(route, async (c) => {
   const body = c.req.valid("json");
 
-  const { data, error } = await createAuthClient().auth.verifyOtp({
-    phone: body.phone_number,
-    token: body.otp,
-    type: "sms",
-  });
-
-  if (error || !data.session || !data.user) {
-    if (error?.status === 429) {
-      return c.json({ error: error.message }, 429);
-    }
-    return c.json({ error: error?.message ?? "Verification failed" }, 400);
-  }
+  const verified = await verifyPhoneOtp(body.phone_number, body.otp);
+  if (!verified.ok) return c.json({ error: verified.error }, verified.status);
+  const data = { session: verified.session, user: verified.user };
 
   // 503, not a guess: a lookup that didn't answer must never turn a returning
   // user into a "new" one (postgrest-js already retried the read).

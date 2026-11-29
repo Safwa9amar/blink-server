@@ -1,0 +1,61 @@
+# Blink POS API (`/pos/*`)
+
+Contract: `~/blink/docs/superpowers/specs/2026-11-29-blink-pos-design.md`. Schema: `src/db/schema/pos.ts`
+(migration `supabase/migrations/20261129120000_blink_pos.sql`). Mounted in `src/app.ts` as `/pos`.
+
+## Layout
+`index.ts` applies `posAuth` to everything except `/pos/auth/{send-otp,verify-otp,select-store,handoff,refresh}`
+and mounts: `/auth`, `/me`, `/staff` (foundation) and one folder per domain at `/pos/<domain>`:
+`catalog sales customers suppliers repairs finance reports settings orders`. Each domain `index.ts`
+`export default router()` and defines paths **relative to its mount** (`"/"`, `"/{id}"`, `"/summary"` …).
+Fill your own folder; don't edit another domain's. Wire sub-files like `routes/merchant/index.ts`
+(`app.route("/", thing)`), one file per endpoint group.
+
+## Who is calling — `getPos(c)`
+```ts
+import { getPos, requirePosRole } from "../../../middleware/pos-auth";
+const { storeId, staff, sessionId } = getPos(c);   // staff: null (owner) | { id, role, name }
+const userId = c.get("userId");                    // the Blink merchant (users.id) behind the till
+const actor = { staff_id: staff?.id ?? null, actor_user_id: userId };  // columns on pos_* rows
+```
+- **storeId always comes from `getPos(c)`** — never from body/query. Every query filters `.eq("store_id", storeId)`.
+  Rows you read by id must also be checked against `store_id` (`.eq("id", id).eq("store_id", storeId)`).
+- Gate privileged routes **server-side** with `middleware: [requirePosRole("manager")] as const` in `createRoute`
+  (owner always passes; staff pass when their role is listed). safwanPos gates: ADMIN -> `"manager"`,
+  CASHIER -> `"cashier"`, PHONE_REPAIR -> `"repair"`; list several to allow several, e.g. `("manager","cashier")`.
+  (Pass the array inline — a shared `const x = [..] as const` does not typecheck.)
+- Declare `security: bearer`, tag `pos`, `createRoute` + Zod (`src/openapi/index.ts` `json`, `errorResponses`, `rowSchema`).
+  Validators in `src/validators/pos-<domain>.ts`, pure rules in `src/lib/pos-<domain>.ts` (+ `.test.ts`).
+
+## Conventions
+- Errors: `{ error: string, code?: string }`; 400 validation/business, 401 token problems (the web app
+  redirects to login / refreshes), 403 role denied (`code: "pos_role_denied"`), 404 not found **in this store**,
+  409 `code: "stale"` for `expected_updated_at` guards on shared rows (`store_products`).
+- snake_case JSON, ISO timestamps, numbers for money/quantity (numeric columns come back as JS numbers via PostgREST).
+- Data access: `supabaseAdmin` (service role). The `pos_*` tables are service-role only (RLS, no policies).
+- **Stored balances are only changed in SQL functions** (`pos_customers.balance`, `pos_suppliers.balance`,
+  `pos_repair_jobs.paid_amount`, `store_products.stock` for POS writes): write them in your own migration
+  `supabase/migrations/202611291210NN_pos_<domain>.sql` as `language plpgsql`, `security invoker`, then
+  ```sql
+  revoke execute on function public.pos_x(...) from public, anon, authenticated;
+  grant execute on function public.pos_x(...) to service_role;
+  ```
+  and call from TS: `const { data, error } = await supabaseAdmin.rpc("pos_x", { p_store_id: storeId, ... })`.
+  A raised exception arrives as `error.message` (use `raise exception 'code:...'` and map it to a 4xx).
+  Validate on the scratch DB (spec §6).
+- Stock: `store_products.stock` is `numeric(12,3)`. After a POS sale decremented stock, raise the same low-stock
+  alert as online orders: `await notifyLowStock(storeId, [{ productId, before }])` (`src/lib/low-stock.ts`; `before` =
+  stock before your decrement; return the pre-decrement stock from your SQL function). It only notifies when stock crosses
+  the threshold (`min_stock` if > 0, else 5) and never throws.
+- The till sells any product of the store regardless of `review_status` / `is_available`. Till price =
+  `coalesce(pos_price, price)`. Product delete in the merchant app sets `product_id` null — keep the `*_title` snapshots.
+- Phone matching for `pos_customers.phone_key`: `phoneKey()` from `src/lib/phone-key.ts` (last 9 digits).
+- Money/quantity rounding: round to 2 / 3 decimals before writing.
+
+## Auth endpoints (already built)
+`POST /pos/auth/{send-otp,verify-otp,select-store,handoff,refresh,logout,switch-store}`, `GET /pos/me`,
+`GET /pos/staff/pick`, `POST /pos/staff/{unlock,lock}`, `GET|POST /pos/staff`, `PATCH|DELETE /pos/staff/{id}`;
+app side `POST /merchant/pos/handoff`. Tokens: HS256 12 h access (`typ:"pos"`), rotating 30 d refresh.
+A token minted before an unlock/lock no longer matches the session -> 401 `stale_token` (client refreshes).
+Existing merchant order endpoints (`/merchant/orders*`) also accept the POS token, scoped to its store
+(`src/middleware/auth.ts`, `src/lib/pos-scope.ts`) — the orders domain does not need new auth code.

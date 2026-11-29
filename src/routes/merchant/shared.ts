@@ -3,6 +3,7 @@
 import { normalizeWilaya, wilayaAt } from "../../lib/geo/wilaya";
 import { getPrices, placeContext, pricingPlace } from "../../lib/pricing";
 import { withDocumentsStatus } from "../../lib/store-documents";
+import { posScopedStoreId } from "../../lib/pos-scope";
 import { supabaseAdmin } from "../../lib/supabase";
 
 /** A suggested price within ±20% of the Blink reference is auto-accepted (src/lib/product-review.ts). */
@@ -62,10 +63,13 @@ export interface StoreRow {
 
 /** The merchant's stores (any status), primary first then newest. */
 export async function ownedStores(userId: string): Promise<StoreRow[]> {
+  // A POS token only ever sees its own store (lib/pos-scope.ts).
+  const only = posScopedStoreId();
   const { data } = await supabaseAdmin
     .from("stores")
     .select("*")
     .eq("owner_id", userId)
+    .match(only ? { id: only } : {})
     .order("is_primary", { ascending: false })
     .order("created_at", { ascending: true });
   return (data ?? []) as StoreRow[];
@@ -73,6 +77,8 @@ export async function ownedStores(userId: string): Promise<StoreRow[]> {
 
 /** The store if the merchant owns it, else null. */
 export async function ownedStore(userId: string, storeId: string): Promise<StoreRow | null> {
+  const only = posScopedStoreId();
+  if (only && only !== storeId) return null;
   const { data } = await supabaseAdmin
     .from("stores")
     .select("*")

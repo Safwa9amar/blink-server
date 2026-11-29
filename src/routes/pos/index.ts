@@ -1,0 +1,49 @@
+// Blink POS API — mounted at /pos (src/app.ts). Helpers + conventions: ./README.md.
+import { createMiddleware } from "hono/factory";
+import { env } from "../../config/env";
+import { posAuth } from "../../middleware/pos-auth";
+import type { AuthEnv } from "../../middleware/auth";
+import { router } from "../../openapi";
+import auth from "./auth";
+import me from "./auth/me";
+import catalog from "./catalog";
+import customers from "./customers";
+import finance from "./finance";
+import orders from "./orders";
+import repairs from "./repairs";
+import reports from "./reports";
+import sales from "./sales";
+import settings from "./settings";
+import staff from "./staff";
+import suppliers from "./suppliers";
+
+const app = router();
+
+// Everything needs a POS bearer except the sign-in endpoints.
+const PUBLIC = new Set(["/auth/send-otp", "/auth/verify-otp", "/auth/select-store", "/auth/handoff", "/auth/refresh"]);
+const relPath = (full: string) => {
+  const p = (env.BASE_PATH && full.startsWith(env.BASE_PATH) ? full.slice(env.BASE_PATH.length) : full).replace(/^\/pos/, "");
+  return p.length > 1 ? p.replace(/\/+$/, "") : p;
+};
+app.use(
+  "/*",
+  createMiddleware<AuthEnv>(async (c, next) => {
+    if (c.req.method === "OPTIONS" || PUBLIC.has(relPath(c.req.path))) return next();
+    return posAuth(c, next);
+  })
+);
+
+app.route("/auth", auth);
+app.route("/", me);
+app.route("/staff", staff);
+app.route("/catalog", catalog);
+app.route("/sales", sales);
+app.route("/customers", customers);
+app.route("/suppliers", suppliers);
+app.route("/repairs", repairs);
+app.route("/finance", finance);
+app.route("/reports", reports);
+app.route("/settings", settings);
+app.route("/orders", orders);
+
+export default app;

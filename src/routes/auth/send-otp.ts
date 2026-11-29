@@ -1,4 +1,4 @@
-import { createAuthClient } from "../../lib/supabase";
+import { sendPhoneOtp } from "../../lib/phone-otp";
 import { createRoute, errorResponses, json, router } from "../../openapi";
 import { MessageResponse, sendOtpSchema } from "../../validators/auth";
 
@@ -23,17 +23,8 @@ const route = createRoute({
 app.openapi(route, async (c) => {
   const body = c.req.valid("json");
 
-  const { error } = await createAuthClient().auth.signInWithOtp({
-    phone: body.phone_number,
-  });
-
-  if (error) {
-    // Supabase throttles per number (sms max_frequency) and per project.
-    if (error.status === 429) {
-      return c.json({ error: error.message }, 429);
-    }
-    return c.json({ error: error.message }, 400);
-  }
+  const sent = await sendPhoneOtp(body.phone_number);
+  if (!sent.ok) return c.json({ error: sent.error }, sent.status);
 
   return c.json({ message: "OTP sent successfully" }, 200);
 });

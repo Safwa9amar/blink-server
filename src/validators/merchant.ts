@@ -573,8 +573,17 @@ export const MerchantOperationSchema = z
   })
   .openapi("MerchantOperation");
 
+export const InStoreFiguresSchema = z
+  .object({
+    revenue: z.number(),
+    sales_count: z.number().int(),
+    avg_ticket: z.number(),
+  })
+  .openapi("InStoreFigures");
+
 export const MerchantEarningsResponse = z
   .object({
+    in_store: InStoreFiguresSchema.describe("Blink POS walk-in sales for the period (no Blink commission or dues)"),
     net_income: z.number(),
     sales_count: z.number().int(),
     gross_income: breakdownSchema,
@@ -701,12 +710,13 @@ export const dashboardQuerySchema = z.object({
 });
 
 export const MerchantDashboardResponse = z
-  .object({ tabs: z.array(DashTabSchema) })
+  .object({ tabs: z.array(DashTabSchema), in_store: InStoreFiguresSchema })
   .openapi("MerchantDashboardResponse");
 
 export const MerchantGlobalDashboardResponse = z
   .object({
     tabs: z.array(GlobalTabSchema),
+    in_store: InStoreFiguresSchema,
     stores: z.array(
       z
         .object({
@@ -716,6 +726,7 @@ export const MerchantGlobalDashboardResponse = z
           orders: z.number().int(),
           rating: z.number(),
           bundle: z.number(),
+          in_store_revenue: z.number(),
         })
         .openapi("GlobalStoreRow")
     ),

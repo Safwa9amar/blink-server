@@ -15,7 +15,7 @@ import { packStockUsage, priceStoreOrder, type CustomerPack, type PricedOrderLin
 import { priceProductLines, productStockUsage } from "../../lib/product-pricing";
 import { loadOrderableStoreProducts } from "../../lib/store-products";
 import { loadVisiblePacks } from "../../lib/store-packs";
-import { LOW_STOCK } from "../merchant/strategy-shared";
+import { notifyLowStock, type StockChange } from "../../lib/low-stock";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireRole } from "../../middleware/auth";
 import { z } from "@hono/zod-openapi";
@@ -367,24 +367,17 @@ async function decrementStock(storeId: string, usage: Map<string, number>) {
   if (!ids.length) return;
   const { data } = await supabaseAdmin
     .from("store_products")
-    .select("id, title, stock, store:stores(owner_id, name)")
+    .select("id, stock")
     .eq("store_id", storeId)
     .in("id", ids);
+  const changes: StockChange[] = [];
   for (const p of (data ?? []) as any[]) {
     const qty = usage.get(p.id) ?? 0;
-    const stock = Math.max(0, (p.stock ?? 0) - qty);
+    const before = Number(p.stock ?? 0);
+    const stock = Math.max(0, before - qty);
     await supabaseAdmin.from("store_products").update({ stock }).eq("id", p.id);
-    if (p.stock > LOW_STOCK && stock <= LOW_STOCK && p.store?.owner_id) {
-      await createNotification({
-        userId: p.store.owner_id,
-        role: "merchant",
-        type: "alert",
-        title: "Item running low",
-        description: `${p.title} at ${p.store.name}: ${stock} left.`,
-        contentFr: { title: "Stock faible", description: `${p.title} chez ${p.store.name} : ${stock} restant(s).` },
-        contentAr: { title: "مخزون منخفض", description: `${p.title} في ${p.store.name}: تبقى ${stock}.` },
-        payload: { kind: "low_stock", product_id: p.id, store_id: storeId, stock },
-      }).catch(() => null);
-    }
+    changes.push({ productId: p.id, before });
   }
+  // Alert the merchant when an item runs low (src/lib/low-stock.ts).
+  await notifyLowStock(storeId, changes);
 }

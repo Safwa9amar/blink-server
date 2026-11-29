@@ -174,6 +174,7 @@ describe("store privacy", () => {
     assert.deepEqual([...PRIVATE_STORE_FIELDS].sort(), [
       "document_review",
       "documents",
+      "pos_settings",
       "review_note",
       "weekly_goal",
     ]);
@@ -231,5 +232,20 @@ describe("productSearchFilter", () => {
       productSearchFilter("lait (1L)"),
       'or(title.ilike."%lait (1L)%",description.ilike."%lait (1L)%",unit.ilike."%lait (1L)%")'
     );
+  });
+});
+
+describe("Blink POS fields never reach customers", () => {
+  it("drops pos_settings from storefronts and POS product columns from menus", async () => {
+    const { stripPrivateStoreFields, normalizeStoreMenu } = await import("./store-categories");
+    const store = stripPrivateStoreFields({ id: "s", name: "Shop", pos_settings: { tax_id1_value: "NIF" } });
+    assert.equal("pos_settings" in store, false);
+    const { products } = normalizeStoreMenu(null, [
+      { id: "p", title: "Milk", price: 120, category: "", menu_category: "dairy", cost_price: 90, pos_price: 115, min_stock: 4, price_updated_by: "u" } as any,
+    ]);
+    for (const key of ["cost_price", "pos_price", "min_stock", "price_updated_by"]) {
+      assert.equal(key in products[0], false, key);
+    }
+    assert.equal(products[0].price, 120);
   });
 });

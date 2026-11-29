@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import {
+  calculateTotals,
+  clampDiscount,
+  exceedsCreditLimit,
+  mergeLines,
+  parseDueDateInput,
+  parsePosDbError,
+  resolveAmountPaid,
+  resolveSale,
+  validateDueDate,
+} from "./pos-sales";
+
+describe("pos sales: totals", () => {
+  it("rounds each line before summing (weighted goods)", () => {
+    assert.equal(calculateTotals([{ price: 249.99, quantity: 0.35 }]).subtotal, 87.5);
+    assert.equal(calculateTotals([{ price: 0.1, quantity: 3 }]).subtotal, 0.3);
+  });
+  it("clamps a discount into [0, total]", () => {
+    assert.equal(clampDiscount(500, 100), 100);
+    assert.equal(clampDiscount(-5, 100), 0);
+    assert.equal(clampDiscount("abc", 100), 0);
+  });
+});
+
+describe("pos sales: amount paid", () => {
+  it("a blank credit deposit pays nothing, never 'paid in full'", () => {
+    assert.deepEqual(resolveAmountPaid("credit", undefined, 270), { amountPaid: 0, change: 0, debt: 270 });
+    assert.deepEqual(resolveAmountPaid("credit", NaN, 270), { amountPaid: 0, change: 0, debt: 270 });
+  });
+  it("caps a credit deposit at the sale value", () => {
+    assert.deepEqual(resolveAmountPaid("credit", 1000, 270), { amountPaid: 270, change: 0, debt: 0 });
+    assert.deepEqual(resolveAmountPaid("credit", 100, 270), { amountPaid: 100, change: 0, debt: 170 });
+  });
+  it("cash stores the sale value and returns the change", () => {
+    assert.deepEqual(resolveAmountPaid("cash", 5000, 455.5), { amountPaid: 455.5, change: 4544.5, debt: 0 });
+    assert.deepEqual(resolveAmountPaid("card", undefined, 80), { amountPaid: 80, change: 0, debt: 0 });
+  });
+});
+
+describe("pos sales: whole sale", () => {
+  it("applies a clamped discount before the paid amount", () => {
+    const r = resolveSale([{ price: 90, quantity: 2.5 }, { price: 250.5, quantity: 1 }], "cash", 20, 5000);
+    assert.equal(r.totalAmount, 475.5);
+    assert.equal(r.discount, 20);
+    assert.equal(r.finalAmount, 455.5);
+    assert.equal(r.change, 4544.5);
+  });
+  it("a discount larger than the sale never makes the total negative", () => {
+    const r = resolveSale([{ price: 100, quantity: 1 }], "credit", 999, 0);
+    assert.equal(r.discount, 100);
+    assert.equal(r.finalAmount, 0);
+    assert.equal(r.debt, 0);
+  });
+});
+
+describe("pos sales: credit limit", () => {
+  it("null limit is no ceiling; 0 is no credit", () => {
+    assert.equal(exceedsCreditLimit(1e6, null, 100), false);
+    assert.equal(exceedsCreditLimit(0, 0, 90), true);
+  });
+  it("lands exactly on the limit is allowed", () => {
+    assert.equal(exceedsCreditLimit(230, 500, 270), false);
+    assert.equal(exceedsCreditLimit(230.01, 500, 270), true);
+    assert.equal(exceedsCreditLimit(0.1 + 0.2, 0.9, 0.6), false);
+  });
+  it("a fully paid sale (no debt) is never blocked", () => {
+    assert.equal(exceedsCreditLimit(900, 100, 0), false);
+  });
+});
+
+describe("pos sales: lines and dates", () => {
+  it("merges duplicate lines", () => {
+    assert.deepEqual(
+      mergeLines([
+        { product_id: "a", quantity: 2 },
+        { product_id: "b", quantity: 1 },
+        { product_id: "a", quantity: 0.5 },
+      ]),
+      [
+        { product_id: "a", quantity: 2.5 },
+        { product_id: "b", quantity: 1 },
+      ]
+    );
+  });
+  it("parses real calendar days only", () => {
+    assert.ok(parseDueDateInput("2026-12-31"));
+    assert.equal(parseDueDateInput("2026-02-30"), null);
+    assert.equal(parseDueDateInput("31/12/2026"), null);
+  });
+  it("rejects a due date in the past, accepts today", () => {
+    const now = new Date("2026-11-29T15:00:00Z");
+    assert.equal(validateDueDate("2026-11-28", now).ok, false);
+    assert.equal(validateDueDate("2026-11-29", now).ok, true);
+    assert.equal(validateDueDate("nope", now).ok, false);
+  });
+});
+
+describe("pos sales: SQL error codes", () => {
+  it("parses POS|code|message", () => {
+    assert.deepEqual(parsePosDbError("POS|insufficient_stock|Not enough stock for Oil. Available: 0, requested: 1."), {
+      code: "insufficient_stock",
+      message: "Not enough stock for Oil. Available: 0, requested: 1.",
+    });
+    assert.equal(parsePosDbError("duplicate key"), null);
+  });
+});
