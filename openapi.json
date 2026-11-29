@@ -14204,6 +14204,70 @@
           "staff"
         ]
       },
+      "PosNavResponse": {
+        "type": "object",
+        "properties": {
+          "store": {
+            "type": "object",
+            "properties": {
+              "open": {
+                "type": "boolean"
+              },
+              "next_open_at": {
+                "type": "string",
+                "nullable": true
+              },
+              "city": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "open",
+              "next_open_at",
+              "city"
+            ]
+          },
+          "counts": {
+            "type": "object",
+            "properties": {
+              "orders_pending": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "low_stock": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "packs_in_review": {
+                "type": "integer",
+                "nullable": true,
+                "minimum": 0
+              },
+              "customers_owing": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "repairs_ready": {
+                "type": "integer",
+                "nullable": true,
+                "minimum": 0
+              }
+            },
+            "required": [
+              "orders_pending",
+              "low_stock",
+              "packs_in_review",
+              "customers_owing",
+              "repairs_ready"
+            ]
+          }
+        },
+        "required": [
+          "store",
+          "counts"
+        ]
+      },
       "PosStaffPickResponse": {
         "type": "object",
         "properties": {
@@ -14465,6 +14529,11 @@
             "type": "number",
             "nullable": true
           },
+          "blink_price": {
+            "type": "number",
+            "nullable": true,
+            "description": "Blink's reference price (the ±20% auto-accept band centres on it); null when unset"
+          },
           "suggestion_status": {
             "type": "string",
             "nullable": true,
@@ -14509,6 +14578,7 @@
           "review_status",
           "review_note",
           "suggested_price",
+          "blink_price",
           "suggestion_status",
           "library_product_id",
           "created_at",
@@ -14952,11 +15022,18 @@
             "items": {
               "type": "string"
             }
+          },
+          "category_details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosLibraryCategory"
+            }
           }
         },
         "required": [
           "products",
-          "categories"
+          "categories",
+          "category_details"
         ]
       },
       "PosLibraryProduct": {
@@ -15031,6 +15108,30 @@
           "unit",
           "photos",
           "in_store"
+        ]
+      },
+      "PosLibraryCategory": {
+        "type": "object",
+        "properties": {
+          "name_en": {
+            "type": "string"
+          },
+          "name_fr": {
+            "type": "string"
+          },
+          "name_ar": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string",
+            "description": "SF-Symbol name (the app's icon vocabulary)"
+          }
+        },
+        "required": [
+          "name_en",
+          "name_fr",
+          "name_ar",
+          "icon"
         ]
       },
       "PosLibraryAddBody": {
@@ -15217,6 +15318,20 @@
             "nullable": true,
             "format": "uuid"
           },
+          "pack_id": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid",
+            "description": "Set on pack lines (null if the pack was deleted since); product_id is null then"
+          },
+          "pack_items": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "$ref": "#/components/schemas/PosSalePackItem"
+            },
+            "description": "Contents snapshot of ONE pack; null on product lines"
+          },
           "product_title": {
             "type": "string"
           },
@@ -15243,12 +15358,41 @@
         "required": [
           "id",
           "product_id",
+          "pack_id",
+          "pack_items",
           "product_title",
           "unit",
           "quantity",
           "price",
           "discount",
           "unit_cost"
+        ]
+      },
+      "PosSalePackItem": {
+        "type": "object",
+        "properties": {
+          "product_id": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "quantity": {
+            "type": "number",
+            "description": "Charged units in ONE pack"
+          },
+          "free_qty": {
+            "type": "number",
+            "description": "Free (buy-X-get-Y) units in ONE pack"
+          }
+        },
+        "required": [
+          "product_id",
+          "name",
+          "quantity",
+          "free_qty"
         ]
       },
       "PosSaleStore": {
@@ -15303,23 +15447,28 @@
               "properties": {
                 "product_id": {
                   "type": "string",
-                  "format": "uuid"
+                  "format": "uuid",
+                  "description": "A catalog product (XOR pack_id)"
+                },
+                "pack_id": {
+                  "type": "string",
+                  "format": "uuid",
+                  "description": "A sellable pack (XOR product_id): sold whole, priced server-side like online orders"
                 },
                 "quantity": {
                   "type": "number",
                   "minimum": 0,
                   "exclusiveMinimum": true,
-                  "description": "Fractional for goods sold by weight (3 decimals)"
+                  "description": "Fractional for goods sold by weight (3 decimals); a whole number for packs"
                 }
               },
               "required": [
-                "product_id",
                 "quantity"
               ]
             },
             "minItems": 1,
             "maxItems": 500,
-            "description": "Ids + quantities only: every price is read from the store's catalog inside the transaction"
+            "description": "Ids + quantities only: every price (products and packs) is read server-side inside the transaction"
           },
           "payment_type": {
             "type": "string",
@@ -15351,6 +15500,113 @@
         "required": [
           "items",
           "payment_type"
+        ]
+      },
+      "PosSellablePacksResponse": {
+        "type": "object",
+        "properties": {
+          "packs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosSellablePack"
+            }
+          }
+        },
+        "required": [
+          "packs"
+        ]
+      },
+      "PosSellablePack": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "image": {
+            "type": "string",
+            "nullable": true
+          },
+          "price": {
+            "type": "number",
+            "description": "What one pack costs (same as the online price)"
+          },
+          "original_price": {
+            "type": "number"
+          },
+          "savings": {
+            "type": "number"
+          },
+          "discount_percent": {
+            "type": "number"
+          },
+          "item_count": {
+            "type": "integer"
+          },
+          "max_sellable": {
+            "type": "integer",
+            "description": "Packs the current stock can cover (0 = out of stock)"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "unit_price": {
+                  "type": "number"
+                },
+                "quantity": {
+                  "type": "integer"
+                },
+                "free_qty": {
+                  "type": "integer"
+                },
+                "stock": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "product_id",
+                "name",
+                "image",
+                "unit_price",
+                "quantity",
+                "free_qty",
+                "stock"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "description",
+          "image",
+          "price",
+          "original_price",
+          "savings",
+          "discount_percent",
+          "item_count",
+          "max_sellable",
+          "items"
         ]
       },
       "PosSaleListResponse": {
@@ -19788,6 +20044,40 @@
             "type": "string",
             "nullable": true
           },
+          "pack_id": {
+            "type": "string",
+            "nullable": true,
+            "description": "Set on pack lines (product_id is null then)"
+          },
+          "pack_items": {
+            "type": "array",
+            "nullable": true,
+            "items": {
+              "type": "object",
+              "properties": {
+                "product_id": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "name": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number"
+                },
+                "free_qty": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "product_id",
+                "name",
+                "quantity",
+                "free_qty"
+              ]
+            },
+            "description": "Contents of ONE pack on pack lines"
+          },
           "product_title": {
             "type": "string"
           },
@@ -20062,6 +20352,227 @@
           "pending",
           "active"
         ]
+      },
+      "PosPeekResponse": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "product",
+              "pack",
+              "customer",
+              "sale",
+              "order",
+              "repair",
+              "supplier",
+              "purchase_order",
+              "expense"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "image": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosPeekField"
+            }
+          },
+          "href": {
+            "type": "string"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "add_to_till",
+                "record_payment",
+                "reprint"
+              ]
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "fields",
+          "href",
+          "actions"
+        ]
+      },
+      "PosPeekField": {
+        "type": "object",
+        "properties": {
+          "label_key": {
+            "type": "string",
+            "description": "i18n key in the POS `search` namespace, e.g. search.fields.barcode"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              }
+            ]
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "text",
+              "money",
+              "date",
+              "status",
+              "phone",
+              "qty"
+            ]
+          }
+        },
+        "required": [
+          "label_key",
+          "value",
+          "type"
+        ]
+      },
+      "PosSearchResponse": {
+        "type": "object",
+        "properties": {
+          "q": {
+            "type": "string"
+          },
+          "intent": {
+            "type": "string",
+            "enum": [
+              "barcode",
+              "phone",
+              "ref",
+              "text"
+            ]
+          },
+          "top": {
+            "$ref": "#/components/schemas/PosSearchHit"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "product",
+                    "pack",
+                    "customer",
+                    "sale",
+                    "order",
+                    "repair",
+                    "supplier",
+                    "purchase_order",
+                    "expense"
+                  ]
+                },
+                "hits": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PosSearchHit"
+                  }
+                }
+              },
+              "required": [
+                "kind",
+                "hits"
+              ]
+            },
+            "description": "Non-empty groups, in the palette order"
+          }
+        },
+        "required": [
+          "q",
+          "intent",
+          "top",
+          "groups"
+        ]
+      },
+      "PosSearchHit": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "product",
+              "pack",
+              "customer",
+              "sale",
+              "order",
+              "repair",
+              "supplier",
+              "purchase_order",
+              "expense"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "subtitle": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string",
+            "description": "Barcode / receipt no / order ref / ticket / phone"
+          },
+          "status": {
+            "type": "string",
+            "description": "A code the POS translates under search.status.*"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "image": {
+            "type": "string"
+          },
+          "fuzzy": {
+            "type": "boolean",
+            "description": "Typo-tolerant match: show a muted 'close match' hint"
+          },
+          "href": {
+            "type": "string",
+            "description": "POS route to open"
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "add_to_till",
+                "record_payment",
+                "reprint"
+              ]
+            }
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "title",
+          "subtitle",
+          "href",
+          "actions"
+        ],
+        "description": "Exact barcode / phone / ref hit; it is not repeated in `groups`"
       },
       "RiderEarningsResponse": {
         "type": "object",
@@ -37566,6 +38077,41 @@
         }
       }
     },
+    "/pos/nav": {
+      "get": {
+        "operationId": "posNav",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosNavResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/pos/staff/pick": {
       "get": {
         "operationId": "posStaffPick",
@@ -39272,7 +39818,7 @@
             }
           },
           "400": {
-            "description": "code: due_date_invalid | empty_cart | product_not_found | insufficient_stock | customer_required | customer_not_found | credit_limit | sale_failed",
+            "description": "code: due_date_invalid | empty_cart | product_not_found | pack_not_found | invalid_line | insufficient_stock | customer_required | customer_not_found | credit_limit | sale_failed",
             "content": {
               "application/json": {
                 "schema": {
@@ -39405,6 +39951,61 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sales/packs": {
+      "get": {
+        "operationId": "posListSellablePacks",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSellablePacksResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Packs could not be loaded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSaleError"
                 }
               }
             }
@@ -45420,6 +46021,162 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/search/peek": {
+      "get": {
+        "operationId": "posSearchPeek",
+        "tags": [
+          "pos"
+        ],
+        "summary": "Key fields of one search result (the palette's peek panel)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "product",
+                "pack",
+                "customer",
+                "sale",
+                "order",
+                "repair",
+                "supplier",
+                "purchase_order",
+                "expense"
+              ]
+            },
+            "required": true,
+            "name": "kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosPeekResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/search": {
+      "get": {
+        "operationId": "posSearch",
+        "tags": [
+          "pos"
+        ],
+        "summary": "Global POS search (products, packs, customers, sales, orders, repairs, suppliers, purchase orders, expenses)",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 300,
+              "default": "",
+              "description": "Query; capped at 100 characters server-side. Prefix filters: p: k: c: s: o: r: f: e:"
+            },
+            "required": false,
+            "description": "Query; capped at 100 characters server-side. Prefix filters: p: k: c: s: o: r: f: e:",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Optional CSV of kinds to search (product,pack,customer,sale,order,repair,supplier,purchase_order,expense)"
+            },
+            "required": false,
+            "description": "Optional CSV of kinds to search (product,pack,customer,sale,order,repair,supplier,purchase_order,expense)",
+            "name": "kinds",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSearchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {

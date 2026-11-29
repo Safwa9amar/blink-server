@@ -15,6 +15,7 @@ import orders from "./orders";
 import repairs from "./repairs";
 import reports from "./reports";
 import sales from "./sales";
+import search from "./search";
 import settings from "./settings";
 import staff from "./staff";
 import suppliers from "./suppliers";
@@ -53,5 +54,6 @@ app.route("/finance", finance);
 app.route("/reports", reports);
 app.route("/settings", settings);
 app.route("/orders", orders);
+app.route("/search", search);
 
 export default app;
