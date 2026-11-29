@@ -22,6 +22,7 @@ import {
 import { deliveriesByRider, fullName, IN_DELIVERY, usersById } from "./orders-shared";
 import { phoneKey } from "../../lib/phone-key";
 import { ownedStore } from "./shared";
+import { posScopedStoreId } from "../../lib/pos-scope";
 
 const app = router();
 
@@ -81,6 +82,8 @@ async function ownedDriver(userId: string, driverId: string) {
     .select("*, store:stores!inner(owner_id)")
     .eq("id", driverId)
     .eq("store.owner_id", userId)
+    // A POS token only ever sees its own store (lib/pos-scope.ts).
+    .match(posScopedStoreId() ? { store_id: posScopedStoreId() } : {})
     .maybeSingle();
   if (!data) return null;
   const { store: _s, ...driver } = data as Record<string, any>;

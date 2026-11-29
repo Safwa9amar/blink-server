@@ -86,15 +86,25 @@ it("a locked till only reaches the lock-screen endpoints", async () => {
 });
 
 it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
-  const { posMerchantAccess } = await import("./pos-auth");
+  const { posMerchantAccess, isOwnerWideRead } = await import("./pos-auth");
   const cases: [string, string, string | null][] = [
     ["GET", "/merchant/orders", "orders"],
-    ["PATCH", "/merchant/orders/o1", "orders"],
+    ["GET", "/merchant/orders/o1/riders", "orders"],
+    ["POST", "/merchant/orders/o1/assign", "orders"],
     ["GET", "/merchant/stores", "manage"],
-    ["POST", "/merchant/stores", null],
+    ["POST", "/merchant/stores", "account"],
     ["PATCH", "/merchant/stores/s1", "manage"],
     ["PUT", "/merchant/stores/s1/categories", "manage"],
     ["POST", "/merchant/stores/s1/packs", "manage"],
+    ["GET", "/merchant/stores/s1/drivers", "manage"],
+    ["POST", "/merchant/stores/s1/customers", "manage"],
+    ["GET", "/merchant/stores/s1/invite-link", "manage"],
+    ["POST", "/merchant/stores/s1/invite-link/reset", "manage"],
+    ["PATCH", "/merchant/drivers/d1", "manage"],
+    ["DELETE", "/merchant/store-customers/c1", "manage"],
+    ["GET", "/merchant/riders/lookup", "manage"],
+    ["GET", "/merchant/dashboard", "manage"],
+    ["GET", "/merchant/dashboard/global", "account"],
     ["GET", "/merchant/stores/s1/pack-suggestions", "manage"],
     ["PATCH", "/merchant/packs/p1", "manage"],
     ["GET", "/merchant/products/p1/price-history", "manage"],
@@ -104,17 +114,29 @@ it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
     ["POST", "/merchant/uploads", "manage"],
     ["GET", "/notifications", "manage"],
     ["PATCH", "/notifications/n1/read", "manage"],
+    ["GET", "/merchant/dues", "account"],
+    ["POST", "/merchant/dues/pay", "account"],
+    ["GET", "/merchant/earnings", "account"],
+    ["GET", "/payments/methods", "account"],
+    ["GET", "/payments/pay1", "account"],
+    ["GET", "/auth/profile", "account"],
+    ["PATCH", "/auth/profile", "account"],
+    ["POST", "/auth/pin/setup", "account"],
+    ["POST", "/auth/account/deletion-request", "account"],
     ["POST", "/notifications/devices", null],
     ["DELETE", "/notifications/n1", null],
-    ["GET", "/merchant/dues", null],
-    ["POST", "/merchant/dues/pay", null],
-    ["GET", "/merchant/earnings", null],
     ["GET", "/merchant/admin/dues", null],
-    ["GET", "/merchant/stores/s1/drivers", null],
+    ["POST", "/auth/role", null],
+    ["POST", "/payments/admin/x/sync", null],
     ["GET", "/trips", null],
     ["GET", "/blink/merchant/library", "manage"],
   ];
   for (const [m, p, want] of cases) {
     assert.equal(posMerchantAccess(m, p, p.startsWith("/blink") ? "/blink" : ""), want, `${m} ${p}`);
   }
+  assert.equal(isOwnerWideRead("GET", "/merchant/stores"), true);
+  assert.equal(isOwnerWideRead("GET", "/merchant/stores/s2"), true);
+  assert.equal(isOwnerWideRead("GET", "/merchant/dashboard"), true);
+  assert.equal(isOwnerWideRead("PATCH", "/merchant/stores/s2"), false);
+  assert.equal(isOwnerWideRead("GET", "/merchant/stores/s2/packs"), false);
 });

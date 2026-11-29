@@ -5,7 +5,7 @@ import { isAuthOutage } from "../lib/auth-outage";
 import { rejectedTokenMessage } from "../lib/token-issuer";
 import { supabaseAdmin } from "../lib/supabase";
 import type { UserRole, UserRow } from "../types/database";
-import { posMerchantAccess, type PosContext } from "../lib/pos-auth";
+import { isOwnerWideRead, posMerchantAccess, type PosContext } from "../lib/pos-auth";
 import { runInPosStore } from "../lib/pos-scope";
 import { resolvePosToken } from "./pos-auth";
 
@@ -48,13 +48,18 @@ export const auth = createMiddleware<AuthEnv>(async (c, next) => {
     const r = await resolvePosToken(c, token);
     if ("res" in r) return r.res;
     const role = r.pos.staff?.role;
-    if (access === "orders" ? role === "repair" : role !== undefined && role !== "manager") {
+    const denied =
+      access === "orders" ? role === "repair" : access === "manage" ? role !== undefined && role !== "manager" : role !== undefined;
+    if (denied) {
       return c.json({ error: "Access denied for this till role", code: "pos_role_denied" }, 403);
     }
     c.set("user", r.user);
     c.set("userId", r.user.id);
     c.set("pos", r.pos);
-    return runInPosStore(r.pos.storeId, () => next());
+    // Account-level calls and the owner's "All stores" reads span every store of
+    // the merchant; everything else is limited to the session's store.
+    const accountWide = access === "account" || (!r.pos.staff && isOwnerWideRead(c.req.method, c.req.path, env.BASE_PATH));
+    return accountWide ? next() : runInPosStore(r.pos.storeId, () => next());
   }
 
   let result = await supabaseAdmin.auth.getUser(token);

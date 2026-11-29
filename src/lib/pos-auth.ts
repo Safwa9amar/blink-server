@@ -139,28 +139,19 @@ export function verifyPickToken(token: string): PosPickClaims | null {
   return c && c.typ === "pos_pick" && c.sub ? c : null;
 }
 
-/**
- * Which app (Supabase-JWT) endpoints a POS token may also call, so the POS uses
- * the very same merchant features and rules as the app:
- *  - "orders": the merchant order endpoints — any till role except repair staff;
- *  - "manage": store settings, categories, packs, products + price history,
- *    library, pack suggestions, required actions, strategy + Blink AI, uploads,
- *    and the merchant's notifications — owner or manager only.
- * Everything else (creating stores, dues, earnings, drivers, admin…) stays
- * app-only. Store scope is enforced by lib/pos-scope.ts in the merchant helpers.
- */
-export type PosMerchantAccess = "orders" | "manage";
+export type PosMerchantAccess = "orders" | "manage" | "account";
 const ID = "[^/]+";
-const MANAGE_RULES: [RegExp, RegExp][] = [
+type Rule = [RegExp, RegExp];
+const MANAGE_RULES: Rule[] = [
   [/^GET$/, /^\/merchant\/stores$/],
   [/^(GET|PATCH)$/, new RegExp(`^/merchant/stores/${ID}$`)],
   [/^(GET|PUT)$/, new RegExp(`^/merchant/stores/${ID}/categories$`)],
-  [/^(GET|POST)$/, new RegExp(`^/merchant/stores/${ID}/(packs|products)$`)],
-  [/^GET$/, new RegExp(`^/merchant/stores/${ID}/pack-suggestions$`)],
-  [/^POST$/, new RegExp(`^/merchant/stores/${ID}/resubmit$`)],
-  [/^(PATCH|DELETE)$/, new RegExp(`^/merchant/(packs|products)/${ID}$`)],
+  [/^(GET|POST)$/, new RegExp(`^/merchant/stores/${ID}/(packs|products|drivers|customers)$`)],
+  [/^GET$/, new RegExp(`^/merchant/stores/${ID}/(pack-suggestions|invite-link)$`)],
+  [/^POST$/, new RegExp(`^/merchant/stores/${ID}/(resubmit|invite-link/reset)$`)],
+  [/^(PATCH|DELETE)$/, new RegExp(`^/merchant/(packs|products|drivers|store-customers)/${ID}$`)],
   [/^GET$/, new RegExp(`^/merchant/products/${ID}/price-history$`)],
-  [/^GET$/, /^\/merchant\/(library|required-actions|strategy)$/],
+  [/^GET$/, /^\/merchant\/(library|required-actions|strategy|dashboard|riders\/lookup)$/],
   [/^(GET|POST)$/, /^\/merchant\/strategy\/chat$/],
   [/^PATCH$/, new RegExp(`^/merchant/suggestions/${ID}$`)],
   [/^POST$/, /^\/merchant\/uploads$/],
@@ -169,12 +160,51 @@ const MANAGE_RULES: [RegExp, RegExp][] = [
   [/^GET$/, new RegExp(`^/notifications/${ID}$`)],
   [/^PATCH$/, new RegExp(`^/notifications/${ID}/read$`)],
 ];
+/** The merchant account itself — owner only, across all their stores. */
+const ACCOUNT_RULES: Rule[] = [
+  [/^POST$/, /^\/merchant\/stores$/],
+  [/^GET$/, /^\/merchant\/(dashboard\/global|dues|earnings)$/],
+  [/^POST$/, /^\/merchant\/dues\/pay$/],
+  [/^GET$/, /^\/payments\/methods$/],
+  [/^GET$/, new RegExp(`^/payments/${ID}$`)],
+  [/^POST$/, new RegExp(`^/payments/${ID}/cancel$`)],
+  [/^(GET|PATCH)$/, /^\/auth\/profile$/],
+  [/^POST$/, /^\/auth\/(avatar|pin\/setup|pin\/change|pin\/verify|account\/deletion-request)$/],
+];
+/** Reads the owner may make across ALL their stores ("All stores" mode); edits stay on the session's store. */
+const OWNER_WIDE_READS: Rule[] = [
+  [/^GET$/, /^\/merchant\/stores$/],
+  [/^GET$/, new RegExp(`^/merchant/stores/${ID}$`)],
+  [/^GET$/, /^\/merchant\/dashboard$/],
+];
+const norm = (path: string, basePath: string) => {
+  const p = basePath && path.startsWith(basePath) ? path.slice(basePath.length) : path;
+  return p.length > 1 ? p.replace(/\/+$/, "") : p;
+};
+const hits = (rules: Rule[], method: string, path: string) => rules.some(([mr, pr]) => mr.test(method) && pr.test(path));
+
+/**
+ * Which app (Supabase-JWT) endpoints a POS token may also call, so the POS uses
+ * the very same merchant features and rules as the app:
+ *  - "orders": merchant order endpoints (incl. riders / assign / offer) — any till role but repair;
+ *  - "manage": store settings, categories, packs, products + price history, library,
+ *    drivers, private-store customers + invite link, dashboard, required actions,
+ *    strategy + Blink AI, uploads, notifications — owner or manager, on the session's store;
+ *  - "account": create a store, all-stores dashboard, dues + pay, earnings, payments,
+ *    profile / avatar / PIN, account deletion — the owner only, account-wide.
+ * Everything else (admin, other roles' endpoints…) stays app-only.
+ */
 export function posMerchantAccess(method: string, path: string, basePath = ""): PosMerchantAccess | null {
-  let p = basePath && path.startsWith(basePath) ? path.slice(basePath.length) : path;
-  if (p.length > 1) p = p.replace(/\/+$/, "");
-  if (/^\/merchant\/orders(\/|$)/.test(p)) return "orders";
+  const p = norm(path, basePath);
   const m = method.toUpperCase();
-  return MANAGE_RULES.some(([mr, pr]) => mr.test(m) && pr.test(p)) ? "manage" : null;
+  if (/^\/merchant\/orders(\/|$)/.test(p)) return "orders";
+  if (hits(ACCOUNT_RULES, m, p)) return "account";
+  return hits(MANAGE_RULES, m, p) ? "manage" : null;
+}
+
+/** True when the owner may read this across all their stores (not limited to the session's store). */
+export function isOwnerWideRead(method: string, path: string, basePath = ""): boolean {
+  return hits(OWNER_WIDE_READS, method.toUpperCase(), norm(path, basePath));
 }
 
 /** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out. */
