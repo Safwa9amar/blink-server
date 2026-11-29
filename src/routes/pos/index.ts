@@ -7,6 +7,7 @@ import type { AuthEnv } from "../../middleware/auth";
 import { router } from "../../openapi";
 import auth from "./auth";
 import me from "./auth/me";
+import nav from "./nav";
 import catalog from "./catalog";
 import customers from "./customers";
 import finance from "./finance";
@@ -41,6 +42,7 @@ app.use(
 
 app.route("/auth", auth);
 app.route("/", me);
+app.route("/", nav);
 app.route("/staff", staff);
 app.route("/catalog", catalog);
 app.route("/sales", sales);

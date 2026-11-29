@@ -2,6 +2,7 @@
 // The list / detail / accept / reject / ready calls reuse the existing /merchant/orders* endpoints
 // (the POS token is accepted there, scoped to its store). Only the cheap badge count lives here.
 import { supabaseAdmin } from "../../../lib/supabase";
+import { OPEN_ORDER_STATUSES } from "../../../lib/pos-nav";
 import { getPos } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router, z } from "../../../openapi";
 
@@ -24,7 +25,6 @@ const countRoute = createRoute({
   responses: { 200: json(PosOrdersCount), 401: errorResponses[401] },
 });
 
-const OPEN = ["processing", "searching", "heading_to_store", "preparation", "pickup", "on_the_way"];
 
 app.openapi(countRoute, async (c) => {
   const { storeId } = getPos(c);
@@ -32,7 +32,7 @@ app.openapi(countRoute, async (c) => {
     .from("orders")
     .select("merchant_status")
     .eq("store_id", storeId)
-    .in("status", OPEN)
+    .in("status", [...OPEN_ORDER_STATUSES])
     .or("merchant_status.is.null,merchant_status.neq.rejected")
     .limit(500);
   const rows = data ?? [];
