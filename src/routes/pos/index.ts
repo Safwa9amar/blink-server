@@ -2,6 +2,7 @@
 import { createMiddleware } from "hono/factory";
 import { env } from "../../config/env";
 import { posAuth } from "../../middleware/pos-auth";
+import { posNotConfiguredBody } from "../../lib/pos-auth";
 import type { AuthEnv } from "../../middleware/auth";
 import { router } from "../../openapi";
 import auth from "./auth";
@@ -28,7 +29,12 @@ const relPath = (full: string) => {
 app.use(
   "/*",
   createMiddleware<AuthEnv>(async (c, next) => {
-    if (c.req.method === "OPTIONS" || PUBLIC.has(relPath(c.req.path))) return next();
+    if (c.req.method === "OPTIONS") return next();
+    // Refuse before anything runs while the POS isn't configured: otherwise
+    // send-otp texts a code and verify-otp burns it at Supabase, only for the
+    // token step to fail.
+    if (!env.POS_JWT_SECRET || !env.POS_PUBLIC_URL) return c.json(posNotConfiguredBody, 503);
+    if (PUBLIC.has(relPath(c.req.path))) return next();
     return posAuth(c, next);
   })
 );
