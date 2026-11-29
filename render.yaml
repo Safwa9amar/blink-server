@@ -58,6 +58,13 @@ services:
         sync: false
       - key: PAYMENTS_TEST_USER_IDS
         sync: false
+      # --- Blink POS (the in-shop till web app). /pos answers 503 until both are set.
+      # POS_JWT_SECRET must be IDENTICAL on primary and spare (>= 32 chars), or a
+      # POS session signed by one is rejected by the other.
+      - key: POS_JWT_SECRET
+        sync: false
+      - key: POS_PUBLIC_URL
+        value: https://blink-pos-dz.vercel.app
 
   # ── Hot spare ───────────────────────────────────────────────────────────
   # Identical second instance. The mobile app lists both endpoints
@@ -116,3 +123,10 @@ services:
         sync: false
       - key: PAYMENTS_TEST_USER_IDS
         sync: false
+      # --- Blink POS (the in-shop till web app). /pos answers 503 until both are set.
+      # POS_JWT_SECRET must be IDENTICAL on primary and spare (>= 32 chars), or a
+      # POS session signed by one is rejected by the other.
+      - key: POS_JWT_SECRET
+        sync: false
+      - key: POS_PUBLIC_URL
+        value: https://blink-pos-dz.vercel.app
