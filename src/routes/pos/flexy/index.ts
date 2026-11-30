@@ -21,6 +21,7 @@ import {
 } from "../../../lib/flexy-orders";
 import { FLEXY_MESSAGES, needsReconcile, round2 } from "../../../lib/flexy";
 import { supabaseAdmin } from "../../../lib/supabase";
+import wallet from "./wallet";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../../openapi";
 import {
@@ -38,6 +39,7 @@ import {
 } from "../../../validators/pos-flexy";
 
 const app = router();
+app.route("/wallet", wallet);
 const TAG = ["pos"];
 const till = requirePosRole("manager", "cashier");
 const managers = requirePosRole("manager");

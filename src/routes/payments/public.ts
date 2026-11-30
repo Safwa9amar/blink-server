@@ -3,7 +3,7 @@
 //  - GET  /return/{id}               where the gateway sends the customer back; redirects into the app
 import { Hono } from "hono";
 import { env } from "../../config/env";
-import { appRedirectUrl, type Outcome } from "../../lib/payments/core";
+import { appRedirectUrl, posReturnUrl, type Outcome } from "../../lib/payments/core";
 import { getProvider } from "../../lib/payments/registry";
 import { confirmOnReturn, handleWebhookEvent } from "../../lib/payments/service";
 import { supabaseAdmin } from "../../lib/supabase";
@@ -30,6 +30,9 @@ function webhook(providerId: "chargily" | "stripe") {
 app.post("/webhooks/chargily", webhook("chargily"));
 app.post("/webhooks/stripe", webhook("stripe"));
 
+const posReturnTarget = (payment: { purpose?: string; metadata?: Record<string, any> | null } | null, id: string, outcome: Outcome) =>
+  payment?.purpose === "merchant_wallet_topup" && payment.metadata?.surface === "pos" && env.POS_PUBLIC_URL ? posReturnUrl(env.POS_PUBLIC_URL, id, outcome) : null;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const COPY: Record<Outcome, { en: string; fr: string; ar: string }> = {
@@ -46,7 +49,9 @@ app.get("/return/:id", async (c) => {
   const { data: payment } = await supabaseAdmin.from("payments").select("*").eq("id", id).maybeSingle();
   if (payment?.provider === "satim") await confirmOnReturn(payment).catch((e) => console.error("[payments] satim return failed", e));
 
-  const target = appRedirectUrl(env.APP_RETURN_URL, id, outcome);
+  // A POS top-up goes back to the POS web app: the target is built from the server's own POS_PUBLIC_URL
+  // (never from the request or the stored row), so this cannot be an open redirect.
+  const target = posReturnTarget(payment, id, outcome) ?? appRedirectUrl(env.APP_RETURN_URL, id, outcome);
   const label = COPY[outcome];
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Blink</title>
 <meta http-equiv="refresh" content="0;url=${target}"></head><body style="font-family:system-ui,sans-serif;text-align:center;padding:48px 16px">

@@ -87,4 +87,4 @@ export const agentShopStatus = pgEnum("agent_shop_status", ["open", "closed"]);
 // Online payment gateways (20261020120000_payment_gateways.sql).
 export const paymentProvider = pgEnum("payment_provider", ["chargily", "stripe", "satim"]);
 export const paymentStatus = pgEnum("payment_status", ["pending", "paid", "failed", "canceled", "expired"]);
-export const paymentPurpose = pgEnum("payment_purpose", ["wallet_topup", "agent_dues", "merchant_dues"]);
+export const paymentPurpose = pgEnum("payment_purpose", ["wallet_topup", "agent_dues", "merchant_dues", "merchant_wallet_topup"]);

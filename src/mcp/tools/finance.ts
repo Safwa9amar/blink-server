@@ -59,7 +59,7 @@ export const getWalletLedger = defineTool({
   input: {
     user_id: uuidField("User id"),
     kind: z
-      .enum(["opening_balance", "deposit", "withdrawal", "trip", "challenge_reward", "offer_bonus", "adjustment", "reversal", "flexy_purchase", "flexy_refund"])
+      .enum(["opening_balance", "deposit", "withdrawal", "trip", "challenge_reward", "offer_bonus", "adjustment", "reversal", "flexy_purchase", "flexy_refund", "topup_online"])
       .optional(),
     created_from: createdFrom,
     created_to: createdTo,

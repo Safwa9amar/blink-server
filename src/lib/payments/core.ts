@@ -11,7 +11,7 @@ export const METHOD_IDS = ["edahabia", "cib", "card"] as const;
 export type MethodId = (typeof METHOD_IDS)[number];
 
 export type PaymentStatusValue = "pending" | "paid" | "failed" | "canceled" | "expired";
-export type PaymentPurposeValue = "wallet_topup" | "agent_dues" | "merchant_dues";
+export type PaymentPurposeValue = "wallet_topup" | "agent_dues" | "merchant_dues" | "merchant_wallet_topup";
 
 export const isGatewayMethod = (m: string): m is MethodId => (METHOD_IDS as readonly string[]).includes(m);
 
@@ -176,6 +176,11 @@ export function webhookUrl(publicApi: string, basePath: string, provider: "charg
 export function appRedirectUrl(appReturn: string, paymentId: string, outcome: Outcome): string {
   const sep = appReturn.includes("?") ? "&" : "?";
   return `${appReturn}${sep}payment_id=${encodeURIComponent(paymentId)}&outcome=${outcome}`;
+}
+
+/** Where a POS top-up lands: `${POS_PUBLIC_URL}/flexy/wallet?payment=<id>&outcome=…` (the origin comes from env only). */
+export function posReturnUrl(posPublicUrl: string, paymentId: string, outcome: Outcome): string {
+  return `${posPublicUrl.replace(/\/+$/, "")}/flexy/wallet?payment=${encodeURIComponent(paymentId)}&outcome=${outcome}`;
 }
 
 // ─── Timing ──────────────────────────────────────────────────────────

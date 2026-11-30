@@ -4,7 +4,7 @@ import { PaginationSchema } from "../openapi";
 const provider = z.enum(["chargily", "stripe", "satim"]);
 const methodId = z.enum(["edahabia", "cib", "card"]);
 const status = z.enum(["pending", "paid", "failed", "canceled", "expired"]);
-const purpose = z.enum(["wallet_topup", "agent_dues", "merchant_dues"]);
+const purpose = z.enum(["wallet_topup", "agent_dues", "merchant_dues", "merchant_wallet_topup"]);
 
 export const PaymentMethodOption = z
   .object({

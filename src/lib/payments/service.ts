@@ -12,6 +12,7 @@ import { env } from "../../config/env";
 import type { PaymentProvider as ProviderEnum } from "../../db";
 import { round2 } from "../agent-finance";
 import { supabaseAdmin } from "../supabase";
+import { creditMerchantTopup } from "../merchant-wallet";
 import { cancelTransaction, walletErrorCode } from "../wallet";
 import {
   amountMatches,
@@ -111,6 +112,8 @@ export interface StartCheckoutArgs {
   method: MethodId;
   locale?: Locale;
   description?: string;
+  /** Purpose data kept on the row (merchant_wallet_topup: credit_amount / fees). Provider-conversion keys win. */
+  metadata?: Record<string, unknown>;
 }
 
 /**
@@ -150,7 +153,7 @@ export async function startCheckout(a: StartCheckoutArgs) {
       amount: charged,
       currency,
       livemode: !provider.testMode(),
-      metadata: rate ? { base_amount: dzd, base_currency: "DZD", dzd_rate: rate } : {},
+      metadata: { ...(a.metadata ?? {}), ...(rate ? { base_amount: dzd, base_currency: "DZD", dzd_rate: rate } : {}) },
     })
     .select()
     .single();
@@ -222,6 +225,17 @@ async function applyPaid(payment: Row, reference: string | null): Promise<boolea
     return true;
   }
 
+  if (payment.purpose === "merchant_wallet_topup") {
+    // Credits the NET amount the merchant asked for (the fees stay with Blink). Idempotent per payment id.
+    const ok = await creditMerchantTopup(payment as any, async (args) => {
+      const { error } = await supabaseAdmin.rpc("blink_wallet_post", args);
+      if (error) console.error("[payments] merchant top-up credit failed", payment.id, error.message);
+      return { error };
+    });
+    if (!ok) await alertStaff("payment.unfulfilled", payment, "Paid payment cannot credit the merchant wallet");
+    return ok;
+  }
+
   const table = DUES_TABLE[payment.purpose as "agent_dues" | "merchant_dues"];
   const { error } = await supabaseAdmin
     .from(table)
@@ -279,6 +293,8 @@ async function cancelPurpose(payment: Row, status: PaymentStatusValue, reason: s
     }
     return;
   }
+  // A merchant wallet top-up has no purpose row: nothing was credited, nothing to undo.
+  if (payment.purpose === "merchant_wallet_topup") return;
   const table = DUES_TABLE[payment.purpose as "agent_dues" | "merchant_dues"];
   const { error } = await supabaseAdmin
     .from(table)

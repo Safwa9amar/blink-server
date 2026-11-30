@@ -6880,7 +6880,8 @@
             "enum": [
               "wallet_topup",
               "agent_dues",
-              "merchant_dues"
+              "merchant_dues",
+              "merchant_wallet_topup"
             ]
           },
           "ref_id": {
@@ -19949,6 +19950,305 @@
           "taken_out"
         ]
       },
+      "PosFlexyWalletTopupOptions": {
+        "type": "object",
+        "properties": {
+          "min": {
+            "type": "number"
+          },
+          "max": {
+            "type": "number"
+          },
+          "quick_amounts": {
+            "type": "array",
+            "items": {
+              "type": "number"
+            }
+          },
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "enum": [
+                    "edahabia",
+                    "cib",
+                    "card"
+                  ],
+                  "description": "edahabia | cib | card — only what GET /topup-options lists"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "min_amount": {
+                  "type": "number",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "label",
+                "min_amount"
+              ]
+            }
+          }
+        },
+        "required": [
+          "min",
+          "max",
+          "quick_amounts",
+          "methods"
+        ]
+      },
+      "PosFlexyWalletError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "PosFlexyWalletTopupQuote": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "number",
+            "description": "What the wallet receives"
+          },
+          "fees": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number",
+            "description": "What the merchant pays (amount + fees)"
+          }
+        },
+        "required": [
+          "amount",
+          "fees",
+          "total"
+        ]
+      },
+      "PosFlexyWalletTopupResponse": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "checkout_url": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "fees": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "payment_id",
+          "checkout_url",
+          "amount",
+          "fees",
+          "total"
+        ]
+      },
+      "PosFlexyWalletTopupBody": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "integer",
+            "description": "Whole DZD, 500-200000: credited to the wallet; the fees are added to what is charged"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "edahabia",
+              "cib",
+              "card"
+            ],
+            "description": "edahabia | cib | card — only what GET /topup-options lists"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "ar",
+              "fr",
+              "en"
+            ],
+            "description": "Language of the checkout page"
+          }
+        },
+        "required": [
+          "amount",
+          "method"
+        ]
+      },
+      "PosFlexyWalletTopupStatus": {
+        "type": "object",
+        "properties": {
+          "payment_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "paid",
+              "failed",
+              "canceled",
+              "expired"
+            ]
+          },
+          "method": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "fees": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "failure_reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "paid_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "balance": {
+            "type": "number",
+            "description": "The wallet balance now"
+          }
+        },
+        "required": [
+          "payment_id",
+          "status",
+          "method",
+          "amount",
+          "fees",
+          "total",
+          "failure_reason",
+          "created_at",
+          "paid_at",
+          "balance"
+        ]
+      },
+      "PosFlexyWalletEntries": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "topup_online | adjustment | flexy_purchase | flexy_refund | deposit | withdrawal | reversal | opening_balance …"
+                },
+                "amount": {
+                  "type": "number",
+                  "description": "Signed: + credit, - debit"
+                },
+                "balance_after": {
+                  "type": "number"
+                },
+                "memo": {
+                  "type": "string",
+                  "nullable": true,
+                  "description": "adjustment: the staff's reason"
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "order": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "kind": {
+                      "type": "string"
+                    },
+                    "operator": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "phone": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "voucher_name": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "kind",
+                    "operator",
+                    "phone",
+                    "voucher_name"
+                  ],
+                  "description": "The Flexy order behind a flexy_purchase / flexy_refund line"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "amount",
+                "balance_after",
+                "memo",
+                "created_at",
+                "order"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "limit": {
+            "type": "integer"
+          },
+          "balance": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "page",
+          "limit",
+          "balance"
+        ]
+      },
       "PosFlexyBalance": {
         "type": "object",
         "properties": {
@@ -23715,6 +24015,90 @@
           "mismatches"
         ]
       },
+      "MerchantWalletsAdmin": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "phone": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "email": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "stores": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "name": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name"
+                    ]
+                  }
+                },
+                "balance": {
+                  "type": "number"
+                },
+                "held": {
+                  "type": "number"
+                },
+                "status": {
+                  "type": "string"
+                },
+                "last_entry_at": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "flexy_spent_30d": {
+                  "type": "number",
+                  "description": "Sum of delivered (sent) Flexy / card orders' price over the last 30 days"
+                }
+              },
+              "required": [
+                "user_id",
+                "name",
+                "phone",
+                "email",
+                "stores",
+                "balance",
+                "held",
+                "status",
+                "last_entry_at",
+                "flexy_spent_30d"
+              ]
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "total"
+        ]
+      },
       "MerchantWalletAdmin": {
         "type": "object",
         "properties": {
@@ -23727,21 +24111,271 @@
           "status": {
             "type": "string"
           },
+          "merchant": {
+            "type": "object",
+            "properties": {
+              "user_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              },
+              "phone": {
+                "type": "string",
+                "nullable": true
+              },
+              "stores": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "name"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "user_id",
+              "name",
+              "phone",
+              "stores"
+            ]
+          },
           "entries": {
             "type": "array",
             "items": {
               "type": "object",
-              "additionalProperties": {
-                "nullable": true
-              }
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string"
+                },
+                "amount": {
+                  "type": "number"
+                },
+                "balance_after": {
+                  "type": "number"
+                },
+                "memo": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "ref_type": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "ref_id": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "actor_name": {
+                  "type": "string",
+                  "nullable": true
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "amount",
+                "balance_after",
+                "memo",
+                "ref_type",
+                "ref_id",
+                "created_at",
+                "actor_name"
+              ]
             }
+          },
+          "total": {
+            "type": "integer"
           }
         },
         "required": [
           "balance",
           "held",
           "status",
-          "entries"
+          "merchant",
+          "entries",
+          "total"
+        ]
+      },
+      "FlexyOrdersAdmin": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FlexyAdminOrder"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer"
+              },
+              "face_value": {
+                "type": "number"
+              },
+              "price": {
+                "type": "number"
+              },
+              "provider_amount": {
+                "type": "number"
+              },
+              "blink_margin": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "count",
+              "face_value",
+              "price",
+              "provider_amount",
+              "blink_margin"
+            ],
+            "description": "Over delivered (sent) orders matching the filters: blink_margin = sum(price - provider_amount)"
+          }
+        },
+        "required": [
+          "items",
+          "total",
+          "totals"
+        ]
+      },
+      "FlexyAdminOrder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "merchant": {
+            "type": "object",
+            "properties": {
+              "user_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "user_id",
+              "name"
+            ]
+          },
+          "store": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "nullable": true,
+                "format": "uuid"
+              },
+              "name": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "name"
+            ]
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "topup",
+              "voucher"
+            ]
+          },
+          "operator": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "voucher_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "face_value": {
+            "type": "number"
+          },
+          "price": {
+            "type": "number",
+            "description": "What the merchant paid"
+          },
+          "provider_amount": {
+            "type": "number",
+            "nullable": true,
+            "description": "Blink's cost at Chargily Pro"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "sent",
+              "failed",
+              "rejected",
+              "expired",
+              "unknown",
+              "refunded"
+            ]
+          },
+          "provider_status": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "created_at",
+          "merchant",
+          "store",
+          "kind",
+          "operator",
+          "phone",
+          "voucher_name",
+          "face_value",
+          "price",
+          "provider_amount",
+          "status",
+          "provider_status",
+          "error_code"
         ]
       },
       "FlexyProviderBalance": {
@@ -31365,7 +31999,8 @@
               "enum": [
                 "wallet_topup",
                 "agent_dues",
-                "merchant_dues"
+                "merchant_dues",
+                "merchant_wallet_topup"
               ]
             },
             "required": false,
@@ -46457,6 +47092,364 @@
         }
       }
     },
+    "/pos/flexy/wallet/topup-options": {
+      "get": {
+        "operationId": "posFlexyWalletTopupOptions",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletTopupOptions"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "code: topup_unavailable (no gateway method is enabled for this account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/wallet/topup-quote": {
+      "get": {
+        "operationId": "posFlexyWalletTopupQuote",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "description": "Whole DZD, 500-200000"
+            },
+            "required": false,
+            "description": "Whole DZD, 500-200000",
+            "name": "amount",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "edahabia",
+                "cib",
+                "card"
+              ],
+              "description": "edahabia | cib | card — only what GET /topup-options lists"
+            },
+            "required": true,
+            "description": "edahabia | cib | card — only what GET /topup-options lists",
+            "name": "method",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletTopupQuote"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "code: invalid_amount | method_unavailable | online_min_amount",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/wallet/topups": {
+      "post": {
+        "operationId": "posFlexyWalletTopup",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosFlexyWalletTopupBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Send the merchant to checkout_url; they come back to {POS_PUBLIC_URL}/flexy/wallet?payment=<payment_id>",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletTopupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "code: invalid_amount | method_unavailable | online_min_amount",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "code: gateway_error (nothing was charged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "code: topup_unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/wallet/topups/{payment_id}": {
+      "get": {
+        "operationId": "posFlexyWalletTopupStatus",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "payment_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletTopupStatus"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/wallet/entries": {
+      "get": {
+        "operationId": "posFlexyWalletEntries",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyWalletEntries"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/pos/flexy/balance": {
       "get": {
         "operationId": "posFlexyBalance",
@@ -51421,6 +52414,95 @@
         }
       }
     },
+    "/blink-cash/admin/merchant-wallets": {
+      "get": {
+        "operationId": "listMerchantWalletsAdmin",
+        "tags": [
+          "admin-blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "active",
+                "frozen"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantWalletsAdmin"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/blink-cash/admin/merchant-wallets/{user_id}": {
       "get": {
         "operationId": "getMerchantBlinkCashWalletAdmin",
@@ -51441,6 +52523,27 @@
             "required": true,
             "name": "user_id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
           }
         ],
         "responses": {
@@ -51480,6 +52583,217 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blink-cash/admin/flexy/orders": {
+      "get": {
+        "operationId": "listFlexyOrdersAdmin",
+        "tags": [
+          "admin-blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 80
+            },
+            "required": false,
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "sent",
+                "failed",
+                "rejected",
+                "expired",
+                "unknown",
+                "refunded"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "topup",
+                "voucher"
+              ]
+            },
+            "required": false,
+            "name": "kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "ISO date/time"
+            },
+            "required": false,
+            "description": "ISO date/time",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 40,
+              "description": "ISO date/time"
+            },
+            "required": false,
+            "description": "ISO date/time",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlexyOrdersAdmin"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blink-cash/admin/flexy/orders/{id}/refresh": {
+      "post": {
+        "operationId": "refreshFlexyOrderAdmin",
+        "tags": [
+          "admin-blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlexyAdminOrder"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Flexy off",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
                 }
               }
             }
