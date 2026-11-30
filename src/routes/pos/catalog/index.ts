@@ -4,6 +4,7 @@
 // Conventions + helpers: ../README.md.
 import { router } from "../../../openapi";
 import categories from "./categories";
+import imageImport from "./image-import";
 import library from "./library";
 import productsRead from "./products-read";
 import productsWrite from "./products-write";
@@ -16,5 +17,6 @@ app.route("/", productsRead);
 app.route("/", productsWrite);
 app.route("/", categories);
 app.route("/", library);
+app.route("/", imageImport);
 
 export default app;

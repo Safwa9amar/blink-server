@@ -209,3 +209,10 @@ export const posLibraryAddSchema = z
     sale_unit: unit.optional(),
   })
   .openapi("PosLibraryAddBody");
+
+export const posImageFromUrlSchema = z
+  .object({ url: z.string().trim().min(1).max(2048) })
+  .openapi("PosImageFromUrlBody");
+export const PosImageFromUrlResponse = z
+  .object({ url: z.string().openapi({ description: "Public URL in Blink storage" }) })
+  .openapi("PosImageFromUrlResponse");
