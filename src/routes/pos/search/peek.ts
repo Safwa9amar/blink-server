@@ -114,7 +114,7 @@ const LOADERS: Record<SearchKind, Loader> = {
   },
 
   async sale(storeId, id, { role, staffId }) {
-    let q = db.from("pos_sales").select("id,receipt_no,total_amount,discount,amount_paid,payment_type,sale_date,due_date,customer_id,staff_id").eq("id", id).eq("store_id", storeId);
+    let q = db.from("pos_sales").select("id,receipt_no,total_amount,discount,amount_paid,payment_type,sale_date,due_date,customer_id,staff_id,cancelled_at,cancel_reason").eq("id", id).eq("store_id", storeId);
     if (role === "cashier" && staffId) q = q.eq("staff_id", staffId);
     const { data: s } = await q.maybeSingle();
     if (!s) return null;
@@ -129,6 +129,7 @@ const LOADERS: Record<SearchKind, Loader> = {
         ...f("date", s.sale_date, "date"),
         ...f("customer", cust?.name),
         ...f("payment", s.payment_type, "status"),
+        ...f("cancelled", s.cancelled_at ? "cancelled" : null, "status"),
         ...f("total", total, "money"),
         ...f("discount", Number(s.discount) > 0 ? s.discount : null, "money"),
         ...f("paid", s.amount_paid, "money"),

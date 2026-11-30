@@ -4,6 +4,8 @@ import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router } from "../../../openapi";
 import { PosSalesHistoryResponse, posSalesHistoryQuery } from "../../../validators/pos-reports";
 
+import { toCancellation } from "../sales/shared";
+
 const app = router();
 
 // ─── GET /pos/reports/sales — sales history (read-only) ──────────────
@@ -30,6 +32,7 @@ app.openapi(
       .from("pos_sales")
       .select(
         "id, receipt_no, sale_date, total_amount, discount, payment_type, amount_paid, due_date, customer_id, staff_id," +
+          " cancelled_at, cancelled_by_name, cancel_reason, cancel_note, refund_cash, refund_credit," +
           " customer:pos_customers(name, phone), cashier:pos_staff!staff_id(name)," +
           " items:pos_sale_items(id, product_id, pack_id, pack_items, product_title, quantity, price, discount, unit_cost, product:store_products(sale_unit))"
       )
@@ -58,6 +61,7 @@ app.openapi(
       customer: s.customer ?? null,
       staff_id: s.staff_id,
       cashier_name: s.cashier?.name ?? null,
+      ...toCancellation(s),
       items: (s.items ?? []).map(({ product, pack_items, ...i }: any) => ({
         ...i,
         pack_items: Array.isArray(pack_items)

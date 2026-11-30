@@ -303,6 +303,7 @@ describe("hit builders", () => {
     assert.equal(paid.subtitle, "2026-11-30 · Ali · cash");
     assert.deepEqual(paid.actions, ["reprint"]);
     assert.equal(saleHit({ id: "s2", receipt_no: "X", total_amount: 100, amount_paid: 40 }).status, "unpaid");
+    assert.equal(saleHit({ id: "s3", receipt_no: "X", total_amount: 100, amount_paid: 100, cancelled_at: "2026-11-30T11:00:00Z" }).status, "cancelled");
   });
   it("order: ref + status codes", () => {
     const id = "a1b2c3d4-0000-0000-0000-000000000000";

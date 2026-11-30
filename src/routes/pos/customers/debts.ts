@@ -51,6 +51,7 @@ app.openapi(route, async (c) => {
         .select("id, customer_id, sale_date, due_date, total_amount, discount, amount_paid")
         .eq("store_id", storeId)
         .eq("payment_type", "credit")
+        .is("cancelled_at", null) // a cancelled sale's debt was removed from the balance
         .in("customer_id", ids)
         .then((r) => r.data ?? [])
     ),

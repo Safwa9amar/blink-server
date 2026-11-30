@@ -1,5 +1,6 @@
 // Blink POS customers & debts — request/response schemas (/pos/customers/*).
 import { z } from "../openapi";
+import { cancellationShape } from "./pos-sales";
 
 const money = z.coerce.number().finite();
 const optText = (max: number) => z.string().trim().max(max).nullish();
@@ -67,6 +68,7 @@ export const PosCustomerSale = z
     amount_paid: z.number(),
     due_date: z.string().nullable(),
     customer_name: z.string().nullable(),
+    ...cancellationShape,
     items: z.array(PosCustomerSaleItem),
   })
   .openapi("PosCustomerSale");

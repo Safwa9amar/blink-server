@@ -6,6 +6,7 @@
 // Money numeric(12,2), quantities numeric(12,3), both typed `number` (PostgREST).
 // Stored balances (pos_customers.balance, pos_suppliers.balance,
 // pos_repair_jobs.paid_amount, store_products.stock) change ONLY in SQL functions.
+import { sql } from "drizzle-orm";
 import {
   boolean,
   index,
@@ -194,6 +195,14 @@ export const posSales = pgTable(
     saleDate: ts("sale_date").notNull().defaultNow(),
     amountPaid: money("amount_paid").notNull(),
     dueDate: ts("due_date"),
+    // Cancel / refund (20261130150000_pos_sale_cancel.sql): the sale is kept but excluded from every figure.
+    cancelledAt: ts("cancelled_at"),
+    cancelledByStaffId: staffRef("cancelled_by_staff_id"),
+    cancelledByName: text("cancelled_by_name"),
+    cancelReason: text("cancel_reason"),
+    cancelNote: text("cancel_note"),
+    refundCash: money("refund_cash"),
+    refundCredit: money("refund_credit"),
     ...timestamps,
   },
   (t) => [
@@ -202,6 +211,7 @@ export const posSales = pgTable(
     index("idx_pos_sales_store_date").on(t.storeId, t.saleDate.desc()),
     index("idx_pos_sales_customer").on(t.customerId),
     index("idx_pos_sales_staff").on(t.staffId),
+    index("idx_pos_sales_store_date_active").on(t.storeId, t.saleDate.desc()).where(sql`cancelled_at IS NULL`),
   ]
 );
 

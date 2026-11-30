@@ -15306,6 +15306,42 @@
             "nullable": true,
             "description": "null = the store owner rang it up"
           },
+          "cancelled_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "Set when the sale was cancelled / refunded; cancelled sales are excluded from every revenue and stat figure"
+          },
+          "cancelled_by_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Who cancelled it (staff or owner name, snapshot)"
+          },
+          "cancel_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "mistake",
+              "customer_return",
+              "wrong_items",
+              "duplicate",
+              "other",
+              null
+            ]
+          },
+          "cancel_note": {
+            "type": "string",
+            "nullable": true
+          },
+          "refund_cash": {
+            "type": "number",
+            "nullable": true,
+            "description": "Cash the shop hands back (amount paid + debt the customer had already settled)"
+          },
+          "refund_credit": {
+            "type": "number",
+            "nullable": true,
+            "description": "Debt removed from the customer's balance"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -15328,6 +15364,12 @@
           "customer",
           "staff_id",
           "staff_name",
+          "cancelled_at",
+          "cancelled_by_name",
+          "cancel_reason",
+          "cancel_note",
+          "refund_cash",
+          "refund_credit",
           "items"
         ]
       },
@@ -15666,6 +15708,57 @@
         "required": [
           "sale",
           "store"
+        ]
+      },
+      "PosCancelSaleResponse": {
+        "type": "object",
+        "properties": {
+          "sale_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "receipt_no": {
+            "type": "string"
+          },
+          "restocked_items": {
+            "type": "integer",
+            "description": "Sale lines whose stock went back"
+          },
+          "refund_cash": {
+            "type": "number"
+          },
+          "refund_credit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "sale_id",
+          "receipt_no",
+          "restocked_items",
+          "refund_cash",
+          "refund_credit"
+        ]
+      },
+      "PosCancelSaleBody": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "enum": [
+              "mistake",
+              "customer_return",
+              "wrong_items",
+              "duplicate",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 300
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "PosDebtsResponse": {
@@ -16140,6 +16233,42 @@
             "type": "string",
             "nullable": true
           },
+          "cancelled_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "Set when the sale was cancelled / refunded; cancelled sales are excluded from every revenue and stat figure"
+          },
+          "cancelled_by_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Who cancelled it (staff or owner name, snapshot)"
+          },
+          "cancel_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "mistake",
+              "customer_return",
+              "wrong_items",
+              "duplicate",
+              "other",
+              null
+            ]
+          },
+          "cancel_note": {
+            "type": "string",
+            "nullable": true
+          },
+          "refund_cash": {
+            "type": "number",
+            "nullable": true,
+            "description": "Cash the shop hands back (amount paid + debt the customer had already settled)"
+          },
+          "refund_credit": {
+            "type": "number",
+            "nullable": true,
+            "description": "Debt removed from the customer's balance"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -16157,6 +16286,12 @@
           "amount_paid",
           "due_date",
           "customer_name",
+          "cancelled_at",
+          "cancelled_by_name",
+          "cancel_reason",
+          "cancel_note",
+          "refund_cash",
+          "refund_credit",
           "items"
         ]
       },
@@ -20036,6 +20171,42 @@
             "nullable": true,
             "description": "The staff member who rang it up; null = the owner"
           },
+          "cancelled_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "Set when the sale was cancelled / refunded; cancelled sales are excluded from every revenue and stat figure"
+          },
+          "cancelled_by_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Who cancelled it (staff or owner name, snapshot)"
+          },
+          "cancel_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "mistake",
+              "customer_return",
+              "wrong_items",
+              "duplicate",
+              "other",
+              null
+            ]
+          },
+          "cancel_note": {
+            "type": "string",
+            "nullable": true
+          },
+          "refund_cash": {
+            "type": "number",
+            "nullable": true,
+            "description": "Cash the shop hands back (amount paid + debt the customer had already settled)"
+          },
+          "refund_credit": {
+            "type": "number",
+            "nullable": true,
+            "description": "Debt removed from the customer's balance"
+          },
           "items": {
             "type": "array",
             "items": {
@@ -20056,6 +20227,12 @@
           "customer",
           "staff_id",
           "cashier_name",
+          "cancelled_at",
+          "cancelled_by_name",
+          "cancel_reason",
+          "cancel_note",
+          "refund_cash",
+          "refund_credit",
           "items"
         ]
       },
@@ -40167,6 +40344,22 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "active",
+                "cancelled"
+              ],
+              "default": "all",
+              "description": "Cancelled sales stay in the list (flagged) unless filtered out"
+            },
+            "required": false,
+            "description": "Cancelled sales stay in the list (flagged) unless filtered out",
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1,
               "maximum": 1000,
@@ -40351,9 +40544,11 @@
             }
           }
         }
-      },
-      "delete": {
-        "operationId": "posDeleteSale",
+      }
+    },
+    "/pos/sales/{id}/cancel": {
+      "post": {
+        "operationId": "posCancelSale",
         "tags": [
           "pos"
         ],
@@ -40373,13 +40568,23 @@
             "in": "path"
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosCancelSaleBody"
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
             "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Ok"
+                  "$ref": "#/components/schemas/PosCancelSaleResponse"
                 }
               }
             }
@@ -40420,6 +40625,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The sale is already cancelled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSaleError"
                 }
               }
             }

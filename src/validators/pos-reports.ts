@@ -1,4 +1,5 @@
 import { z } from "../openapi";
+import { cancellationShape } from "./pos-sales";
 
 export const posStatsQuery = z.object({
   from: z.string().optional().openapi({ description: "ISO instant, inclusive (omit = all time)" }),
@@ -60,6 +61,7 @@ export const PosSalesHistorySale = z
     customer: z.object({ name: z.string(), phone: z.string().nullable() }).nullable(),
     staff_id: z.string().nullable(),
     cashier_name: z.string().nullable().describe("The staff member who rang it up; null = the owner"),
+    ...cancellationShape,
     items: z.array(PosSalesHistoryItem),
   })
   .openapi("PosSalesHistorySale");

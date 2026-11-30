@@ -3,12 +3,16 @@
 import { parsePosDbError } from "../../../lib/pos-sales";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
-import { bearer, createRoute, errorResponses, json, OkSchema, router, z } from "../../../openapi";
-import { PosSaleDetailResponse, PosSaleListResponse, posListSalesSchema } from "../../../validators/pos-sales";
+import { bearer, createRoute, errorResponses, json, router, z } from "../../../openapi";
+import { PosCancelSaleResponse, PosSaleDetailResponse, PosSaleError, PosSaleListResponse, posCancelSaleSchema, posListSalesSchema } from "../../../validators/pos-sales";
 import { canSeeCost, fetchAll } from "../catalog/shared";
 import { loadSaleStore, SALE_SELECT, toPosSale } from "./shared";
 
 const app = router();
+
+/** The store owner's display name (snapshot on a cancelled sale). */
+const ownerDisplayName = (u: { first_name?: string | null; last_name?: string | null } | undefined) =>
+  [u?.first_name, u?.last_name].filter(Boolean).join(" ").trim() || "Owner";
 const common = { 401: errorResponses[401], 403: errorResponses[403] } as const;
 
 app.openapi(
@@ -34,6 +38,8 @@ app.openapi(
       if (q.customer_id) query = query.eq("customer_id", q.customer_id);
       if (staffId) query = query.eq("staff_id", staffId);
       if (q.payment_type) query = query.eq("payment_type", q.payment_type);
+      if (q.status === "active") query = query.is("cancelled_at", null);
+      if (q.status === "cancelled") query = query.not("cancelled_at", "is", null);
       return query;
     };
     try {
@@ -73,29 +79,46 @@ app.openapi(
   }
 );
 
-// Delete a sale: stock back, credit balance reversed — one SQL function. Owner / manager only.
+// Cancel / refund a sale: stock back, credit debt reversed (never below 0), the cash to hand
+// back recorded — one SQL function. The row is kept (audit) but leaves every figure. Owner / manager only.
 app.openapi(
   createRoute({
-    method: "delete",
-    path: "/{id}",
-    operationId: "posDeleteSale",
+    method: "post",
+    path: "/{id}/cancel",
+    operationId: "posCancelSale",
     tags: ["pos"],
     security: bearer,
     middleware: [requirePosRole("manager")] as const,
-    request: { params: z.object({ id: z.string().uuid().openapi({ param: { name: "id", in: "path" } }) }) },
-    responses: { 200: json(OkSchema), 400: errorResponses[400], 404: errorResponses[404], ...common },
+    request: {
+      params: z.object({ id: z.string().uuid().openapi({ param: { name: "id", in: "path" } }) }),
+      body: { content: { "application/json": { schema: posCancelSaleSchema } }, required: true },
+    },
+    responses: {
+      200: json(PosCancelSaleResponse),
+      400: errorResponses[400],
+      404: errorResponses[404],
+      409: { description: "The sale is already cancelled", content: { "application/json": { schema: PosSaleError } } },
+      ...common,
+    },
   }),
   async (c) => {
-    const { error } = await supabaseAdmin.rpc("pos_delete_sale", {
-      p_store_id: getPos(c).storeId,
+    const { storeId, staff } = getPos(c);
+    const body = c.req.valid("json");
+    const { data, error } = await supabaseAdmin.rpc("pos_cancel_sale", {
+      p_store_id: storeId,
       p_sale_id: c.req.valid("param").id,
+      p_reason: body.reason,
+      p_note: body.note ?? null,
+      p_staff_id: staff?.id ?? null,
+      p_actor_name: staff ? staff.name : ownerDisplayName(c.get("user")),
     });
     if (error) {
       const known = parsePosDbError(error.message);
       if (known?.code === "not_found") return c.json({ error: known.message }, 404);
-      return c.json({ error: known?.message ?? "Failed to delete sale." }, 400);
+      if (known?.code === "already_cancelled") return c.json({ error: known.message, code: known.code }, 409);
+      return c.json({ error: known?.message ?? "Failed to cancel the sale." }, 400);
     }
-    return c.json({ success: true }, 200);
+    return c.json(data as z.infer<typeof PosCancelSaleResponse>, 200);
   }
 );
 

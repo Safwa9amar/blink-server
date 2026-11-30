@@ -37,6 +37,7 @@ export async function fetchInStoreSales(storeIds: string[], start: Date, end: Da
       .from("pos_sales")
       .select("store_id, total_amount")
       .in("store_id", storeIds)
+      .is("cancelled_at", null) // cancelled / refunded sales are not revenue
       .gte("sale_date", start.toISOString())
       .lt("sale_date", end.toISOString())
       .order("sale_date", { ascending: true })

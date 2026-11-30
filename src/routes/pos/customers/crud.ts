@@ -1,5 +1,6 @@
 import { blankToNull, buildStatement, round2, type StatementSource } from "../../../lib/pos-customers";
 import { supabaseAdmin } from "../../../lib/supabase";
+import { toCancellation } from "../sales/shared";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, OkSchema, router } from "../../../openapi";
 import {
@@ -203,7 +204,7 @@ app.openapi(detailRoute, async (c) => {
     supabaseAdmin
       .from("pos_sales")
       .select(
-        "id, receipt_no, sale_date, payment_type, total_amount, discount, amount_paid, due_date, pos_sale_items(id, product_id, product_title, quantity, price, discount, store_products(sale_unit))"
+        "id, receipt_no, sale_date, payment_type, total_amount, discount, amount_paid, due_date, cancelled_at, cancelled_by_name, cancel_reason, cancel_note, refund_cash, refund_credit, pos_sale_items(id, product_id, product_title, quantity, price, discount, store_products(sale_unit))"
       )
       .eq("store_id", storeId)
       .eq("customer_id", id)
@@ -245,6 +246,7 @@ app.openapi(detailRoute, async (c) => {
         amount_paid: num(s.amount_paid),
         due_date: s.due_date,
         customer_name: (customer as CustomerRow).name,
+        ...toCancellation(s),
         items: ((s.pos_sale_items ?? []) as any[]).map((i) => ({
           id: i.id,
           product_id: i.product_id,
@@ -306,7 +308,8 @@ app.openapi(statementRoute, async (c) => {
       .select("id, receipt_no, sale_date, total_amount, discount, amount_paid")
       .eq("store_id", storeId)
       .eq("customer_id", id)
-      .eq("payment_type", "credit"),
+      .eq("payment_type", "credit")
+      .is("cancelled_at", null), // a cancelled sale's debt was removed from the balance
     supabaseAdmin
       .from("pos_payments")
       .select("id, amount, payment_date, notes, kind")

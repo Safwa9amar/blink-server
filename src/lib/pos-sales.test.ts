@@ -105,6 +105,7 @@ describe("pos sales: SQL error codes", () => {
       code: "insufficient_stock",
       message: "Not enough stock for Oil. Available: 0, requested: 1.",
     });
+    assert.deepEqual(parsePosDbError("POS|already_cancelled|This sale is already cancelled."), { code: "already_cancelled", message: "This sale is already cancelled." });
     assert.equal(parsePosDbError("duplicate key"), null);
   });
 });

@@ -44,6 +44,7 @@ app.openapi(
         .from("pos_sales")
         .select("sale_date, total_amount, discount, items:pos_sale_items(product_id, product_title, quantity, price, unit_cost)")
         .eq("store_id", storeId)
+        .is("cancelled_at", null) // cancelled sales are not revenue
         .gte("sale_date", since)
         .order("sale_date", { ascending: false })
         .limit(5000),

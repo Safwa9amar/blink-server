@@ -384,8 +384,9 @@ export interface SaleRow {
   payment_type?: string | null;
   sale_date?: string | null;
   customer_id?: string | null;
+  cancelled_at?: string | null;
 }
-export const SALE_SEARCH_COLUMNS = "id,receipt_no,total_amount,amount_paid,payment_type,sale_date,customer_id";
+export const SALE_SEARCH_COLUMNS = "id,receipt_no,total_amount,amount_paid,payment_type,sale_date,customer_id,cancelled_at";
 export function saleHit(r: SaleRow, customerName?: string | null): SearchHit {
   const total = num(r.total_amount);
   return {
@@ -394,7 +395,7 @@ export function saleHit(r: SaleRow, customerName?: string | null): SearchHit {
     title: `#${r.receipt_no}`,
     subtitle: join(day(r.sale_date), customerName, r.payment_type),
     ref: r.receipt_no,
-    status: num(r.amount_paid) + 0.005 >= total ? "paid" : "unpaid",
+    status: r.cancelled_at ? "cancelled" : num(r.amount_paid) + 0.005 >= total ? "paid" : "unpaid",
     amount: total,
     href: hrefs.sale(r.id),
     actions: ["reprint"],

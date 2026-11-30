@@ -59,6 +59,35 @@ export const PosSaleItemSchema = z
   })
   .openapi("PosSaleItem");
 
+export const POS_CANCEL_REASONS = ["mistake", "customer_return", "wrong_items", "duplicate", "other"] as const;
+
+/** Cancel / refund audit fields shared by every sale view (null while the sale stands). */
+export const cancellationShape = {
+  cancelled_at: z.string().nullable().openapi({ description: "Set when the sale was cancelled / refunded; cancelled sales are excluded from every revenue and stat figure" }),
+  cancelled_by_name: z.string().nullable().openapi({ description: "Who cancelled it (staff or owner name, snapshot)" }),
+  cancel_reason: z.enum(POS_CANCEL_REASONS).nullable(),
+  cancel_note: z.string().nullable(),
+  refund_cash: z.number().nullable().openapi({ description: "Cash the shop hands back (amount paid + debt the customer had already settled)" }),
+  refund_credit: z.number().nullable().openapi({ description: "Debt removed from the customer's balance" }),
+};
+
+export const posCancelSaleSchema = z
+  .object({
+    reason: z.enum(POS_CANCEL_REASONS),
+    note: z.string().trim().max(300).optional(),
+  })
+  .openapi("PosCancelSaleBody");
+
+export const PosCancelSaleResponse = z
+  .object({
+    sale_id: z.string().uuid(),
+    receipt_no: z.string(),
+    restocked_items: z.number().int().openapi({ description: "Sale lines whose stock went back" }),
+    refund_cash: z.number(),
+    refund_credit: z.number(),
+  })
+  .openapi("PosCancelSaleResponse");
+
 export const PosSaleSchema = z
   .object({
     id: z.string().uuid(),
@@ -75,6 +104,7 @@ export const PosSaleSchema = z
     customer: z.object({ id: z.string().uuid(), name: z.string(), phone: z.string().nullable() }).nullable(),
     staff_id: z.string().uuid().nullable(),
     staff_name: z.string().nullable().openapi({ description: "null = the store owner rang it up" }),
+    ...cancellationShape,
     items: z.array(PosSaleItemSchema),
   })
   .openapi("PosSale");
@@ -110,6 +140,7 @@ export const posListSalesSchema = z.object({
   customer_id: z.string().uuid().optional(),
   staff_id: z.string().uuid().optional(),
   payment_type: paymentType.optional(),
+  status: z.enum(["all", "active", "cancelled"]).default("all").openapi({ description: "Cancelled sales stay in the list (flagged) unless filtered out" }),
   limit: z.coerce.number().int().min(1).max(1000).default(200),
   offset: z.coerce.number().int().min(0).default(0),
 });
