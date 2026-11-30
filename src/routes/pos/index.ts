@@ -6,6 +6,7 @@ import { posNotConfiguredBody } from "../../lib/pos-auth";
 import type { AuthEnv } from "../../middleware/auth";
 import { router } from "../../openapi";
 import auth from "./auth";
+import backup from "./backup";
 import me from "./auth/me";
 import nav from "./nav";
 import catalog from "./catalog";
@@ -55,5 +56,6 @@ app.route("/reports", reports);
 app.route("/settings", settings);
 app.route("/orders", orders);
 app.route("/search", search);
+app.route("/backup", backup);
 
 export default app;

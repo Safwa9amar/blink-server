@@ -54,7 +54,7 @@ const actor = { staff_id: staff?.id ?? null, actor_user_id: userId };  // column
 
 ## Auth endpoints (already built)
 `POST /pos/auth/{send-otp,verify-otp,select-store,handoff,refresh,logout,switch-store}`, `GET /pos/me`,
-`GET /pos/staff/pick`, `POST /pos/staff/{unlock,lock}`, `GET|POST /pos/staff`, `PATCH|DELETE /pos/staff/{id}`;
+`GET /pos/staff/pick`, `POST /pos/staff/{unlock,lock}`, `GET|POST /pos/staff`, `PATCH|DELETE /pos/staff/{id}`, owner-only `GET /pos/backup[/summary]`, `POST /pos/backup/restore[/preview]`;
 app side `POST /merchant/pos/handoff`. Tokens: HS256 12 h access (`typ:"pos"`), rotating 30 d refresh.
 A token minted before an unlock/lock no longer matches the session -> 401 `stale_token` (client refreshes).
 Existing merchant order endpoints (`/merchant/orders*`) also accept the POS token, scoped to its store
