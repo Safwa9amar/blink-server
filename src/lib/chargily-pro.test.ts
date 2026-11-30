@@ -118,3 +118,42 @@ test("created_at is YYYY-MM-DD HH:MM:SS in the given zone", () => {
   assert.equal(formatCreatedAt(new Date("2025-01-01T23:30:00Z"), "UTC"), "2025-01-01 23:30:00");
   assert.equal(formatCreatedAt(new Date("2025-01-01T00:00:00Z"), "UTC"), "2025-01-01 00:00:00");
 });
+
+// ─── Live catalog shapes (captured from https://pro.chargily.net/api/v1 on 2026-11-30) ──
+import { normalizeModes, normalizeOperators, normalizeVouchers, providerCost, toNum } from "./chargily-pro";
+import { matchesOperator } from "./flexy";
+
+test("live operators: string lengths become numbers and non-DZ operators are dropped", () => {
+  const ops = normalizeOperators([
+    { id: 1, name: "Mobilis", country_code: "DZ", first_number: ["6"], number_length: ["9"], discount: 4, mode_discount: 1 },
+    { id: 2, name: "Djezzy", country_code: "DZ", first_number: ["7"], number_length: ["9"], discount: 1, mode_discount: 1 },
+    { id: 331, name: "Orange", country_code: "FR", first_number: ["6"], number_length: ["10"], discount: 0, mode_discount: 1 },
+  ]);
+  assert.deepEqual(ops.map((o) => o.name), ["Mobilis", "Djezzy"]);
+  assert.deepEqual(ops[0].number_length, [9]);
+  // The reported bug: 0697 19 97 74 rejected for Mobilis.
+  assert.equal(matchesOperator("697199774", ops[0], "mobilis"), true);
+  assert.equal(matchesOperator("697199774", ops[1], "djezzy"), false);
+});
+
+test("live modes: string values, 0/1 active flag", () => {
+  const [m] = normalizeModes([{ id: 103, mode: "PixX", operator: "Mobilis", value: "50", amount: 1, discount: "4.00", operator_id: 1, is_active: 1, country_code: "DZ" }]);
+  assert.equal(m.value, 50);
+  assert.equal(m.discount, 4);
+  assert.equal(m.is_active, true);
+});
+
+test("live vouchers: '100 DA' label parsed, label kept for the purchase", () => {
+  const [v] = normalizeVouchers([{ id: 2, name: "Mobilis", value: "100 DA", amount: "100", discount: "3.00", card_category_id: 1, card_category_name: "Mobilis", country_code: "DZ", out_of_stock: true }]);
+  assert.equal(v.value, 100);
+  assert.equal(v.value_label, "100 DA");
+  assert.equal(v.out_of_stock, true);
+  assert.equal(providerCost(v.value, v.discount), 97);
+});
+
+test("toNum handles labels, commas and junk", () => {
+  assert.equal(toNum("1 000 DA"), 1000);
+  assert.equal(toNum("4,5"), 4.5);
+  assert.equal(toNum(null), 0);
+  assert.equal(toNum("abc"), 0);
+});

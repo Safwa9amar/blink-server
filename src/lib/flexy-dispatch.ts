@@ -33,6 +33,8 @@ export type DispatchOrder = {
   face_value: number;
   customer_name: string | null;
   created_at: string;
+  /** Voucher only: Chargily's value label ("100 DA") to send back when buying. */
+  value_label?: string;
 };
 
 export type DispatchConfig = {
@@ -88,7 +90,8 @@ export async function dispatchVoucher(order: DispatchOrder, client: Pick<Chargil
     const r = await client.buyVoucher({
       quantity: order.quantity,
       voucher_name: order.voucher_name ?? "",
-      value: order.face_value / Math.max(order.quantity, 1),
+      // Chargily matches its own label ("100 DA"); fall back to the number.
+      value: order.value_label ?? order.face_value / Math.max(order.quantity, 1),
       customer_name: order.customer_name || "Customer",
       request_number: order.id,
     });

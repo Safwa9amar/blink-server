@@ -2,7 +2,7 @@
 // Money moves ONLY in the flexy_reserve / flexy_settle SQL functions (migration
 // 20261130170000_flexy.sql). The Chargily rules live in flexy-dispatch.ts.
 import { env } from "../config/env";
-import { createCatalogCache, createChargilyProClient, TOPUP_MAX, TOPUP_MIN, type ProCatalog, type ProOperator } from "./chargily-pro";
+import { createCatalogCache, createChargilyProClient, providerCost, TOPUP_MAX, TOPUP_MIN, type ProCatalog, type ProOperator } from "./chargily-pro";
 import { dispatchTopup, dispatchVoucher, reconcileOrder, type DispatchOrder, type SettleArgs, type SettleResult } from "./flexy-dispatch";
 import {
   FLEXY_MESSAGES,
@@ -79,7 +79,7 @@ export async function merchantBalance(userId: string) {
 
 export function catalogView(cat: ProCatalog, pct: { topup: number; voucher: number }) {
   const modesBy = new Map<number, typeof cat.modes>();
-  for (const m of cat.modes.filter((m) => m.is_active)) modesBy.set(m.operator_id, [...(modesBy.get(m.operator_id) ?? []), m]);
+  for (const m of cat.modes.filter((m) => m.is_active && m.value > 0)) modesBy.set(m.operator_id, [...(modesBy.get(m.operator_id) ?? []), m]);
   return {
     topup: { min: TOPUP_MIN, max: TOPUP_MAX, quick_amounts: [100, 200, 500, 1000, 2000], commission_pct: pct.topup },
     operators: cat.operators.map((o) => ({
@@ -288,16 +288,20 @@ export async function placeTopup(who: Placer, input: { operator: string; mode_id
   if (!matchesOperator(national, op, operatorKey(op.name))) throw new FlexyError(400, "operator_mismatch");
 
   let face: number;
-  let mode = env.CHARGILY_PRO_DEFAULT_MODE;
+  // Plain top-up: the operator's own value-0 "Prepaid" mode name as Chargily lists it, else the env default.
+  const plainMode = cat.modes.find((x) => x.operator_id === op.id && x.is_active && x.value <= 0 && /prepaid/i.test(x.mode));
+  let mode = plainMode?.mode ?? env.CHARGILY_PRO_DEFAULT_MODE;
   let providerAmount: number;
-  if (input.mode_id != null) {
-    const m = cat.modes.find((x) => x.id === input.mode_id && x.operator_id === op.id);
-    if (!m) throw new FlexyError(404, "not_found");
-    if (!m.is_active) throw new FlexyError(400, "mode_inactive");
-    face = m.value;
-    mode = m.mode;
-    providerAmount = m.amount;
+  const picked = input.mode_id != null ? cat.modes.find((x) => x.id === input.mode_id && x.operator_id === op.id) : undefined;
+  if (input.mode_id != null && !picked) throw new FlexyError(404, "not_found");
+  if (picked && !picked.is_active) throw new FlexyError(400, "mode_inactive");
+  if (picked && picked.value > 0) {
+    // A bundle: fixed face value.
+    face = picked.value;
+    mode = picked.mode;
+    providerAmount = providerCost(picked.value, picked.discount);
   } else {
+    if (picked) mode = picked.mode; // a value-0 mode (Prepaid / Postpaid) with a typed amount
     if (input.value == null || !validTopupValue(input.value)) throw new FlexyError(400, "invalid_amount");
     face = input.value;
     providerAmount = plainTopupProviderAmount(face, op.discount);
@@ -350,7 +354,7 @@ export async function placeVouchers(who: Placer, input: { voucher_id: number; qu
         face: v.value,
         price,
         commissionPct: pct.voucher,
-        providerAmount: v.amount,
+        providerAmount: providerCost(v.value, v.discount),
         customerName: input.customer_name?.trim() || who.storeName || null,
         idempotencyKey: `${input.idempotency_key}:${i}`,
       });
@@ -361,7 +365,7 @@ export async function placeVouchers(who: Placer, input: { voucher_id: number; qu
     }
     const order = (await loadOrder(reserved.orderId, who.storeId))!;
     if (!reserved.replayed && order.status === "pending") {
-      await dispatchVoucher(toDispatch(order), flexy().client, settleOrder);
+      await dispatchVoucher({ ...toDispatch(order), value_label: v.value_label }, flexy().client, settleOrder);
       orders.push({ order: (await loadOrder(reserved.orderId, who.storeId))!, replayed: false });
     } else orders.push({ order, replayed: reserved.replayed });
   }

@@ -128,7 +128,10 @@ export type ProVoucher = {
   id: number;
   name: string;
   image?: string | null;
+  /** Face value in DZD, parsed from Chargily's label ("100 DA" -> 100). */
   value: number;
+  /** Chargily's own value label, sent back as-is when buying ("100 DA"). */
+  value_label: string;
   amount: number;
   discount: number;
   redeem?: string | null;
@@ -208,10 +211,10 @@ export function createChargilyProClient(cfg: ChargilyProConfig) {
   return {
     /** `{balance, bonus}` in CENTS. */
     getBalance: () => call<{ balance: number; bonus: number }>(CHARGILY_PRO_PATHS.balance),
-    getOperators: async () => (await call<{ operators?: ProOperator[] }>(CHARGILY_PRO_PATHS.topupOperators, { auth: false })).operators ?? [],
-    getModes: async () => (await call<{ modes?: ProMode[] }>(CHARGILY_PRO_PATHS.topupModes, { auth: false })).modes ?? [],
-    getVouchers: async () => (await call<{ cards?: ProVoucher[] }>(CHARGILY_PRO_PATHS.vouchers, { auth: false })).cards ?? [],
-    getCategories: async () => (await call<{ categories?: ProCategory[] }>(CHARGILY_PRO_PATHS.voucherCategories, { auth: false })).categories ?? [],
+    getOperators: async () => normalizeOperators((await call<{ operators?: unknown[] }>(CHARGILY_PRO_PATHS.topupOperators, { auth: false })).operators),
+    getModes: async () => normalizeModes((await call<{ modes?: unknown[] }>(CHARGILY_PRO_PATHS.topupModes, { auth: false })).modes),
+    getVouchers: async () => normalizeVouchers((await call<{ cards?: unknown[] }>(CHARGILY_PRO_PATHS.vouchers, { auth: false })).cards),
+    getCategories: async () => normalizeCategories((await call<{ categories?: unknown[] }>(CHARGILY_PRO_PATHS.voucherCategories, { auth: false })).categories),
 
     createTopup: (b: {
       request_number: string;
@@ -232,7 +235,7 @@ export function createChargilyProClient(cfg: ChargilyProConfig) {
     checkExistingOperation: (ids: (string | number)[]) => call<unknown>(CHARGILY_PRO_PATHS.topupCheckExisting, { method: "POST", body: { ids } }),
 
     /** Synchronous: the code comes back in the 201. */
-    buyVoucher: async (b: { quantity: number; voucher_name: string; value: number; customer_name: string; request_number: string }): Promise<ProVoucherPurchase> => {
+    buyVoucher: async (b: { quantity: number; voucher_name: string; value: number | string; customer_name: string; request_number: string }): Promise<ProVoucherPurchase> => {
       const r = await call<{ voucher_serial?: string; voucher_key?: string }>(CHARGILY_PRO_PATHS.voucherRequests, {
         method: "POST",
         body: { ...b, value: String(b.value), country_code: "dz" },
@@ -329,3 +332,89 @@ export function formatCreatedAt(d: Date, timeZone = "Africa/Algiers"): string {
   const hour = g("hour") === "24" ? "00" : g("hour");
   return `${g("year")}-${g("month")}-${g("day")} ${hour}:${g("minute")}:${g("second")}`;
 }
+
+// ─── Live catalog normalisation ──────────────────────────────────────
+// The live API differs from the docs: numbers come as strings ("9", "4.00", "100 DA"),
+// booleans as 0/1, and the operator list includes non-Algerian operators (AT&T,
+// Orange FR, Vodafone UK) whose prefixes collide with ours. Normalise once here.
+
+type Raw = Record<string, unknown>;
+
+/** "4.00" -> 4, "100 DA" -> 100, "1 000" -> 1000; NaN/empty -> 0. */
+export function toNum(v: unknown): number {
+  if (typeof v === "number") return Number.isFinite(v) ? v : 0;
+  const n = parseFloat(String(v ?? "").replace(/\s/g, "").replace(",", ".").replace(/[^\d.-]/g, ""));
+  return Number.isFinite(n) ? n : 0;
+}
+const toBool = (v: unknown) => v === true || v === 1 || v === "1" || v === "true";
+const isDz = (c: unknown) => c == null || c === "" || String(c).toUpperCase() === "DZ";
+const rows = (a: unknown[] | undefined) => (Array.isArray(a) ? a : []).filter((r): r is Raw => !!r && typeof r === "object");
+const strOrNull = (v: unknown) => (v == null || v === "" ? null : String(v));
+
+export function normalizeOperators(a: unknown[] | undefined): ProOperator[] {
+  return rows(a)
+    .filter((o) => isDz(o.country_code))
+    .map((o) => ({
+      id: toNum(o.id),
+      name: String(o.name ?? ""),
+      logo: strOrNull(o.logo),
+      country_code: "DZ",
+      first_number: (Array.isArray(o.first_number) ? o.first_number : []).map((x) => String(x).trim()).filter(Boolean),
+      number_length: (Array.isArray(o.number_length) ? o.number_length : []).map(toNum).filter((n) => n > 0),
+      discount: toNum(o.discount),
+      mode_discount: toNum(o.mode_discount),
+    }));
+}
+
+export function normalizeModes(a: unknown[] | undefined): ProMode[] {
+  return rows(a)
+    .filter((m) => isDz(m.country_code))
+    .map((m) => ({
+      id: toNum(m.id),
+      mode: String(m.mode ?? ""),
+      operator: String(m.operator ?? ""),
+      value: toNum(m.value),
+      amount: toNum(m.amount),
+      discount: toNum(m.discount),
+      operator_id: toNum(m.operator_id),
+      is_active: toBool(m.is_active),
+      country_code: "DZ",
+    }));
+}
+
+export function normalizeVouchers(a: unknown[] | undefined): ProVoucher[] {
+  return rows(a)
+    .filter((v) => isDz(v.country_code))
+    .map((v) => ({
+      id: toNum(v.id),
+      name: String(v.name ?? ""),
+      image: strOrNull(v.image),
+      value: toNum(v.value) || toNum(v.amount),
+      value_label: String(v.value ?? v.amount ?? ""),
+      amount: toNum(v.amount),
+      discount: toNum(v.discount),
+      redeem: strOrNull(v.redeem),
+      card_category_id: toNum(v.card_category_id),
+      card_category_name: String(v.card_category_name ?? ""),
+      category_image: strOrNull(v.category_image),
+      out_of_stock: toBool(v.out_of_stock),
+      country_code: "DZ",
+    }))
+    .filter((v) => v.value > 0);
+}
+
+export function normalizeCategories(a: unknown[] | undefined): ProCategory[] {
+  return rows(a)
+    .filter((c) => isDz(c.country_code))
+    .map((c) => ({
+      id: toNum(c.id),
+      name: String(c.name ?? ""),
+      image: strOrNull(c.image),
+      redeem_link: strOrNull(c.redeem_link),
+      redeem_link_description: strOrNull(c.redeem_link_description),
+      country_code: "DZ",
+    }));
+}
+
+/** Chargily's cost for a face value after its discount %. */
+export const providerCost = (face: number, discountPct: number) => Math.round(face * (1 - discountPct / 100) * 100) / 100;
