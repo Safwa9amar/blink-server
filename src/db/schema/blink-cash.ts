@@ -80,6 +80,9 @@ export const WALLET_ENTRY_KINDS = [
   "offer_bonus",
   "adjustment",
   "reversal",
+  // Blink POS Flexy / cards: a merchant wallet's debit and its refund (20261130170000_flexy.sql).
+  "flexy_purchase",
+  "flexy_refund",
 ] as const;
 export type WalletEntryKind = (typeof WALLET_ENTRY_KINDS)[number];
 

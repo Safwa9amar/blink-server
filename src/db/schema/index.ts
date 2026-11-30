@@ -48,3 +48,4 @@ export * from "./staff-mcp-audit";
 export * from "./staff-assistant-threads";
 export * from "./staff-assistant-messages";
 export * from "./pos";
+export * from "./flexy";

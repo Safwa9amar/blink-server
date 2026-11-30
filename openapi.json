@@ -14261,11 +14261,16 @@
               "customers_owing",
               "repairs_ready"
             ]
+          },
+          "flexy": {
+            "type": "boolean",
+            "description": "Flexy / cards is configured (CHARGILY_PRO_API_KEY): the POS shows its area only when true"
           }
         },
         "required": [
           "store",
-          "counts"
+          "counts",
+          "flexy"
         ]
       },
       "PosStaffPickResponse": {
@@ -19944,6 +19949,538 @@
           "taken_out"
         ]
       },
+      "PosFlexyBalance": {
+        "type": "object",
+        "properties": {
+          "balance": {
+            "type": "number"
+          },
+          "held": {
+            "type": "number"
+          },
+          "available": {
+            "type": "number",
+            "description": "balance - held: what a purchase can use"
+          },
+          "frozen": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "balance",
+          "held",
+          "available",
+          "frozen"
+        ]
+      },
+      "PosFlexyError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "description": "flexy_unavailable | service_unavailable | insufficient_balance | wallet_frozen | invalid_number | operator_mismatch | invalid_amount | not_found | out_of_stock | mode_inactive"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "PosFlexyCatalog": {
+        "type": "object",
+        "properties": {
+          "topup": {
+            "type": "object",
+            "properties": {
+              "min": {
+                "type": "number"
+              },
+              "max": {
+                "type": "number"
+              },
+              "quick_amounts": {
+                "type": "array",
+                "items": {
+                  "type": "number"
+                }
+              },
+              "commission_pct": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "min",
+              "max",
+              "quick_amounts",
+              "commission_pct"
+            ]
+          },
+          "operators": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "key": {
+                  "type": "string",
+                  "description": "mobilis | djezzy | ooredoo (what POST /topups takes)"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "logo": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "first_number": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "number_length": {
+                  "type": "array",
+                  "items": {
+                    "type": "number"
+                  }
+                },
+                "modes": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "number"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "face_value": {
+                        "type": "number"
+                      },
+                      "price": {
+                        "type": "number"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "face_value",
+                      "price"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "key",
+                "name",
+                "logo",
+                "first_number",
+                "number_length",
+                "modes"
+              ]
+            }
+          },
+          "voucher_categories": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "image": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "redeem_link": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "redeem_instructions": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "cards": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "id": {
+                        "type": "number"
+                      },
+                      "name": {
+                        "type": "string"
+                      },
+                      "image": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "face_value": {
+                        "type": "number"
+                      },
+                      "price": {
+                        "type": "number"
+                      },
+                      "out_of_stock": {
+                        "type": "boolean"
+                      }
+                    },
+                    "required": [
+                      "id",
+                      "name",
+                      "image",
+                      "face_value",
+                      "price",
+                      "out_of_stock"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "image",
+                "redeem_link",
+                "redeem_instructions",
+                "cards"
+              ]
+            }
+          }
+        },
+        "required": [
+          "topup",
+          "operators",
+          "voucher_categories"
+        ]
+      },
+      "PosFlexyTopupResponse": {
+        "type": "object",
+        "properties": {
+          "order": {
+            "$ref": "#/components/schemas/PosFlexyOrder"
+          },
+          "replayed": {
+            "type": "boolean"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/PosFlexyBalance"
+          }
+        },
+        "required": [
+          "order",
+          "replayed",
+          "balance"
+        ]
+      },
+      "PosFlexyOrder": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Also the Chargily request_number"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "topup",
+              "voucher"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "sent",
+              "failed",
+              "rejected",
+              "expired",
+              "unknown",
+              "refunded"
+            ],
+            "description": "refunded = Chargily refused or failed it and the merchant got the money back (provider_status keeps the raw verdict)"
+          },
+          "provider_status": {
+            "type": "string",
+            "nullable": true
+          },
+          "operator": {
+            "type": "string",
+            "nullable": true
+          },
+          "mode": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "description": "Local form 0XXXXXXXXX"
+          },
+          "voucher_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "voucher_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "voucher_category": {
+            "type": "string",
+            "nullable": true
+          },
+          "quantity": {
+            "type": "integer"
+          },
+          "face_value": {
+            "type": "number",
+            "description": "What the customer pays / the card's value"
+          },
+          "price": {
+            "type": "number",
+            "description": "What the merchant pays from Blink Cash"
+          },
+          "commission_pct": {
+            "type": "number"
+          },
+          "profit": {
+            "type": "number",
+            "description": "face_value - price"
+          },
+          "voucher_serial": {
+            "type": "string",
+            "nullable": true
+          },
+          "voucher_key": {
+            "type": "string",
+            "nullable": true,
+            "description": "SENSITIVE. Only on the purchase response; lists carry voucher_key_masked, POST /orders/{id}/reveal returns it (owner/manager, audited)"
+          },
+          "voucher_key_masked": {
+            "type": "string",
+            "nullable": true,
+            "description": "••••1234"
+          },
+          "customer_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_code": {
+            "type": "string",
+            "nullable": true
+          },
+          "error_message": {
+            "type": "string",
+            "nullable": true
+          },
+          "refunded": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "settled_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "status",
+          "provider_status",
+          "operator",
+          "mode",
+          "phone",
+          "voucher_id",
+          "voucher_name",
+          "voucher_category",
+          "quantity",
+          "face_value",
+          "price",
+          "commission_pct",
+          "profit",
+          "voucher_serial",
+          "voucher_key",
+          "voucher_key_masked",
+          "customer_name",
+          "error_code",
+          "error_message",
+          "refunded",
+          "created_at",
+          "updated_at",
+          "settled_at"
+        ]
+      },
+      "PosFlexyTopupBody": {
+        "type": "object",
+        "properties": {
+          "operator": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 20,
+            "description": "mobilis | djezzy | ooredoo"
+          },
+          "mode_id": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "description": "A bundle from the catalog (then value is ignored)"
+          },
+          "phone": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 20
+          },
+          "value": {
+            "type": "integer",
+            "description": "DZD, 10-5000 (plain top-up)"
+          },
+          "customer_name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 80,
+            "description": "Client-generated (uuid) per attempt: a retry with the same key never charges twice"
+          }
+        },
+        "required": [
+          "operator",
+          "phone",
+          "idempotency_key"
+        ]
+      },
+      "PosFlexyVoucherResponse": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosFlexyOrder"
+            },
+            "description": "One per card; each carries its voucher_key once"
+          },
+          "balance": {
+            "$ref": "#/components/schemas/PosFlexyBalance"
+          }
+        },
+        "required": [
+          "orders",
+          "balance"
+        ]
+      },
+      "PosFlexyVoucherBody": {
+        "type": "object",
+        "properties": {
+          "voucher_id": {
+            "type": "integer",
+            "minimum": 0,
+            "exclusiveMinimum": true
+          },
+          "quantity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 10
+          },
+          "customer_name": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "idempotency_key": {
+            "type": "string",
+            "minLength": 8,
+            "maxLength": 80,
+            "description": "Client-generated (uuid) per attempt: a retry with the same key never charges twice"
+          }
+        },
+        "required": [
+          "voucher_id",
+          "quantity",
+          "idempotency_key"
+        ]
+      },
+      "PosFlexyOrders": {
+        "type": "object",
+        "properties": {
+          "orders": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosFlexyOrder"
+            }
+          },
+          "total": {
+            "type": "integer"
+          },
+          "page": {
+            "type": "integer"
+          },
+          "page_size": {
+            "type": "integer"
+          },
+          "totals": {
+            "type": "object",
+            "properties": {
+              "count": {
+                "type": "integer"
+              },
+              "sold": {
+                "type": "number"
+              },
+              "cost": {
+                "type": "number"
+              },
+              "profit": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "count",
+              "sold",
+              "cost",
+              "profit"
+            ],
+            "description": "Delivered (sent) orders in the filtered range: face value sold, what the merchant paid, profit"
+          }
+        },
+        "required": [
+          "orders",
+          "total",
+          "page",
+          "page_size",
+          "totals"
+        ]
+      },
+      "PosFlexyReveal": {
+        "type": "object",
+        "properties": {
+          "voucher_key": {
+            "type": "string"
+          },
+          "voucher_serial": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "voucher_key",
+          "voucher_serial"
+        ]
+      },
       "PosStats": {
         "type": "object",
         "properties": {
@@ -23176,6 +23713,74 @@
           "generated_at",
           "totals",
           "mismatches"
+        ]
+      },
+      "MerchantWalletAdmin": {
+        "type": "object",
+        "properties": {
+          "balance": {
+            "type": "number"
+          },
+          "held": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": {
+                "nullable": true
+              }
+            }
+          }
+        },
+        "required": [
+          "balance",
+          "held",
+          "status",
+          "entries"
+        ]
+      },
+      "FlexyProviderBalance": {
+        "type": "object",
+        "properties": {
+          "balance": {
+            "type": "number"
+          },
+          "bonus": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "balance",
+          "bonus"
+        ],
+        "description": "DZD (Chargily's cents / 100)"
+      },
+      "FlexySettings": {
+        "type": "object",
+        "properties": {
+          "topup": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100,
+            "exclusiveMaximum": true
+          },
+          "voucher": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100,
+            "exclusiveMaximum": true
+          }
+        },
+        "required": [
+          "topup",
+          "voucher"
         ]
       },
       "BlinkCashSettingsResponse": {
@@ -45852,6 +46457,650 @@
         }
       }
     },
+    "/pos/flexy/balance": {
+      "get": {
+        "operationId": "posFlexyBalance",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyBalance"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "flexy_unavailable: the Chargily Pro key is not configured / Chargily is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/catalog": {
+      "get": {
+        "operationId": "posFlexyCatalog",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyCatalog"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "flexy_unavailable: the Chargily Pro key is not configured / Chargily is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/topups": {
+      "post": {
+        "operationId": "posFlexyTopup",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosFlexyTopupBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "The order. status pending = queued at Chargily (poll GET /orders/{id}); refunded = refused, money returned",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyTopupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "code: invalid_number | operator_mismatch | invalid_amount | mode_inactive",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "code: not_found (operator / bundle)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "code: insufficient_balance | wallet_frozen",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "flexy_unavailable: the Chargily Pro key is not configured / Chargily is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/vouchers": {
+      "post": {
+        "operationId": "posFlexyVoucher",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosFlexyVoucherBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "One order per card, each with its key (shown once)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyVoucherResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "code: not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "code: insufficient_balance | wallet_frozen | out_of_stock",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "flexy_unavailable: the Chargily Pro key is not configured / Chargily is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/orders": {
+      "get": {
+        "operationId": "posFlexyOrders",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            },
+            "required": false,
+            "name": "page_size",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pending",
+                "sent",
+                "failed",
+                "rejected",
+                "expired",
+                "unknown",
+                "refunded"
+              ]
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "topup",
+                "voucher"
+              ]
+            },
+            "required": false,
+            "name": "kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "ISO date/time, inclusive"
+            },
+            "required": false,
+            "description": "ISO date/time, inclusive",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "ISO date/time, exclusive"
+            },
+            "required": false,
+            "description": "ISO date/time, exclusive",
+            "name": "to",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyOrders"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "flexy_unavailable: the Chargily Pro key is not configured / Chargily is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/orders/{id}": {
+      "get": {
+        "operationId": "posFlexyOrder",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyOrder"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "flexy_unavailable: the Chargily Pro key is not configured / Chargily is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/orders/{id}/refresh": {
+      "post": {
+        "operationId": "posFlexyRefreshOrder",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The order after asking Chargily",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyOrder"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "flexy_unavailable: the Chargily Pro key is not configured / Chargily is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/flexy/orders/{id}/reveal": {
+      "post": {
+        "operationId": "posFlexyRevealKey",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyReveal"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "flexy_unavailable: the Chargily Pro key is not configured / Chargily is unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosFlexyError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/pos/reports/stats": {
       "get": {
         "operationId": "posStats",
@@ -50048,6 +51297,341 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/AdminBlinkCashReconciliation"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blink-cash/admin/merchant-wallets/{user_id}/adjust": {
+      "post": {
+        "operationId": "adjustMerchantBlinkCashWalletAdmin",
+        "tags": [
+          "admin-blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "user_id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdjustBlinkCashWallet"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdjustBlinkCashWalletResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blink-cash/admin/merchant-wallets/{user_id}": {
+      "get": {
+        "operationId": "getMerchantBlinkCashWalletAdmin",
+        "tags": [
+          "admin-blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "user_id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantWalletAdmin"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blink-cash/admin/flexy/balance": {
+      "get": {
+        "operationId": "getFlexyProviderBalanceAdmin",
+        "tags": [
+          "admin-blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlexyProviderBalance"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Flexy off / Chargily unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "error": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blink-cash/admin/flexy/settings": {
+      "get": {
+        "operationId": "getFlexySettingsAdmin",
+        "tags": [
+          "admin-blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlexySettings"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "operationId": "updateFlexySettingsAdmin",
+        "tags": [
+          "admin-blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FlexySettings"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FlexySettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }

@@ -1,6 +1,7 @@
 // GET /pos/nav — everything the POS sidebar shows live, in one round trip:
 // the store's open/closed state and the counters on its areas.
 import { countLowStock, isPendingMerchantOrder, navCountVisibility, OPEN_ORDER_STATUSES } from "../../lib/pos-nav";
+import { flexyEnabled } from "../../lib/flexy-orders";
 import { storeOpenState } from "../../lib/store-categories";
 import { supabaseAdmin } from "../../lib/supabase";
 import { getPos } from "../../middleware/pos-auth";
@@ -53,6 +54,7 @@ app.openapi(route, async (c) => {
         customers_owing: headCount(customers),
         repairs_ready: repairs ? headCount(repairs) : null,
       },
+      flexy: flexyEnabled(),
     },
     200
   );

@@ -144,6 +144,26 @@ const envSchema = z.object({
     z.coerce.number().int().min(5).max(1440).default(60)
   ),
 
+  // ─── Blink POS Flexy + cards (Chargily Pro v1: src/lib/chargily-pro.ts) ─
+  // ONE Blink-owned Chargily Pro account. Flexy is OFF (endpoints answer 503
+  // `flexy_unavailable`, the POS hides the area) while the API key is unset.
+  // The webhook to register in the Chargily Pro dashboard is
+  // {PUBLIC_API_URL}{BASE_PATH}/webhooks/chargily-pro; the webhook secret signs it (HMAC-SHA256 of the raw body).
+  CHARGILY_PRO_API_KEY: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  CHARGILY_PRO_WEBHOOK_SECRET: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  CHARGILY_PRO_BASE_URL: z.preprocess(blankToUndefined, z.string().trim().url().transform((v) => v.replace(/\/$/, "")).optional()),
+  // Timezone of the `created_at` we send (Chargily rejects a request older than 30 s; the docs do not say which zone).
+  CHARGILY_PRO_TIMEZONE: z.preprocess(blankToUndefined, z.string().trim().default("Africa/Algiers")),
+  // `mode` sent for a plain top-up (docs examples use "prepaid"; GET /topup/modes lists bundle modes).
+  CHARGILY_PRO_DEFAULT_MODE: z.preprocess(blankToUndefined, z.string().trim().default("prepaid")),
+  // Keep the leading 0 of the local number (0555...) when calling Chargily. Docs example: "555000111" (no 0).
+  CHARGILY_PRO_PHONE_LEADING_ZERO: z
+    .enum(["true", "false"])
+    .default("false")
+    .transform((v) => v === "true"),
+  // Fallback merchant commission (% off the face value) when flexy_settings has none for the kind. Default 0.
+  FLEXY_MERCHANT_COMMISSION_PCT: z.preprocess(blankToUndefined, z.coerce.number().min(0).lt(100).default(0)),
+
   // ─── Blink POS (src/lib/pos-auth.ts) ─────────────────────────────────
   // Optional so existing setups boot; any /pos endpoint (and the app's
   // POST /merchant/pos/handoff) answers 503 `pos_not_configured` until set.

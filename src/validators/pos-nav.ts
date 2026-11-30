@@ -13,5 +13,6 @@ export const PosNavResponse = z
       customers_owing: count,
       repairs_ready: count.nullable(),
     }),
+    flexy: z.boolean().openapi({ description: "Flexy / cards is configured (CHARGILY_PRO_API_KEY): the POS shows its area only when true" }),
   })
   .openapi("PosNavResponse");

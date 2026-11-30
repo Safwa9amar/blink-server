@@ -40,6 +40,7 @@ import assistantRoutes from "./routes/assistant";
 import pricingRoutes from "./routes/pricing";
 import paymentRoutes from "./routes/payments";
 import posRoutes from "./routes/pos";
+import flexyWebhookRoutes from "./routes/flexy-webhook";
 import { metricsMiddleware } from "./middleware/metrics";
 
 // __APP_VERSION__ is injected from package.json at build time by
@@ -89,6 +90,7 @@ app.route("/referrals", referralRoutes);
 app.route("/favorites", favoriteRoutes);
 app.route("/merchant", merchantRoutes);
 app.route("/pos", posRoutes);
+app.route("/webhooks", flexyWebhookRoutes);
 app.route("/earnings", earningsRoutes);
 app.route("/agents", agentRoutes);
 app.route("/blink-cash", blinkCashRoutes);

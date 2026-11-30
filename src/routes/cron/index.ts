@@ -8,6 +8,7 @@ import { runMerchantInsights } from "../merchant/strategy-shared";
 import { processBundleTimeouts } from "../../lib/bundle-timeouts";
 import { expireStale } from "../../lib/payments/service";
 import { processSearchTimeouts } from "../../lib/search-timeouts";
+import { reconcileOpenOrders } from "../../lib/flexy-orders";
 
 // External cron entrypoints. NOT behind `auth` (a cron caller has no JWT) —
 // guarded by CRON_SECRET via the `x-cron-secret` header instead. Driven by
@@ -37,6 +38,13 @@ app.post("/news", requireCronSecret, async (c) => {
 //   */5 * * * * curl -sS -X POST https://blink.greenpedal.net/cron/payments-expire -H "x-cron-secret: $CRON_SECRET"
 app.post("/payments-expire", requireCronSecret, async (c) => {
   return c.json(await expireStale());
+});
+
+// POST /cron/flexy-reconcile — re-check Flexy / card orders still pending or unknown after 2 min with Chargily
+// Pro (refunds on a confirmed failure, never on a doubt). Idempotent. Every few minutes:
+//   */3 * * * * curl -sS -X POST https://blink.greenpedal.net/cron/flexy-reconcile -H "x-cron-secret: $CRON_SECRET"
+app.post("/flexy-reconcile", requireCronSecret, async (c) => {
+  return c.json(await reconcileOpenOrders(undefined, 100));
 });
 
 // POST /cron/alerts — evaluate alert rules against live metrics, open/resolve events.
