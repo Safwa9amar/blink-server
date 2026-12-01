@@ -10036,7 +10036,10 @@
               "stale",
               "not_pending",
               "no_suggestion",
-              "invalid_state"
+              "invalid_state",
+              "not_approved",
+              "already_in_library",
+              "category_required"
             ]
           },
           "details": {
@@ -10060,6 +10063,91 @@
         },
         "required": [
           "error"
+        ]
+      },
+      "LibraryMatchConflict": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "library_match"
+            ]
+          },
+          "library_product": {
+            "$ref": "#/components/schemas/LibraryProduct"
+          },
+          "in_store": {
+            "type": "boolean",
+            "description": "This store already stocks that library product"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "library_product",
+          "in_store"
+        ]
+      },
+      "LibraryProduct": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name_en": {
+            "type": "string"
+          },
+          "name_fr": {
+            "type": "string"
+          },
+          "name_ar": {
+            "type": "string"
+          },
+          "description_en": {
+            "type": "string"
+          },
+          "description_fr": {
+            "type": "string"
+          },
+          "description_ar": {
+            "type": "string"
+          },
+          "barcode": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "photos": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "name_en",
+          "name_fr",
+          "name_ar",
+          "description_en",
+          "description_fr",
+          "description_ar",
+          "barcode",
+          "brand",
+          "category",
+          "unit",
+          "photos"
         ]
       },
       "CreateMerchantProductBody": {
@@ -10108,6 +10196,10 @@
           "library_product_id": {
             "type": "string",
             "format": "uuid"
+          },
+          "confirm_manual": {
+            "type": "boolean",
+            "description": "Submit as a manual product even though the Blink Library has the same barcode"
           }
         }
       },
@@ -10234,19 +10326,23 @@
             "items": {
               "type": "string"
             }
+          },
+          "category_details": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LibraryCategory"
+            }
           }
         },
         "required": [
           "products",
-          "categories"
+          "categories",
+          "category_details"
         ]
       },
-      "LibraryProduct": {
+      "LibraryCategory": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string"
-          },
           "name_en": {
             "type": "string"
           },
@@ -10256,47 +10352,58 @@
           "name_ar": {
             "type": "string"
           },
-          "description_en": {
-            "type": "string"
-          },
-          "description_fr": {
-            "type": "string"
-          },
-          "description_ar": {
-            "type": "string"
-          },
-          "barcode": {
-            "type": "string"
-          },
-          "brand": {
-            "type": "string"
-          },
-          "category": {
-            "type": "string"
-          },
-          "unit": {
-            "type": "string"
-          },
-          "photos": {
+          "icon": {
+            "type": "string",
+            "description": "SF-Symbol name (the app's icon vocabulary)"
+          }
+        },
+        "required": [
+          "name_en",
+          "name_fr",
+          "name_ar",
+          "icon"
+        ]
+      },
+      "LibraryMatchResponse": {
+        "type": "object",
+        "properties": {
+          "matches": {
             "type": "array",
             "items": {
-              "type": "string"
+              "$ref": "#/components/schemas/LibraryMatch"
             }
           }
         },
         "required": [
-          "id",
-          "name_en",
-          "name_fr",
-          "name_ar",
-          "description_en",
-          "description_fr",
-          "description_ar",
-          "barcode",
-          "brand",
-          "category",
-          "unit",
-          "photos"
+          "matches"
+        ]
+      },
+      "LibraryMatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LibraryProduct"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "match": {
+                "type": "string",
+                "enum": [
+                  "barcode",
+                  "name"
+                ],
+                "description": "Exact barcode hit, or similar name / brand"
+              },
+              "score": {
+                "type": "number",
+                "description": "1 for a barcode hit, else the name similarity (0-1)"
+              }
+            },
+            "required": [
+              "match",
+              "score"
+            ]
+          }
         ]
       },
       "PackListResponse": {
@@ -13452,6 +13559,155 @@
         "required": [
           "status"
         ]
+      },
+      "AdminLibraryMatchResponse": {
+        "type": "object",
+        "properties": {
+          "matches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminLibraryMatch"
+            }
+          }
+        },
+        "required": [
+          "matches"
+        ]
+      },
+      "AdminLibraryMatch": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AdminLibraryProduct"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "match": {
+                "type": "string",
+                "enum": [
+                  "barcode",
+                  "name"
+                ]
+              },
+              "score": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "match",
+              "score"
+            ]
+          }
+        ]
+      },
+      "AdminLibraryProduct": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/LibraryProduct"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "status": {
+                "type": "string"
+              },
+              "source": {
+                "type": "string",
+                "nullable": true
+              },
+              "source_ref": {
+                "type": "string",
+                "nullable": true
+              },
+              "store_count": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "status",
+              "source",
+              "source_ref",
+              "store_count"
+            ]
+          }
+        ]
+      },
+      "PromoteToLibraryResponse": {
+        "type": "object",
+        "properties": {
+          "library_product": {
+            "$ref": "#/components/schemas/AdminLibraryProduct"
+          },
+          "linked": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "library_product",
+          "linked"
+        ]
+      },
+      "LibraryDuplicateError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "library_duplicate"
+            ]
+          },
+          "library_product": {
+            "$ref": "#/components/schemas/AdminLibraryProduct"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "library_product"
+        ]
+      },
+      "PromoteToLibraryBody": {
+        "type": "object",
+        "properties": {
+          "name_en": {
+            "type": "string"
+          },
+          "name_fr": {
+            "type": "string"
+          },
+          "name_ar": {
+            "type": "string"
+          },
+          "description_en": {
+            "type": "string"
+          },
+          "description_fr": {
+            "type": "string"
+          },
+          "description_ar": {
+            "type": "string"
+          },
+          "category": {
+            "type": "string",
+            "description": "A library category name_en (default: the product's own category)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "published",
+              "draft"
+            ],
+            "description": "Default published"
+          },
+          "link_library_product_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Link the product to this existing library product instead of creating one"
+          }
+        }
       },
       "AdminPriceChangeListResponse": {
         "type": "object",
@@ -34793,6 +35049,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "The Blink Library already has this barcode (code library_match): add it from the library, or resubmit with confirm_manual",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMatchConflict"
+                }
+              }
+            }
           }
         }
       }
@@ -35069,6 +35335,77 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/library/match": {
+      "get": {
+        "operationId": "matchMerchantLibrary",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "barcode",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "name",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "brand",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LibraryMatchResponse"
                 }
               }
             }
@@ -38404,6 +38741,184 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/CatalogError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/admin/products/{id}/library-matches": {
+      "get": {
+        "operationId": "listProductLibraryMatches",
+        "tags": [
+          "admin-merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminLibraryMatchResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/admin/products/{id}/library": {
+      "post": {
+        "operationId": "promoteProductToLibrary",
+        "tags": [
+          "admin-merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PromoteToLibraryBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Linked to an existing library product",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteToLibraryResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Added to the library",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PromoteToLibraryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request (code category_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CatalogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Refused (code not_approved | already_in_library, or library_duplicate with the existing library_product: link instead)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/LibraryDuplicateError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/CatalogError"
+                    }
+                  ]
                 }
               }
             }

@@ -154,6 +154,9 @@ export const createMerchantProductSchema = z
     }),
     /** Add from the Blink Library — copies its name/brand/barcode/photos. */
     library_product_id: z.string().uuid().optional(),
+    confirm_manual: z.boolean().optional().openapi({
+      description: "Submit as a manual product even though the Blink Library has the same barcode",
+    }),
   })
   .refine((b) => b.library_product_id || b.title, {
     message: "title is required for manual products",
@@ -209,9 +212,104 @@ export const LibraryProductSchema = z
   })
   .openapi("LibraryProduct");
 
+/** An active library category with its display names (products reference `name_en`). */
+export const LibraryCategorySchema = z
+  .object({
+    name_en: z.string(),
+    name_fr: z.string(),
+    name_ar: z.string(),
+    icon: z.string().openapi({ description: "SF-Symbol name (the app's icon vocabulary)" }),
+  })
+  .openapi("LibraryCategory");
+
 export const LibraryListResponse = z
-  .object({ products: z.array(LibraryProductSchema), categories: z.array(z.string()) })
+  .object({
+    products: z.array(LibraryProductSchema),
+    /** Category keys (`name_en`), in display order. */
+    categories: z.array(z.string()),
+    category_details: z.array(LibraryCategorySchema),
+  })
   .openapi("LibraryListResponse");
+
+/** A library row found by `match_library_products` (published items only). */
+export const LibraryMatchSchema = LibraryProductSchema.extend({
+  match: z.enum(["barcode", "name"]).openapi({ description: "Exact barcode hit, or similar name / brand" }),
+  score: z.number().openapi({ description: "1 for a barcode hit, else the name similarity (0-1)" }),
+}).openapi("LibraryMatch");
+
+export const matchLibrarySchema = z.object({
+  barcode: z.string().optional(),
+  name: z.string().optional(),
+  brand: z.string().optional(),
+});
+
+export const LibraryMatchResponse = z
+  .object({ matches: z.array(LibraryMatchSchema) })
+  .openapi("LibraryMatchResponse");
+
+/**
+ * 409 of POST /merchant/stores/{id}/products when the Blink Library already has
+ * the body's barcode: the merchant should add it from the library instead
+ * (resubmit with confirm_manual to force a manual product).
+ */
+export const LibraryMatchConflict = z
+  .object({
+    error: z.string(),
+    code: z.literal("library_match"),
+    library_product: LibraryProductSchema,
+    in_store: z.boolean().openapi({ description: "This store already stocks that library product" }),
+  })
+  .openapi("LibraryMatchConflict");
+
+// ─── Staff: Blink Library curation of reviewed products ──────────────
+
+/** A library row as staff see it (any status, with its provenance). */
+export const AdminLibraryProductSchema = LibraryProductSchema.extend({
+  status: z.string(),
+  source: z.string().nullable(),
+  source_ref: z.string().nullable(),
+  store_count: z.number(),
+}).openapi("AdminLibraryProduct");
+
+export const AdminLibraryMatchSchema = AdminLibraryProductSchema.extend({
+  match: z.enum(["barcode", "name"]),
+  score: z.number(),
+}).openapi("AdminLibraryMatch");
+
+export const AdminLibraryMatchResponse = z
+  .object({ matches: z.array(AdminLibraryMatchSchema) })
+  .openapi("AdminLibraryMatchResponse");
+
+export const promoteToLibrarySchema = z
+  .object({
+    name_en: z.string().trim().optional(),
+    name_fr: z.string().trim().optional(),
+    name_ar: z.string().trim().optional(),
+    description_en: z.string().trim().optional(),
+    description_fr: z.string().trim().optional(),
+    description_ar: z.string().trim().optional(),
+    category: z.string().trim().optional().openapi({
+      description: "A library category name_en (default: the product's own category)",
+    }),
+    status: z.enum(["published", "draft"]).optional().openapi({ description: "Default published" }),
+    link_library_product_id: z.string().uuid().optional().openapi({
+      description: "Link the product to this existing library product instead of creating one",
+    }),
+  })
+  .openapi("PromoteToLibraryBody");
+
+export const PromoteToLibraryResponse = z
+  .object({ library_product: AdminLibraryProductSchema, linked: z.boolean() })
+  .openapi("PromoteToLibraryResponse");
+
+/** 409 library_duplicate: the barcode is already in the library — link instead. */
+export const LibraryDuplicateError = z
+  .object({
+    error: z.string(),
+    code: z.literal("library_duplicate"),
+    library_product: AdminLibraryProductSchema,
+  })
+  .openapi("LibraryDuplicateError");
 
 // ─── Packs ───────────────────────────────────────────────────────────
 
@@ -872,6 +970,9 @@ export const CATALOG_ERROR_CODES = [
   "not_pending",
   "no_suggestion",
   "invalid_state",
+  "not_approved",
+  "already_in_library",
+  "category_required",
 ] as const;
 
 /**
@@ -881,7 +982,10 @@ export const CATALOG_ERROR_CODES = [
  * - stale (409): the row changed since it was read / since the reviewer saw it — reload;
  * - not_pending (409): the price suggestion isn't waiting for that decision;
  * - no_suggestion (409): there is no suggested price to accept;
- * - invalid_state (409): the pack can't take that decision in its current status.
+ * - invalid_state (409): the pack can't take that decision in its current status;
+ * - not_approved (409): only an approved product can be added to the Blink Library;
+ * - already_in_library (409): the product is already linked to a library product;
+ * - category_required (400): no library category resolved from the body or the product.
  * A request-validation 400 carries `details` and no `code`.
  */
 export const CatalogError = z

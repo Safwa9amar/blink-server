@@ -1,6 +1,7 @@
 import cron from "node-cron";
 import { scrapeAll } from "./index.js";
 import { join } from "path";
+import { importToLibrary } from "../library/import";
 
 const OUTPUT_DIR = join(process.cwd(), "data", "library");
 
@@ -9,13 +10,19 @@ export function startLibraryCron() {
   cron.schedule("0 3 * * *", async () => {
     console.log("[cron] Starting daily library scrape...");
     try {
-      const { summary, outputPath } = await scrapeAll({
+      const { results, summary, outputPath } = await scrapeAll({
         maxPages: 10,
         outputDir: OUTPUT_DIR,
       });
       console.log(
         `[cron] Daily scrape complete: ${summary.totalProducts} products, saved to ${outputPath}`
       );
+      // New finds land as drafts: staff publish them from the dashboard.
+      const stats = await importToLibrary(
+        results.flatMap((r) => r.products),
+        { status: "draft" }
+      );
+      console.log(`[cron] Library import: ${stats.inserted} new drafts (${stats.duplicates} already known)`);
     } catch (err: any) {
       console.error(`[cron] Daily scrape failed: ${err.message}`);
     }

@@ -1,4 +1,4 @@
-import { index, integer, pgEnum, pgTable, text, uuid } from "drizzle-orm/pg-core";
+import { index, integer, pgEnum, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { timestamps } from "./_shared";
 
@@ -34,10 +34,24 @@ export const libraryProducts = pgTable(
     photos: text("photos").array().notNull().default(sql`'{}'::text[]`),
     status: libraryProductStatus("status").notNull().default("draft"),
     storeCount: integer("store_count").notNull().default(0), // merchant stores stocking this item
+    // Provenance (20261201100000_library_sources_match.sql): 'manual' (dashboard),
+    // 'seed', a scraper source ('topribejaia', 'openfoodfacts', ...) with the page
+    // URL as ref, or 'merchant' (staff promoted a reviewed store product; ref =
+    // store_products.id). Scraped batches stay removable by source.
+    source: text("source").notNull().default("manual"),
+    sourceRef: text("source_ref").notNull().default(""),
+    // Folded en/fr/ar names + brand + barcode for search (20261201120000_library_search_text.sql;
+    // the query is folded by src/lib/search-text.ts the same way).
+    searchText: text("search_text").generatedAlwaysAs(
+      sql`translate(lower(name_en || ' ' || name_fr || ' ' || name_ar || ' ' || brand || ' ' || barcode), 'أإآٱةىàâäáãéèêëíìîïóòôöõúùûüçñـًٌٍَُِّْ', 'ااااهيaaaaaeeeeiiiiooooouuuucn')`
+    ),
     ...timestamps,
   },
   (t) => [
     index("idx_library_products_status").on(t.status),
     index("idx_library_products_category").on(t.category),
+    index("idx_library_products_source").on(t.source),
+    // Barcodes are unique across the library (empty ones excepted).
+    uniqueIndex("uq_library_products_barcode").on(t.barcode).where(sql`barcode <> ''`),
   ]
 );

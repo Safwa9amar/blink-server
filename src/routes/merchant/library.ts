@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "../../lib/supabase";
+import { searchLibrary } from "../../lib/library-match";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { LibraryListResponse, listLibrarySchema } from "../../validators/merchant";
 
@@ -26,34 +27,30 @@ const COLUMNS =
 app.openapi(route, async (c) => {
   const { q, category } = c.req.valid("query");
 
-  let query = supabaseAdmin
-    .from("library_products")
-    .select(COLUMNS)
-    .eq("status", "published")
-    .order("name_en", { ascending: true })
-    .limit(200);
-  if (category) query = query.eq("category", category);
-  if (q) {
-    const term = q.replace(/[%,()]/g, " ").trim();
-    query = query.or(
-      `name_en.ilike.%${term}%,name_fr.ilike.%${term}%,name_ar.ilike.%${term}%,brand.ilike.%${term}%,barcode.ilike.%${term}%`
-    );
-  }
-
+  // Ranked, folded search in any app language (see searchLibrary).
   const [{ data, error }, { data: cats }] = await Promise.all([
-    query,
+    searchLibrary<any>(COLUMNS, { q, category, limit: 200 }),
     supabaseAdmin
       .from("library_categories")
-      .select("name_en")
+      .select("name_en, name_fr, name_ar, icon")
       .eq("status", "active")
       .order("sort_order", { ascending: true }),
   ]);
-  if (error) return c.json({ error: error.message }, 400);
+  if (error) return c.json({ error }, 400);
 
   return c.json(
     {
       products: data ?? [],
       categories: (cats ?? []).map((r: { name_en: string }) => r.name_en).filter(Boolean),
+      // Localized names so the app can label category chips in the user's language.
+      category_details: (cats ?? [])
+        .filter((r: { name_en: string }) => r.name_en)
+        .map((r: any) => ({
+          name_en: r.name_en,
+          name_fr: r.name_fr ?? "",
+          name_ar: r.name_ar ?? "",
+          icon: r.icon || "square.grid.2x2.fill",
+        })),
     },
     200
   );

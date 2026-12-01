@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { searchPattern } from "../../lib/search-text";
 import { supabaseAdmin } from "../../lib/supabase";
 import { dateRange, sanitizeSearch } from "../../lib/mcp-util";
 import { defineTool } from "../registry";
@@ -569,8 +570,8 @@ export const searchLibraryProducts = defineTool({
     if (a.status) q = q.eq("status", a.status);
     const cat = a.category ? sanitizeSearch(a.category) : "";
     if (cat) q = q.ilike("category", cat);
-    const s = a.q ? sanitizeSearch(a.q) : "";
-    if (s) q = q.or(`name_en.ilike.%${s}%,name_fr.ilike.%${s}%,name_ar.ilike.%${s}%,barcode.ilike.%${s}%,brand.ilike.%${s}%`);
+    const pattern = a.q ? searchPattern(a.q) : "";
+    if (pattern) q = q.ilike("search_text", pattern);
     const { data, count } = must(await q.order("name_en", { ascending: true }).range(from, to));
     const items = (data as unknown as Row[]).map(({ photos, ...r }) => ({
       ...r,
