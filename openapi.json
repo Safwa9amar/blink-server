@@ -2708,9 +2708,10 @@
             "minLength": 1
           },
           "quantity": {
-            "type": "integer",
+            "type": "number",
             "minimum": 0,
-            "exclusiveMinimum": true
+            "exclusiveMinimum": true,
+            "description": "Positive, up to 3 decimals. Whole numbers for pieces and packs; a product sold by weight (`sold_by: weight`) takes decimal kg (min 0.05). 400 quantity_invalid otherwise."
           },
           "unit_price": {
             "type": "number",
@@ -2726,6 +2727,9 @@
             "format": "uuid",
             "description": "An ordinary product line (merchant orders): the store_products id. The server prices it from the live product (409 product_changed when its price moved or it's no longer sold) and stores the product title as `name`."
           },
+          "sold_by": {
+            "$ref": "#/components/schemas/SoldBy"
+          },
           "pack_items": {
             "type": "array",
             "items": {
@@ -2739,6 +2743,14 @@
           "quantity",
           "unit_price"
         ]
+      },
+      "SoldBy": {
+        "type": "string",
+        "enum": [
+          "unit",
+          "weight"
+        ],
+        "description": "Server-written on product lines: how it was sold. `weight` → show quantity as kg (e.g. 1.5 kg)"
       },
       "OrderPackItem": {
         "type": "object",
@@ -3427,6 +3439,27 @@
           "order"
         ]
       },
+      "QuantityInvalidError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "quantity_invalid"
+            ]
+          },
+          "product_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "code"
+        ]
+      },
       "PackChangedError": {
         "type": "object",
         "properties": {
@@ -3621,9 +3654,10 @@
             "minLength": 1
           },
           "quantity": {
-            "type": "integer",
+            "type": "number",
             "minimum": 0,
-            "exclusiveMinimum": true
+            "exclusiveMinimum": true,
+            "description": "Positive, up to 3 decimals. Whole numbers for pieces and packs; a product sold by weight (`sold_by: weight`) takes decimal kg (min 0.05). 400 quantity_invalid otherwise."
           },
           "unit_price": {
             "type": "number",
@@ -8359,6 +8393,9 @@
           "sale_unit": {
             "type": "string"
           },
+          "sold_by": {
+            "$ref": "#/components/schemas/SoldBy"
+          },
           "production_date": {
             "type": "string",
             "nullable": true
@@ -8435,6 +8472,7 @@
           "cost_price",
           "min_stock",
           "sale_unit",
+          "sold_by",
           "production_date",
           "expiry_date",
           "photos",
@@ -10128,6 +10166,16 @@
           "unit": {
             "type": "string"
           },
+          "sold_by": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SoldBy"
+              },
+              {
+                "description": "How it's sold by default: by the piece or by weight (kg)"
+              }
+            ]
+          },
           "photos": {
             "type": "array",
             "items": {
@@ -10147,6 +10195,7 @@
           "brand",
           "category",
           "unit",
+          "sold_by",
           "photos"
         ]
       },
@@ -10182,13 +10231,24 @@
             "maxItems": 5
           },
           "stock": {
-            "type": "integer",
-            "minimum": 0
+            "type": "number",
+            "minimum": 0,
+            "description": "Pieces, or kg for a product sold by weight (up to 3 decimals)"
+          },
+          "sold_by": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SoldBy"
+              },
+              {
+                "description": "By the piece (default) or by weight in kg. A library product defaults to the library's; editable later"
+              }
+            ]
           },
           "price": {
             "type": "number",
             "minimum": 0,
-            "description": "Required (> 0) for every new product, library ones included (400 price_invalid otherwise)"
+            "description": "Required (> 0) for a manual product (400 price_invalid otherwise). Optional for a library product: omitted, it's added without a price (hidden from customers) and the price is set later on the Pricing page, reviewed by Blink staff; sent (older apps), it must be > 0 and goes live at once"
           },
           "is_available": {
             "type": "boolean"
@@ -10235,8 +10295,19 @@
             "maxItems": 5
           },
           "stock": {
-            "type": "integer",
-            "minimum": 0
+            "type": "number",
+            "minimum": 0,
+            "description": "Pieces, or kg for a product sold by weight (up to 3 decimals)"
+          },
+          "sold_by": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SoldBy"
+              },
+              {
+                "description": "By the piece (default) or by weight in kg. A library product defaults to the library's; editable later"
+              }
+            ]
           },
           "price": {
             "type": "number",
@@ -13273,6 +13344,7 @@
               "no_products",
               "products_rejected",
               "price_suggestions_rejected",
+              "price_missing",
               "packs_rejected",
               "pin_not_set",
               "dues_outstanding"
@@ -15345,6 +15417,9 @@
             "type": "string",
             "nullable": true
           },
+          "sold_by": {
+            "$ref": "#/components/schemas/SoldBy"
+          },
           "photos": {
             "type": "array",
             "items": {
@@ -15368,6 +15443,7 @@
           "brand",
           "category",
           "unit",
+          "sold_by",
           "photos",
           "in_store"
         ]
@@ -29733,11 +29809,18 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request (code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/QuantityInvalidError"
+                    }
+                  ]
                 }
               }
             }

@@ -64,12 +64,10 @@ describe("decidePriceSuggestion", () => {
     assert.deepEqual(next, { suggested_price: 288, suggestion_status: "pending" });
   });
 
-  it("accepts anything when there is no price at all, and makes it the reference", () => {
+  it("sends the first price of a product with no price at all to staff", () => {
     assert.deepEqual(decidePriceSuggestion(product({ blink_price: 0, price: 0 }), 450), {
       suggested_price: 450,
-      suggestion_status: "accepted",
-      price: 450,
-      blink_price: 450,
+      suggestion_status: "pending",
     });
   });
 
@@ -231,10 +229,10 @@ describe("newProductPriceError", () => {
     assert.match(newProductPriceError(false, undefined) ?? "", /manual/);
     assert.match(newProductPriceError(false, 0) ?? "", /greater than 0/);
   });
-  it("needs a price > 0 for a library product too (it goes live at once)", () => {
+  it("lets a library product come without a price, but a sent price must be > 0", () => {
+    assert.equal(newProductPriceError(true, undefined), null);
     assert.equal(newProductPriceError(true, 99), null);
     assert.equal(newProductPriceError(true, 0.5), null);
-    assert.match(newProductPriceError(true, undefined) ?? "", /library/);
     assert.match(newProductPriceError(true, 0) ?? "", /greater than 0/);
     assert.match(newProductPriceError(true, Number.NaN) ?? "", /greater than 0/);
   });
@@ -254,6 +252,7 @@ describe("resolveStaffProductReview", () => {
   const UPDATED = "2026-10-10T12:00:00.123456+00:00";
   const staff = (over: Partial<Parameters<typeof resolveStaffProductReview>[0]> = {}) => ({
     price: 100,
+    blink_price: 100,
     review_status: "pending" as const,
     suggested_price: null,
     suggestion_status: null,
@@ -314,6 +313,18 @@ describe("resolveStaffProductReview", () => {
     assert.deepEqual(r, {
       ok: true,
       columns: { suggestion_status: "accepted", price: 150 },
+      decisions: ["price_accepted"],
+    });
+  });
+
+  it("pins the accepted price as Blink's reference when the product had none", () => {
+    const r = resolveStaffProductReview(
+      staff({ price: 0, blink_price: 0, review_status: "approved", suggested_price: 180, suggestion_status: "pending" }),
+      { suggestion_status: "accepted" }
+    );
+    assert.deepEqual(r, {
+      ok: true,
+      columns: { suggestion_status: "accepted", price: 180, blink_price: 180 },
       decisions: ["price_accepted"],
     });
   });

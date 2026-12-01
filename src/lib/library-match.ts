@@ -2,7 +2,7 @@ import { supabaseAdmin } from "./supabase";
 
 /** Same columns as the merchant library list (GET /merchant/library). */
 export const LIBRARY_COLUMNS =
-  "id, name_en, name_fr, name_ar, description_en, description_fr, description_ar, barcode, brand, category, unit, photos";
+  "id, name_en, name_fr, name_ar, description_en, description_fr, description_ar, barcode, brand, category, unit, sold_by, photos";
 
 export type LibraryHit = { id: string; match: "barcode" | "name"; score: number };
 

@@ -44,13 +44,14 @@ app.openapi(
           return [id, count ?? 0] as const;
         })
       ),
-      // Only the flagged products: rejected, or with a declined price.
+      // Only the flagged products: rejected, with a declined price, or a
+      // library product still without a price.
       ids.length
         ? supabaseAdmin
             .from("store_products")
-            .select("store_id, review_status, suggestion_status, review_note, updated_at")
+            .select("store_id, review_status, suggestion_status, review_note, updated_at, price, library_product_id")
             .in("store_id", ids)
-            .or("review_status.eq.rejected,suggestion_status.eq.rejected")
+            .or("review_status.eq.rejected,suggestion_status.eq.rejected,and(price.eq.0,library_product_id.not.is.null)")
         : Promise.resolve({ data: [] }),
       ids.length
         ? supabaseAdmin

@@ -115,7 +115,8 @@ app.openapi(route, async (c) => {
       .select(PRODUCT_COLUMNS)
       .in("store_id", storeIds)
       .eq("is_available", true)
-      .eq("review_status", "approved");
+      .eq("review_status", "approved")
+      .gt("price", 0); // unpriced products aren't for sale
   const [byLibrary, byBarcode] = await Promise.all([
     libraryIds.length ? visible().in("library_product_id", libraryIds) : null,
     barcodes.length ? visible().in("barcode", barcodes) : null,

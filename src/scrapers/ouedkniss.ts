@@ -42,19 +42,25 @@ const SEARCH_QUERY = `
   }
 `;
 
+// Ouedkniss is Algeria's main marketplace; only the categories the Blink
+// Library carries from it (phone accessories, plumbing supplies), and only
+// listings from registered stores with a photo (new goods, not private ads).
+// The old broad list (vehicles, real estate, clothing…) fed nothing but junk.
 const CATEGORIES = [
-  "telephones",
-  "informatique",
-  "electromenager",
-  "vetements",
-  "vehicules",
-  "immobilier",
-  "beaute-bien-etre",
-  "sports-loisirs",
-  "maison-jardin",
-  "alimentation",
-  "bebe-enfant",
+  "telephones-chargeurs_cables",
+  "telephones-ecouteurs_son",
+  "telephones-accessoires",
+  "materiaux_equipement-plomberie",
 ];
+
+async function fetchWithRetry(options: RequestInit): Promise<any | null> {
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const data = await fetchJson(GRAPHQL_URL, options);
+    if (data?.data?.search) return data;
+    await sleep(8_000 * (attempt + 1));
+  }
+  return null;
+}
 
 export async function scrapeOuedkniss(
   maxPages = 5
@@ -66,7 +72,9 @@ export async function scrapeOuedkniss(
   for (const category of CATEGORIES) {
     for (let page = 1; page <= maxPages; page++) {
       try {
-        const data = await fetchJson(GRAPHQL_URL, {
+        // The API rate-limits bursts (null response): back off and retry
+        // instead of mistaking it for the last page.
+        const data = await fetchWithRetry({
           method: "POST",
           headers: {
             "Content-Type": "application/json",
@@ -88,6 +96,7 @@ export async function scrapeOuedkniss(
         if (!announcements?.length) break;
 
         for (const item of announcements) {
+          if (!item.isFromStore || !item.defaultMedia?.mediaUrl) continue;
           products.push(
             makeProduct({
               source: "ouedkniss",
@@ -97,6 +106,7 @@ export async function scrapeOuedkniss(
               originalPrice: item.oldPrice ?? null,
               currency: "DZD",
               category: item.category?.name ?? category,
+              tags: [item.category?.name, category.replace(/[-_]/g, " ")].filter(Boolean),
               description: item.description ?? undefined,
               imageUrl: item.defaultMedia?.mediaUrl ?? undefined,
               seller: item.store?.name ?? undefined,

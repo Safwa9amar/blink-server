@@ -15,6 +15,7 @@ export type RequiredActionKind =
   | "no_products"
   | "products_rejected"
   | "price_suggestions_rejected"
+  | "price_missing"
   | "packs_rejected"
   | "pin_not_set"
   | "dues_outstanding";
@@ -66,6 +67,9 @@ export interface RequiredActionProduct {
   suggestion_status: string | null;
   review_note: string | null;
   updated_at?: string | null;
+  /** With library_product_id: a library product still without a price (0) needs one. */
+  price?: number | string | null;
+  library_product_id?: string | null;
 }
 
 export interface RequiredActionPack {
@@ -78,7 +82,7 @@ export interface RequiredActionPack {
 export interface RequiredActionsInput {
   /** The stores to evaluate, in display order. */
   stores: readonly RequiredActionStore[];
-  /** Products of those stores (at least the rejected / price-declined ones). */
+  /** Products of those stores (at least the rejected / price-declined / unpriced library ones). */
   products: readonly RequiredActionProduct[];
   /** Product count per store id, when `products` is only the flagged ones. */
   productCounts?: ReadonlyMap<string, number>;
@@ -200,6 +204,13 @@ export function buildMerchantRequiredActions(input: RequiredActionsInput): Merch
         store
       );
     }
+
+    // A library product added without a price is hidden from customers: set
+    // one (unless a suggestion is already waiting for Blink's review).
+    const unpriced = products.filter(
+      (p) => !!p.library_product_id && p.price != null && Number(p.price) === 0 && p.suggestion_status !== "pending"
+    );
+    if (unpriced.length) add("price_missing", "warning", "todo", { count: unpriced.length }, store);
 
     const packsRejected = packs.filter((p) => p.status === "inactive" && p.review_note != null);
     if (packsRejected.length) {

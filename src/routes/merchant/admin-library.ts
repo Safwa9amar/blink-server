@@ -26,7 +26,7 @@ const catalogStaff = requireStaffRole("commerce_admin");
 
 /** Everything staff see of a library row (status + provenance on top of the merchant columns). */
 const ADMIN_COLUMNS =
-  "id, name_en, name_fr, name_ar, description_en, description_fr, description_ar, barcode, brand, category, unit, photos, status, source, source_ref, store_count";
+  "id, name_en, name_fr, name_ar, description_en, description_fr, description_ar, barcode, brand, category, unit, sold_by, photos, status, source, source_ref, store_count";
 
 // ─── Staff: library products similar to a reviewed product ───────────
 const matchesRoute = createRoute({

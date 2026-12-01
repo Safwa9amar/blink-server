@@ -14,6 +14,8 @@ interface WooSite {
   baseUrl: string;
   hasRestApi: boolean;
   currency: string;
+  /** A specialist shop's trade, added to every product's tags (classification hint). */
+  trade?: string;
 }
 
 const WOO_SITES: WooSite[] = [
@@ -56,6 +58,22 @@ const WOO_SITES: WooSite[] = [
     baseUrl: "https://ecomarket-dz.com",
     hasRestApi: true,
     currency: "DZD",
+  },
+  {
+    // GAMA Outillage — tools & hardware (Quincaillerie / Plumbing), ~2.9k items.
+    name: "gamaoutillage",
+    baseUrl: "https://gamaoutillage.net",
+    hasRestApi: true,
+    currency: "DZD",
+    trade: "Quincaillerie",
+  },
+  {
+    // Djeddi Pharmacie — parapharmacy: cosmetics, hygiene, baby (supplements are skipped by the importer).
+    name: "djeddi",
+    baseUrl: "https://djeddi-pharmacie-dz.com",
+    hasRestApi: true,
+    currency: "DZD",
+    trade: "Parapharmacie",
   },
   {
     name: "areejstore",
@@ -139,7 +157,7 @@ function mapWooProduct(item: any, site: WooSite): ScrapedProduct {
     imageUrl: mediumImage(item.images?.[0]),
     images: item.images?.map(mediumImage).filter(Boolean),
     // Every category the shop files it under (the library importer classifies on these).
-    tags: (item.categories ?? []).map((c: any) => cleanText(c.name ?? "")).filter(Boolean),
+    tags: [...(item.categories ?? []).map((c: any) => cleanText(c.name ?? "")), site.trade ?? ""].filter(Boolean),
     brand: item.brands?.[0]?.name ?? undefined,
     barcode: item.barcode ?? item.ean ?? item.meta_data?.find((m: any) => m.key === "_barcode" || m.key === "barcode")?.value ?? undefined,
     ean: item.ean ?? item.meta_data?.find((m: any) => m.key === "_ean" || m.key === "ean")?.value ?? undefined,

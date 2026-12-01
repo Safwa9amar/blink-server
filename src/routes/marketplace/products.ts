@@ -53,6 +53,7 @@ app.openapi(route, async (c) => {
       .eq("store_id", id)
       .eq("is_available", true)
       .eq("review_status", "approved")
+      .gt("price", 0)
       .is("menu_category", null);
     filters.push(menuCategoryFilter(category, (names ?? []).map((r) => r.category)));
   }
@@ -67,7 +68,8 @@ app.openapi(route, async (c) => {
       .select("*", { count: "exact", head })
       .eq("store_id", id)
       .eq("is_available", true)
-      .eq("review_status", "approved");
+      .eq("review_status", "approved")
+      .gt("price", 0); // unpriced library products aren't for sale yet
     return filters.length ? query.or(`and(${filters.join(",")})`) : query;
   };
 

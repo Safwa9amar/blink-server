@@ -191,6 +191,25 @@ describe("buildMerchantRequiredActions", () => {
     );
   });
 
+  it("asks for a price on library products that have none, unless a suggestion is waiting", () => {
+    const unpriced = { price: 0, library_product_id: "lib1" };
+    const actions = buildMerchantRequiredActions(
+      input({
+        products: [
+          product(unpriced),
+          product(unpriced),
+          product({ ...unpriced, suggestion_status: "pending" }),
+          product({ price: 0, library_product_id: null }),
+          product({ price: 50, library_product_id: "lib2" }),
+        ],
+      })
+    );
+    assert.deepEqual(
+      actions.map((a) => [a.kind, a.severity, a.status, a.params.count]),
+      [["price_missing", "warning", "todo", 2]]
+    );
+  });
+
   it("counts only staff-held packs that are off: a note is mandatory on a staff rejection", () => {
     const actions = buildMerchantRequiredActions(
       input({

@@ -36,6 +36,8 @@ app.openapi(route, async (c) => {
     .eq("store_products.is_available", true)
     // Manual merchant products only surface once staff approved them.
     .eq("store_products.review_status", "approved")
+    // A library product added without a price isn't for sale until it's priced.
+    .gt("store_products.price", 0)
     .order("sort_order", { referencedTable: "store_products", ascending: true })
     .maybeSingle();
 

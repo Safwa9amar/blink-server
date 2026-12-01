@@ -6,6 +6,7 @@
 // A pack is priced from its products' LIVE prices: original = Σ price × qty,
 // minus the pack's % discount. Buy-X-get-Y free units are given on top and
 // never charged — the same way the merchant app prices a pack.
+import { lineTotal, type SoldBy } from "./sold-by";
 
 /** One `store_packs.items[]` entry (src/db/schema/merchant.ts PackItem). */
 export interface PackItemLike {
@@ -190,6 +191,8 @@ export interface OrderLineInput {
   pack_id?: string;
   /** An ordinary product line: the store_products id (src/lib/product-pricing.ts). */
   product_id?: string;
+  /** Server-written on product lines: how the product is sold (decimal kg quantities for 'weight'). */
+  sold_by?: SoldBy;
 }
 
 /** A line as stored on the order. */
@@ -216,7 +219,7 @@ export type StoreOrderPricing =
  * they're stored with the server price, the pack name and a contents
  * snapshot. Ordinary lines are taken as given: priceProductLines has already
  * put the live product price on them.
- * Subtotal = Σ unit_price × quantity. The delivery fee stays the store's (the
+ * Subtotal = Σ (unit_price × quantity, rounded to cents per line). The delivery fee stays the store's (the
  * rider is paid it); what storeOrderDeliveryFee waives is `delivery_waived`,
  * which the order takes off as a merchant-funded discount.
  */
@@ -236,6 +239,7 @@ export function priceStoreOrder(
         quantity: line.quantity,
         unit_price: line.unit_price,
         ...(line.product_id ? { product_id: line.product_id } : {}),
+        ...(line.sold_by ? { sold_by: line.sold_by } : {}),
       });
       delivery.push({});
       continue;
@@ -255,7 +259,8 @@ export function priceStoreOrder(
   return {
     ok: true,
     items,
-    subtotal: round2(items.reduce((s, i) => s + i.unit_price * i.quantity, 0)),
+    // Each line to the cent first: decimal kg × price must not drift.
+    subtotal: round2(items.reduce((s, i) => s + lineTotal(i.unit_price, i.quantity), 0)),
     delivery_fee: storeFee,
     delivery_waived: round2(storeFee - storeOrderDeliveryFee(delivery, storeFee)),
   };
