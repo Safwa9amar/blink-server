@@ -50,20 +50,43 @@ const LEGACY_ICONS = new Set(["fire", "tag", "package", "gift", "trending", "gri
 
 // ─── text helpers ────────────────────────────────────────────────────
 
-const ENTITIES: Record<string, string> = { amp: "&", quot: '"', apos: "'", lt: "<", gt: ">", nbsp: " " };
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  quot: '"',
+  apos: "'",
+  lt: "<",
+  gt: ">",
+  nbsp: " ",
+  prime: "′",
+  Prime: "″",
+  rsquo: "’",
+  lsquo: "‘",
+  rdquo: "”",
+  ldquo: "“",
+  ndash: "–",
+  mdash: "—",
+  hellip: "…",
+  laquo: "«",
+  raquo: "»",
+  times: "×",
+  deg: "°",
+};
 
 /** Woo/HTML names arrive entity-encoded ("Pâtes &#8211; 500g"). */
 export function decodeEntities(s: string): string {
   return s
     .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
     .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&([a-z]+);/gi, (m, n) => ENTITIES[n.toLowerCase()] ?? m);
+    .replace(/&([a-z]+);/gi, (m, n) => ENTITIES[n] ?? ENTITIES[n.toLowerCase()] ?? m);
 }
 
 /** Arabic script and no Latin letters. */
 const arabicOnly = (s: string) => /[\u0600-\u06ff]/.test(s) && !/[a-z]/i.test(s);
 
-const tidy = (s: string | undefined) => decodeEntities(s ?? "").replace(/\s+/g, " ").trim();
+/** Shops that append their own name to product names ("… – Pharmacie Djeddi"). */
+const SHOP_SUFFIX = /\s*[–—-]\s*(para)?pharmacie djeddi\s*$/i;
+
+const tidy = (s: string | undefined) => decodeEntities(s ?? "").replace(/\s+/g, " ").trim().replace(SHOP_SUFFIX, "");
 
 /** The dedupe key for a name: accents/case/punctuation-insensitive. */
 export const nameKey = (name: string) => normalizeText(tidy(name));

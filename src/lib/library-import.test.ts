@@ -40,7 +40,8 @@ test("brands lose taxonomy prefixes", () => {
 
 test("non-grocery and unknown products are skipped", () => {
   assert.equal(classifyProduct("Armoire 2 portes", ["Meubles et Décorations"]), null);
-  assert.equal(classifyProduct("Perceuse 800W", ["Outillage Electroportatif"]), null);
+  assert.equal(classifyProduct("Vitamine C 1000mg", ["Compléments alimentaires", "Vitamines et Minéraux"]), null);
+  assert.equal(classifyProduct("Samsung Galaxy A15", ["Smartphones"]), null);
   assert.equal(classifyProduct("Divers", ["Divers"]), null);
 });
 
@@ -104,4 +105,50 @@ test("refineFood reads Arabic names too", () => {
   assert.equal(refineFood("Mais Popcorn Garrido", ["Pâtes"], "ذرة فشار غاريدو"), "Grains & Legumes");
   assert.equal(refineFood("Couscous d'orge", [], "كسكس الشعير"), "Pasta"); // barley couscous is still couscous
   assert.equal(refineFood("Coude 6 Safina 500G", ["Pâtes"], ""), "Pasta");
+});
+
+test("phone accessories, cosmetics, hardware and plumbing", () => {
+  // phone accessories (Ouedkniss stores)
+  assert.equal(classifyProduct("Chargeur HOCO CS23A 30W Fast Charge", ["Chargeurs & Câbles"]), "Phone Accessories");
+  assert.equal(classifyProduct("Ecouteurs Bluetooth Borofone BE57", ["Écouteurs & Son"]), "Phone Accessories");
+  assert.equal(classifyProduct("Verre trempé iPhone 15", ["Accessoires"]), "Phone Accessories");
+  // cosmetics vs hygiene
+  assert.equal(classifyProduct("La Roche-Posay Effaclar Sérum 30ml", ["Visage"]), "Cosmetics");
+  assert.equal(classifyProduct("Mascara Volume Noir", ["Maquillage"]), "Cosmetics");
+  assert.equal(classifyProduct("Huile Essentielle Menthe 10ml", ["Huiles Essentielles", "Huiles Naturelles"]), "Cosmetics");
+  assert.equal(classifyProduct("Shampooing Garnier Ultra Doux 400ml", ["Cosmétiques", "Shampooing"]), "Personal Care");
+  assert.equal(classifyProduct("Dentifrice Signal 75ml", ["Hygiène bucco-dentaire"]), "Personal Care");
+  assert.equal(classifyProduct("Pince à épiler inox", ["Beauté"]), "Cosmetics");
+  // hardware
+  assert.equal(classifyProduct("Perceuse 800W", ["Outillage Electroportatif"]), "Hardware");
+  assert.equal(classifyProduct("Clé à cliquet 1/4 Toptul", ["Cliquet Douilles et Cles"]), "Hardware");
+  assert.equal(classifyProduct("Ampoule LED 12W E27", ["Electricité", "Quincaillerie"]), "Hardware");
+  // plumbing
+  assert.equal(classifyProduct("Coude PPR 25 mm", ["Plomberie"]), "Plumbing");
+  assert.equal(classifyProduct("Mitigeur lavabo chromé", ["Plomberie"]), "Plumbing");
+  assert.equal(classifyProduct("Clé serre-tube 14 pouces", ["Outillage Plombier", "Outils à Main Plombier"]), "Plumbing");
+  assert.equal(classifyProduct("Primalac Premium PRE – Lait Infantile", ["Laits & Alimentation", "Mamans et bébés"]), "Baby");
+  assert.equal(classifyProduct("POMPE SUBMERSIBLE GAS-OIL 12V", ["Pompes", "Quincaillerie"]), "Hardware");
+  assert.equal(classifyProduct("REDMI PAD 2 256GB 11P", ["Accessoires", "telephones accessoires"]), null);
+  assert.equal(classifyProduct("TP-Link Deco M4 Système Wi-Fi Mesh", ["Accessoires"]), null);
+  assert.equal(classifyProduct("NIVEA Lait Corps Vanille 400ml", ["Corps", "Parapharmacie"]), "Cosmetics");
+  assert.equal(classifyProduct("Zeitipharm Huile d'Argan", ["Corps", "Huiles naturelles corps", "Parapharmacie"]), "Cosmetics");
+  assert.equal(classifyProduct("CeraVe Gel Moussant 236ml", ["Nettoyants & démaquillants", "Visage", "Parapharmacie"]), "Cosmetics");
+  assert.equal(classifyProduct("Bioderma Atoderm Huile de douche", ["Gels douche", "Parapharmacie"]), "Personal Care");
+  assert.equal(classifyProduct("Upper Tire-Lait Électrique", ["Matériel", "Parapharmacie"]), null);
+  assert.equal(classifyProduct("Colgate Herbel Dentifrice Au Fluor 75 ml", ["Cosmétiques", "Soin Dentaire"]), "Personal Care");
+  assert.equal(classifyProduct("Gillette Blue3 6Pcs", ["Cosmétiques", "Soin Homme"]), "Personal Care");
+  assert.equal(classifyProduct("Cirage Baranne Noir 75 mL", ["Cosmétiques", "Divers"]), "Household");
+  assert.equal(classifyProduct("Lotion Bebe Johnsons Bedtime 300ml", ["Cosmétiques", "Divers"]), "Baby");
+  assert.equal(classifyProduct("Teinte Syoss 2-10", ["Cosmétiques", "Coloration"]), "Cosmetics");
+  assert.equal(classifyProduct("Huile Essentielle de Lavande Vraie 10ml", ["Huiles Essentielles", "Huiles Naturelles"]), "Cosmetics");
+  // groceries untouched
+  assert.equal(classifyProduct("Coude 6 Safina 500G", ["Pâtes"]), "Pasta");
+  assert.equal(classifyProduct("Gants de ménage taille M", ["Accessoires de ménage", "Entretien Maison"]), "Household");
+});
+
+test("names: HTML entities and shop suffixes", () => {
+  assert.equal(decodeEntities("CLIQUET 3/8&Prime; REVERSIBLE"), "CLIQUET 3/8″ REVERSIBLE");
+  assert.equal(decodeEntities("JEUX D&rsquo;EMBOUT ALLEN"), "JEUX D’EMBOUT ALLEN");
+  assert.equal(nameKey("Sérum Anti-Taches – Pharmacie Djeddi"), nameKey("Sérum Anti-Taches"));
 });

@@ -31,7 +31,11 @@ export const LIBRARY_CATEGORIES: LibraryCategoryDef[] = [
   { nameEn: "Meat & Fish", nameFr: "Viandes, volailles & poissons", nameAr: "لحوم ودواجن وأسماك", slug: "meat-fish", icon: "fish.fill", sortOrder: 8 },
   { nameEn: "Household", nameFr: "Entretien maison", nameAr: "منظفات ومستلزمات المنزل", slug: "household", icon: "bubbles.and.sparkles.fill", sortOrder: 9 },
   { nameEn: "Baby", nameFr: "Bébé", nameAr: "مستلزمات الرضع", slug: "baby", icon: "teddybear.fill", sortOrder: 10 },
-  { nameEn: "Personal Care", nameFr: "Hygiène & beauté", nameAr: "العناية الشخصية", slug: "personal-care", icon: "wand.and.sparkles", sortOrder: 11 },
+  { nameEn: "Personal Care", nameFr: "Hygiène", nameAr: "العناية الشخصية", slug: "personal-care", icon: "shower.fill", sortOrder: 11 },
+  { nameEn: "Cosmetics", nameFr: "Cosmétiques & beauté", nameAr: "مستحضرات التجميل", slug: "cosmetics", icon: "wand.and.sparkles", sortOrder: 12 },
+  { nameEn: "Phone Accessories", nameFr: "Accessoires téléphone", nameAr: "إكسسوارات الهاتف", slug: "phone-accessories", icon: "iphone", sortOrder: 13 },
+  { nameEn: "Hardware", nameFr: "Quincaillerie générale", nameAr: "الخردوات العامة", slug: "hardware", icon: "wrench.and.screwdriver.fill", sortOrder: 14 },
+  { nameEn: "Plumbing", nameFr: "Plomberie générale", nameAr: "السباكة العامة", slug: "plumbing", icon: "spigot.fill", sortOrder: 15 },
 ];
 
 /** Lowercase, accents stripped, `en:`-style taxonomy prefixes and punctuation → spaces. */
@@ -46,20 +50,38 @@ export function normalizeText(s: string): string {
     .trim();
 }
 
-/** Not supermarket goods — never imported. */
+/** Not what a neighbourhood shop stocks from the library — never imported. */
 const EXCLUDE =
-  /\b(meubles?|decorations?|electromenager|outillage|outils? de mesures?|electricite|orthopedie|chaussures?|vetements?|telephones?|informatique|bijoux|jouets?)\b/;
+  /\b(meubles?|decorations?|electromenager|orthopedie|chaussures?|vetements?|smartphones?|laptops?|ordinateurs?|pc (portables?|de bureau)|informatique|bijoux|jouets?|complements? alimentaires?|vitamines?|appareils? medicaux|materiel medical|groupes? electrogenes?|tablettes? tactiles?|ipad|galaxy tab|redmi pad|\w+ pad \d|wi ?fi mesh|routeurs?|modems?|televiseurs?|smart tv|barres? de son|soundbar|bravia|imprimantes?|gaines?|corsets?|ceintures? (abdominales?|lombaires?))\b/;
 
 /** Ordered rules: the first category whose pattern hits wins. */
 const RULES: [category: string, pattern: RegExp][] = [
-  ["Baby", /\b(bebe|bebes|couches?|nourrissons?|infant|infants|baby|babies|baby foods?|lait 1er age|2eme age)\b/],
+  ["Baby", /\b(bebe|bebes|couches?|nourrissons?|infant|infants|infantiles?|baby|babies|baby foods?|lait 1er age|2eme age|biberons?|tetines?|sucettes?)\b/],
+  // Hygiene (Personal Care) before Cosmetics: "Cosmétiques / Shampooing" is a shampoo.
   [
     "Personal Care",
-    /\b(cosmetiques?|cosmetics?|gel douche|shower|parfums?|deo|deodorants?|hygiene feminine|serviettes? hygieniques?|shampo+ings?|shampoo|apres shampoing|dentifrices?|toothpaste|brosse a dents|rasoirs?|mousse a raser|cremes? (visage|mains|corps)|soins?|parapharmaceutique|huiles? (essentielles?|naturelles?)|hydrolats?|macerats?|lavage main|savon liquide mains|maquillage|coloration|beauty)\b/,
+    /\b(gels? (de )?douche|huiles? de douche|shower|deo|deodorants?|anti ?transpirants?|hygiene (feminine|intime|bucco dentaire)?|serviettes? hygieniques?|tampons?|shampo+ings?|shampoins?|shampoo|apres shampoing|dentifrices?|toothpaste|brosses? a dents|bains? de bouche|rasoirs?|mousse a raser|savons?|savon liquide mains|lavage main|cotons?|gels? hydroalcooliques?|soins? dentaires?|soins? homme|rasage|lames? de rasoir|gillette|cremes? de douche|depilatoires?|cire (depilatoire|froide|chaude)|epilation|alcool chirurgical|eosine|pansements?|compresses?|serum physiologique|chlorure de sodium|hand sanitizer|desinfectants?|betadine|betacidine|masques? chirurgicaux|premiers? secours|trousses? (de secours|a dissection))\b/,
+  ],
+  [
+    "Cosmetics",
+    /\b(cosmetiques?|cosmetics?|maquillage|makeup|rouges? a levres|mascara|eye ?liner|fonds? de teint|vernis|blush|anti ?cernes|correcteurs?|soins? (visage|du visage|corps|anti ?age|anti ?rides|capillaires?)|visage|serums?|cremes? (visage|mains|corps|de jour|de nuit|hydratantes?|solaires?|anti \w+)|ecrans? solaires?|protections? solaires?|spf|masques? (visage|cheveux)|gommages?|exfoliants?|parfums?|eaux? de (toilette|parfum)|brumes?|colorations?|teintures?|huiles? (essentielles?|naturelles?|corps|cheveux|seches?)|hydrolats?|macerats?|beurres? de karite|k ?beauty|anti ?chute|anti ?rides?|demaquillants?|pinces? a epiler|faux cils|beauty|beaute|skincare|parapharmaceutique)\b/,
   ],
   [
     "Household",
-    /\b(detergents?|lessives?|javel|degraissants?|desodorisants?|insecticides?|entretien maison|accessoires de menage|lave vitres?|nettoyants?|liquide vaisselle|vaisselle|papiers?|essuie tout|mouchoirs?|emballages?|sacs poubelle|eponges?|serpilleres?|adoucissants?|household)\b/,
+    /\b(detergents?|lessives?|javel|degraissants?|desodorisants?|insecticides?|entretien maison|accessoires de menage|lave vitres?|nettoyants?|liquide vaisselle|vaisselle|papiers?|essuie tout|mouchoirs?|emballages?|sacs poubelle|eponges?|serpilleres?|adoucissants?|household|cirages?|shoe shine)\b/,
+  ],
+  [
+    "Phone Accessories",
+    /\b(chargeurs?|chargers?|cables? (usb|type ?c|lightning|micro ?usb|data|iphone|de charge)|usb ?c|type ?c|lightning|ecouteurs?|earbuds?|earphones?|airpods?|kit mains? libres?|casques? (bluetooth|audio|sans fil|gaming)|power ?banks?|batteries? externes?|coques?|etuis? (telephone|iphone|samsung)|protections? (d )?ecran|verres? trempes?|supports? (telephone|voiture|smartphone|magnetiques?)|perches? selfie|adaptateurs? (usb|otg|type c)|smart ?watch|montres? connectees?|enceintes? (bluetooth|portables?)|hoco|baseus|anker|ugreen|borofone|ldnio|chargeurs? (et|&) cables|ecouteurs? (et|&) son|accessoires telephones?)\b/,
+  ],
+  // Plumbing before Hardware: "Outillage Plombier" is a plumber's tool.
+  [
+    "Plumbing",
+    /\b(plomberie|plombiers?|sanitaires?|robinets?|robinetterie|mitigeurs?|melangeurs?|flexibles?|siphons?|tuyaux?|tubes? (pvc|ppr|per|multicouche|cuivre)|pvc|ppr|multicouche|raccords?|coudes? (pvc|ppr|cuivre|laiton|\d+)|manchons?|vannes?|clapets?|joints?|teflon|chasse d eau|pommeaux?|pommes? de douche|douchettes?|flotteurs?|collecteurs?|chauffe ?eau|ballons? d eau|bondes?|lavabos?|eviers?|purgeurs?|debitmetres?|colliers? de serrage)\b/,
+  ],
+  [
+    "Hardware",
+    /\b(quincaillerie|outillages?|outils?|electro ?portatifs?|perceuses?|visseuses?|meuleuses?|ponceuses?|tournevis|marteaux?|pinces?|tenailles?|cles? (a molette|plates?|mixtes?|allen|a cliquet|a pipe|dynamometriques?)|cliquets?|douilles?|scies?|metres? ruban|niveaux? a bulle|forets?|meches?|embouts?|disques? (a tronconner|abrasifs?|diamant)|abrasifs?|chevilles?|vis|visserie|boulons?|ecrous?|clous?|cadenas|serrures?|colles? (forte|pvc|contact|neoprene)|silicones?|mastics?|rubans? adhesifs?|scotch|ampoules?|lampes? (torches?|led|frontales?)|multiprises?|rallonges?|prises? electriques?|interrupteurs?|piles?|gants? de travail|soudures?|soudeurs?|maconnerie|macons?|menuisiers?|peintres? et plaquistes?|jardinage|echelles?|escabeaux?|electriciens?|consommables?|instruments? de mesure|cables? electriques?|toptul|stanley|bosch professional|makita|dewalt|ingco|total tools)\b/,
   ],
   // Dried legumes before "legumes" (Fruits & Vegetables).
   ["Grains & Legumes", /\b(legumes secs|dried legumes|pulses|legumineuses)\b/],
@@ -112,9 +134,46 @@ export function classifyProduct(name: string, sourceCategories: string[]): strin
   if (EXCLUDE.test(catText) || EXCLUDE.test(nameText)) return null;
   const fromCats = matching(catText);
   const fromName = matching(nameText);
-  const category =
-    fromCats.length > 1 ? (fromCats.find((c) => fromName.includes(c)) ?? fromCats[0]) : (fromCats[0] ?? fromName[0] ?? null);
+  // A baby aisle is decisive ("Mamans et bébés / Laits" holds infant formula, not dairy)…
+  // …and so is a plumbing aisle ("Outillage Plombier": a plumber's pliers are plumbing).
+  let category = fromCats.includes("Baby")
+    ? "Baby"
+    : fromCats.includes("Plumbing")
+      ? "Plumbing"
+      : fromCats.length > 1
+      ? (fromCats.find((c) => fromName.includes(c)) ?? fromCats[0])
+      : (fromCats[0] ?? fromName[0] ?? null);
+  // "Cosmétiques" is also an umbrella aisle for all hygiene (TopriBejaia files
+  // toothpaste under "Cosmétiques / Soin Dentaire"): when it is the only shop
+  // signal and the name clearly says something else, the name wins.
+  if (category === "Cosmetics" && fromCats.length === 1 && fromName.length && !fromName.includes("Cosmetics")) {
+    category = fromName[0];
+  }
+  const scoped = tradeScope(catText, category);
+  if (scoped !== undefined) return scoped;
   return category === "Food" ? (refineFood(name, sourceCategories) ?? "Food") : category;
+}
+
+// ─── Specialist shops ───────────────────────────────────────────────
+// A specialist source tags every product with its trade (WooSite.trade).
+// Its products stay inside that trade: a pharmacy's "lait corps" is body
+// lotion (not Dairy), a tool shop's "pompe gas-oil" is hardware (not Food).
+const TRADES: { trade: RegExp; allowed: string[]; fallback: string; skip?: RegExp }[] = [
+  {
+    trade: /\bparapharmacie\b/,
+    allowed: ["Baby", "Personal Care", "Cosmetics"],
+    fallback: "Cosmetics",
+    skip: /\b(materiel|aides? au confort|appareils?)\b/, // medical equipment
+  },
+  { trade: /\bquincaillerie\b/, allowed: ["Hardware", "Plumbing"], fallback: "Hardware" },
+];
+
+/** The category a specialist shop's product must take, null to skip it, undefined when no trade applies. */
+function tradeScope(catText: string, category: string | null): string | null | undefined {
+  const t = TRADES.find((x) => x.trade.test(catText));
+  if (!t) return undefined;
+  if (t.skip?.test(catText)) return null;
+  return category && t.allowed.includes(category) ? category : t.fallback;
 }
 
 // ─── Pasta / Grains & Legumes, carved out of the general grocery aisle ──
