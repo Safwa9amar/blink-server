@@ -49,37 +49,45 @@ export async function withLibraryRows<T extends Record<string, any>>(
   });
 }
 
+/** Filters + paging for a library browse/search screen. */
+export interface LibrarySearchOptions {
+  q?: string | null;
+  category?: string | null;
+  soldBy?: "unit" | "weight" | null;
+  /** Default "published" (what merchants see); null/"" = any status (staff). */
+  status?: string | null;
+  source?: string | null;
+  limit: number;
+  offset?: number;
+}
+
 /**
- * Published library rows for a browse/search screen. Without a query: by
- * name. With one: ranked by `search_library_products` (folded text, whole-word
- * hits first, Arabic prefixes و/ب/ل/ك/ف + ال understood), rows in rank order.
+ * Library rows for a browse/search screen, one page at a time, with the total
+ * matching count. Everything goes through `search_library()` (migration
+ * 20261201160000): folded text in any app language, whole-word hits first
+ * (Arabic prefixes و/ب/ل/ك/ف + ال understood), then partial, then typo-tolerant
+ * matches; without a query, most-stocked items first. Rows come back in rank order.
  */
 export async function searchLibrary<T extends Record<string, any>>(
   columns: string,
-  opts: { q?: string | null; category?: string | null; limit: number }
-): Promise<{ data: T[]; error: string | null }> {
-  const q = (opts.q ?? "").trim();
-  if (!q) {
-    let query = supabaseAdmin
-      .from("library_products")
-      .select(columns)
-      .eq("status", "published")
-      .order("name_en", { ascending: true })
-      .limit(opts.limit);
-    if (opts.category) query = query.eq("category", opts.category);
-    const { data, error } = await query;
-    return { data: (data ?? []) as unknown as T[], error: error?.message ?? null };
-  }
-  const { data: hits, error } = await supabaseAdmin.rpc("search_library_products", {
-    p_q: q,
+  opts: LibrarySearchOptions
+): Promise<{ data: T[]; total: number; error: string | null }> {
+  const { data: hits, error } = await supabaseAdmin.rpc("search_library", {
+    p_q: (opts.q ?? "").trim(),
     p_category: opts.category || null,
+    p_status: opts.status === undefined ? "published" : opts.status || null,
+    p_sold_by: opts.soldBy || null,
+    p_source: opts.source || null,
     p_limit: opts.limit,
+    p_offset: opts.offset ?? 0,
   } as any);
-  if (error) return { data: [], error: error.message };
-  const ids = ((hits ?? []) as { id: string }[]).map((h) => h.id);
-  if (!ids.length) return { data: [], error: null };
-  const { data: rows, error: rowsError } = await supabaseAdmin.from("library_products").select(columns).in("id", ids);
-  if (rowsError) return { data: [], error: rowsError.message };
-  const byId = new Map(((rows ?? []) as any[]).map((r) => [r.id as string, r as T]));
-  return { data: ids.flatMap((id) => byId.get(id) ?? []), error: null };
+  if (error) return { data: [], total: 0, error: error.message };
+  const rows = (hits ?? []) as { id: string; total: number | string }[];
+  const total = rows.length ? Number(rows[0].total) : 0;
+  const ids = rows.map((h) => h.id);
+  if (!ids.length) return { data: [], total, error: null };
+  const { data, error: rowsError } = await supabaseAdmin.from("library_products").select(columns).in("id", ids);
+  if (rowsError) return { data: [], total: 0, error: rowsError.message };
+  const byId = new Map(((data ?? []) as any[]).map((r) => [r.id as string, r as T]));
+  return { data: ids.flatMap((id) => byId.get(id) ?? []), total, error: null };
 }

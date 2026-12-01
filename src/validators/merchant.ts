@@ -201,6 +201,9 @@ export const MerchantProductResponse = z
 export const listLibrarySchema = z.object({
   q: z.string().optional(),
   category: z.string().optional().openapi({ description: "Category name_en" }),
+  sold_by: z.enum(["unit", "weight"]).optional().openapi({ description: "Only products sold by piece / by weight (kg)" }),
+  page: z.coerce.number().int().min(1).default(1),
+  limit: z.coerce.number().int().min(1).max(100).default(100), // older app builds send no limit (they used to get 200)
 });
 
 export const LibraryProductSchema = z
@@ -237,6 +240,8 @@ export const LibraryListResponse = z
     /** Category keys (`name_en`), in display order. */
     categories: z.array(z.string()),
     category_details: z.array(LibraryCategorySchema),
+    /** `total` = all products matching the search + filters (not just this page). */
+    pagination: PaginationSchema,
   })
   .openapi("LibraryListResponse");
 

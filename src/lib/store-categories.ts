@@ -1,3 +1,4 @@
+import { foldSearchText } from "./search-text";
 // Store menu categories — the merchant names categories freely
 // (store_products.category); the customer app filters by
 // stores.menu_categories[].id == store_products.menu_category. These helpers
@@ -76,9 +77,20 @@ export function menuCategoryFilter(id: string, names: (string | null)[]): string
 }
 
 /** Products with `q` in the title, description or unit (case-insensitive). */
+/**
+ * Customer store search: every word must appear in the product's folded
+ * `search_text` (title + brand + barcode + its library item's en/fr/ar names,
+ * kept by a trigger — migration 20261201160000), in any order. Folding matches
+ * the DB's (search-text.ts): case, accents, Arabic hamza/ة/ى/harakat.
+ */
 export function productSearchFilter(q: string): string {
-  const like = pgQuote(`%${q}%`);
-  return `or(title.ilike.${like},description.ilike.${like},unit.ilike.${like})`;
+  const words = foldSearchText(q)
+    .replace(/[%*,()\\]/g, " ")
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 8);
+  if (!words.length) return "id.not.is.null";
+  return `and(${words.map((w) => `search_text.ilike.${pgQuote(`%${w}%`)}`).join(",")})`;
 }
 
 // ─── Merchant store → marketplace storefront ─────────────────────────
