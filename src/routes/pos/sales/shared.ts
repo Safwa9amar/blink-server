@@ -8,7 +8,7 @@ export const SALE_SELECT = `id, receipt_no, sale_date, total_amount, discount, p
   customer_id, staff_id, created_at,
   cancelled_at, cancelled_by_name, cancel_reason, cancel_note, refund_cash, refund_credit,
   customer:pos_customers(id, name, phone),
-  staff:pos_staff(name),
+  staff:pos_staff!staff_id(name),
   items:pos_sale_items(id, product_id, pack_id, pack_items, product_title, quantity, price, discount, unit_cost, created_at, product:store_products(sale_unit))`;
 
 const num = (v: unknown) => Number(v ?? 0);

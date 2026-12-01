@@ -89,10 +89,18 @@ app.openapi(
       (result.stock_before ?? []).map((s) => ({ productId: s.product_id, before: Number(s.before) }))
     );
 
-    const [{ data: row }, store] = await Promise.all([
+    const [{ data: row, error: loadError }, store] = await Promise.all([
       supabaseAdmin.from("pos_sales").select(SALE_SELECT).eq("id", result.sale_id).eq("store_id", storeId).single(),
       loadSaleStore(storeId),
     ]);
+    if (!row) {
+      // The sale IS saved (stock and money moved): never let the till think it failed and ring it up again.
+      console.error("[pos sale] saved but reload failed", result.sale_id, loadError?.message);
+      return c.json(
+        { error: "The sale was saved, but its receipt could not be loaded. Check Sales history before ringing it up again.", code: "sale_saved_reload_failed" },
+        400
+      );
+    }
     // Change is derived for display only; it is never stored on the sale.
     const change =
       body.payment_type === "cash" && body.amount_paid !== undefined

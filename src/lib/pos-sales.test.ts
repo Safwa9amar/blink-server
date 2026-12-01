@@ -136,3 +136,29 @@ describe("pos sales: packs", () => {
     assert.deepEqual(out, [{ pack_id: "p1", name: "Pack", price: 220, items: [{ product_id: "milk", name: "Milk", quantity: 2, free_qty: 1 }] }]);
   });
 });
+
+// pos_sales has TWO foreign keys to pos_staff (staff_id, cancelled_by_staff_id since the
+// cancel-sale migration): an un-hinted `pos_staff(...)` embed is ambiguous (PostgREST PGRST201)
+// and broke every sale on 2026-12-01. Every embed from pos_sales must name its column.
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+
+describe("pos_sales -> pos_staff embeds", () => {
+  it("always name the foreign key column", () => {
+    const files: string[] = [];
+    const walk = (d: string) => {
+      for (const f of readdirSync(d)) {
+        const p = join(d, f);
+        if (statSync(p).isDirectory()) walk(p);
+        else if (p.endsWith(".ts") && !p.endsWith(".test.ts")) files.push(p);
+      }
+    };
+    walk(join(HERE, "..", "routes", "pos"));
+    walk(HERE);
+    const offenders = files.filter((f) => !f.endsWith("pos-auth.ts") && /pos_staff\(/.test(readFileSync(f, "utf8")));
+    assert.deepEqual(offenders, []);
+  });
+});
