@@ -10403,12 +10403,16 @@
             "items": {
               "$ref": "#/components/schemas/LibraryCategory"
             }
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
           }
         },
         "required": [
           "products",
           "categories",
-          "category_details"
+          "category_details",
+          "pagination"
         ]
       },
       "LibraryCategory": {
@@ -35398,6 +35402,41 @@
             "required": false,
             "description": "Category name_en",
             "name": "category",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "unit",
+                "weight"
+              ],
+              "description": "Only products sold by piece / by weight (kg)"
+            },
+            "required": false,
+            "description": "Only products sold by piece / by weight (kg)",
+            "name": "sold_by",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 100
+            },
+            "required": false,
+            "name": "limit",
             "in": "query"
           }
         ],

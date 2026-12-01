@@ -25,11 +25,11 @@ const COLUMNS =
   "id, name_en, name_fr, name_ar, description_en, description_fr, description_ar, barcode, brand, category, unit, sold_by, photos";
 
 app.openapi(route, async (c) => {
-  const { q, category } = c.req.valid("query");
+  const { q, category, sold_by, page, limit } = c.req.valid("query");
 
   // Ranked, folded search in any app language (see searchLibrary).
-  const [{ data, error }, { data: cats }] = await Promise.all([
-    searchLibrary<any>(COLUMNS, { q, category, limit: 200 }),
+  const [{ data, total, error }, { data: cats }] = await Promise.all([
+    searchLibrary<any>(COLUMNS, { q, category, soldBy: sold_by, limit, offset: (page - 1) * limit }),
     supabaseAdmin
       .from("library_categories")
       .select("name_en, name_fr, name_ar, icon")
@@ -41,6 +41,7 @@ app.openapi(route, async (c) => {
   return c.json(
     {
       products: data ?? [],
+      pagination: { page, limit, total },
       categories: (cats ?? []).map((r: { name_en: string }) => r.name_en).filter(Boolean),
       // Localized names so the app can label category chips in the user's language.
       category_details: (cats ?? [])

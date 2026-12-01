@@ -227,11 +227,15 @@ describe("menuCategoryFilter", () => {
 });
 
 describe("productSearchFilter", () => {
-  it("searches title, description and unit with the term quoted", () => {
+  it("matches every folded word on search_text, in any order", () => {
     assert.equal(
-      productSearchFilter("lait (1L)"),
-      'or(title.ilike."%lait (1L)%",description.ilike."%lait (1L)%",unit.ilike."%lait (1L)%")'
+      productSearchFilter("Lait (1L) Soummam"),
+      'and(search_text.ilike."%lait%",search_text.ilike."%1l%",search_text.ilike."%soummam%")'
     );
+  });
+  it("folds Arabic and accents like the database", () => {
+    assert.equal(productSearchFilter("حليب إيليو"), 'and(search_text.ilike."%حليب%",search_text.ilike."%ايليو%")');
+    assert.equal(productSearchFilter("Pâtes"), 'and(search_text.ilike."%pates%")');
   });
 });
 
