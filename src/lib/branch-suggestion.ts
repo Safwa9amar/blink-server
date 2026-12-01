@@ -5,6 +5,7 @@
 // prices + delivery fees) is the same or lower. Products match on the shared
 // catalog id (`library_product_id`), else on a non-empty barcode.
 
+import { hasAtMostDecimals } from "./sold-by";
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 export const MAX_CART_LINES = 60;
 
@@ -55,7 +56,7 @@ export function parseCartItems(raw: string): { product_id: string; quantity: num
   for (const pair of raw.split(",")) {
     const [id, qty] = pair.trim().split(":");
     const quantity = Number(qty);
-    if (!id || !UUID_RE.test(id) || !Number.isInteger(quantity) || quantity <= 0) continue;
+    if (!id || !UUID_RE.test(id) || !hasAtMostDecimals(quantity) || quantity <= 0) continue;
     out.push({ product_id: id, quantity });
     if (out.length === MAX_CART_LINES) break;
   }

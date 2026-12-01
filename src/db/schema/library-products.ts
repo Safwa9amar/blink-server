@@ -30,6 +30,9 @@ export const libraryProducts = pgTable(
     brand: text("brand").notNull().default(""),
     category: text("category").notNull().default(""), // references library_categories.name_en
     unit: text("unit").notNull().default(""),
+    // unit | weight — by the piece, or by weight in kg (decimal quantities;
+    // 20261201140000_sold_by.sql). A merchant's store product inherits it.
+    soldBy: text("sold_by").$type<"unit" | "weight">().notNull().default("unit"),
     // Up to 5 public URLs in the `library` Storage bucket; photos[0] is the cover.
     photos: text("photos").array().notNull().default(sql`'{}'::text[]`),
     status: libraryProductStatus("status").notNull().default("draft"),

@@ -12,6 +12,8 @@ export type PromoteProduct = {
   brand: string | null;
   category: string | null;
   unit: string | null;
+  /** How the merchant sells it (store_products.sold_by); the library item keeps it. */
+  sold_by?: "unit" | "weight" | null;
   photos: string[] | null;
   image: string | null;
   review_status: string;
@@ -77,6 +79,7 @@ export function libraryRowFromProduct(p: PromoteProduct, body: PromoteBody, cate
     brand: p.brand ?? "",
     category,
     unit: p.unit || "",
+    sold_by: p.sold_by === "weight" ? "weight" : "unit",
     photos: p.photos?.length ? p.photos.slice(0, 5) : p.image ? [p.image] : [],
     status: body.status ?? "published",
     source: "merchant",

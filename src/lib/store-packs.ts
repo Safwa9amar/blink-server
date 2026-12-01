@@ -41,6 +41,7 @@ export async function loadVisiblePacks(storeId: string, packIds?: string[]): Pro
     .eq("store_id", storeId)
     .eq("is_available", true)
     .eq("review_status", "approved")
+    .gt("price", 0)
     .in("id", productIds);
   if (productsError) throw new Error(productsError.message);
 

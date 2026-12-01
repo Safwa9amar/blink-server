@@ -3,8 +3,9 @@ import { z } from "@hono/zod-openapi";
 import { PaymentCheckout } from "./payments";
 import { merchantDuesPayments, storePacks } from "../db/schema";
 import { PaginationSchema, rowSchema } from "../openapi";
-import { StoreProductSchema, StoreSchema } from "./marketplace";
+import { SoldBySchema, StoreProductSchema, StoreSchema } from "./marketplace";
 import { OrderSchema } from "./orders";
+import { hasAtMostDecimals } from "../lib/sold-by";
 
 // ─── Shared shapes ───────────────────────────────────────────────────
 
@@ -140,7 +141,13 @@ const productFields = {
   category: z.string().optional(),
   unit: z.string().nullable().optional(),
   photos: z.array(z.string()).max(5).optional(),
-  stock: z.number().int().nonnegative().optional(),
+  stock: z.number().nonnegative().refine(hasAtMostDecimals, "at most 3 decimals").optional().openapi({
+    description: "Pieces, or kg for a product sold by weight (up to 3 decimals)",
+  }),
+  sold_by: SoldBySchema.optional().openapi({
+    description:
+      "By the piece (default) or by weight in kg. A library product defaults to the library's; editable later",
+  }),
   price: z.number().nonnegative().optional(),
   is_available: z.boolean().optional(),
 };
@@ -150,7 +157,8 @@ export const createMerchantProductSchema = z
     ...productFields,
     title: productFields.title.optional(),
     price: productFields.price.openapi({
-      description: "Required (> 0) for every new product, library ones included (400 price_invalid otherwise)",
+      description:
+        "Required (> 0) for a manual product (400 price_invalid otherwise). Optional for a library product: omitted, it's added without a price (hidden from customers) and the price is set later on the Pricing page, reviewed by Blink staff; sent (older apps), it must be > 0 and goes live at once",
     }),
     /** Add from the Blink Library — copies its name/brand/barcode/photos. */
     library_product_id: z.string().uuid().optional(),
@@ -208,6 +216,7 @@ export const LibraryProductSchema = z
     brand: z.string(),
     category: z.string(),
     unit: z.string(),
+    sold_by: SoldBySchema.openapi({ description: "How it's sold by default: by the piece or by weight (kg)" }),
     photos: z.array(z.string()),
   })
   .openapi("LibraryProduct");
@@ -1077,6 +1086,7 @@ export const MerchantRequiredActionSchema = z
       "no_products",
       "products_rejected",
       "price_suggestions_rejected",
+      "price_missing",
       "packs_rejected",
       "pin_not_set",
       "dues_outstanding",

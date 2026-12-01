@@ -20,7 +20,7 @@ import { loadProduct, productDto } from "./shared";
 const app = router();
 const common = { 401: errorResponses[401], 403: errorResponses[403] } as const;
 const COLUMNS =
-  "id, name_en, name_fr, name_ar, description_en, description_fr, description_ar, barcode, brand, category, unit, photos";
+  "id, name_en, name_fr, name_ar, description_en, description_fr, description_ar, barcode, brand, category, unit, sold_by, photos";
 
 app.openapi(
   createRoute({
@@ -129,6 +129,7 @@ app.openapi(
         photos,
         image: photos[0] ?? "",
         library_product_id: lib.id,
+        sold_by: lib.sold_by,
         review_status: "approved" as const,
         price: body.online_price,
         blink_price: body.online_price,

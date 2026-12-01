@@ -41,7 +41,7 @@ app.openapi(route, async (c) => {
       ? supabaseAdmin.from("stores").select("*").in("id", storeIds).eq("status", "active")
       : Promise.resolve({ data: [] as any[] }),
     productIds.length
-      ? supabaseAdmin.from("store_products").select("*, store:stores(name, owner_id, visibility)").in("id", productIds)
+      ? supabaseAdmin.from("store_products").select("*, store:stores(name, owner_id, visibility)").in("id", productIds).gt("price", 0)
       : Promise.resolve({ data: [] as any[] }),
   ]);
 

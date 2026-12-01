@@ -14,9 +14,11 @@ import { ownedStore } from "./shared";
 const app = router();
 
 // ─── Merchant: add a product (from the Blink Library or manual) ──────
-// Library products go live immediately with the library's content (the
-// merchant only sets price, stock, availability and store category); manual
-// ones wait for staff review.
+// Library products are approved at once with the library's content; the
+// merchant only sets stock, how it's sold and store category — the price comes
+// later (Pricing page, reviewed by staff) and until then customers can't see
+// it. A price sent by an older app goes live at once. Manual ones wait for
+// staff review.
 const route = createRoute({
   method: "post",
   path: "/stores/{id}/products",
@@ -45,8 +47,8 @@ app.openapi(route, async (c) => {
   const { id: storeId } = c.req.valid("param");
   const body = c.req.valid("json");
   if (!(await ownedStore(user.id, storeId))) return c.json({ error: "Store not found" }, 404);
-  // Every new product needs a price > 0: a manual one's becomes its Blink
-  // reference price, and a library one is approved (live) at once.
+  // A manual product needs a price > 0 (its Blink reference price); a library
+  // one may come without (priced later), but a sent price must be > 0.
   const priceError = newProductPriceError(!!body.library_product_id, body.price);
   if (priceError) return c.json({ error: priceError, code: "price_invalid" as const }, 400);
 
@@ -111,6 +113,7 @@ app.openapi(route, async (c) => {
       unit: lib.unit || null,
       photos: lib.photos ?? [],
       library_product_id: lib.id,
+      sold_by: lib.sold_by ?? "unit",
       review_status: "approved",
     };
   } else {
@@ -123,7 +126,8 @@ app.openapi(route, async (c) => {
   const { library_product_id: _lib, price: _price, confirm_manual: _confirm, ...fields } = body;
   const row = { ...base, ...merchantWritableFields(!!body.library_product_id, fields) } as Record<string, any>;
   const photos: string[] = row.photos ?? [];
-  const price = body.price as number; // > 0, checked above
+  // Absent only for a library product: no price yet, hidden from customers.
+  const price = body.price ?? 0;
 
   const { data, error } = await supabaseAdmin
     .from("store_products")

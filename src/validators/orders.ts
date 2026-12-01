@@ -2,6 +2,8 @@ import { z } from "@hono/zod-openapi";
 import { orders } from "../db/schema";
 import { PaginationSchema, rowSchema } from "../openapi";
 import { COURIER_PAYERS, PARCEL_SIZES, PARCEL_TYPES } from "../lib/courier";
+import { hasAtMostDecimals } from "../lib/sold-by";
+import { SoldBySchema } from "./marketplace";
 import { OrderStoreInfoSchema, RiderCardSchema } from "./rider-card";
 
 const orderStatus = z.enum([
@@ -18,7 +20,10 @@ const orderStatus = z.enum([
 
 const orderItemFields = {
   name: z.string().min(1),
-  quantity: z.number().int().positive(),
+  quantity: z.number().positive().refine(hasAtMostDecimals, "at most 3 decimals").openapi({
+    description:
+      "Positive, up to 3 decimals. Whole numbers for pieces and packs; a product sold by weight (`sold_by: weight`) takes decimal kg (min 0.05). 400 quantity_invalid otherwise.",
+  }),
   unit_price: z.number().nonnegative(),
   pack_id: z.string().uuid().optional().openapi({
     description:
@@ -46,6 +51,9 @@ const OrderPackItemSchema = z
 const OrderLineSchema = z
   .object({
     ...orderItemFields,
+    sold_by: SoldBySchema.optional().openapi({
+      description: "Server-written on product lines: how it was sold. `weight` → show quantity as kg (e.g. 1.5 kg)",
+    }),
     pack_items: z.array(OrderPackItemSchema).optional().openapi({
       description: "Server-written on pack lines: the pack's contents when the order was placed, for the store to prepare",
     }),
@@ -64,6 +72,19 @@ export const PackChangedError = z
     pack_id: z.string(),
   })
   .openapi("PackChangedError");
+
+/**
+ * 400 of POST /orders: `code: quantity_invalid` — a line's quantity doesn't fit
+ * how it is sold (decimals on a by-the-piece product or a pack, or under the
+ * 0.05 kg minimum of a weight product). `product_id` is set for product lines.
+ */
+export const QuantityInvalidError = z
+  .object({
+    error: z.string(),
+    code: z.enum(["quantity_invalid"]),
+    product_id: z.string().optional(),
+  })
+  .openapi("QuantityInvalidError");
 
 /**
  * 409 of POST /orders: `code: product_changed` — a product line's product is

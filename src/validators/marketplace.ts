@@ -2,6 +2,10 @@
 import { z } from "@hono/zod-openapi";
 import { marketplaceCategories, storeProducts, stores } from "../db/schema";
 import { PaginationSchema, rowSchema } from "../openapi";
+import { SOLD_BY } from "../lib/sold-by";
+
+/** By the piece, or by weight in kg (decimal quantities). */
+export const SoldBySchema = z.enum(SOLD_BY).openapi("SoldBy");
 
 export const listStoresSchema = z.object({
   category: z.string().optional().openapi({ description: "Category slug" }),
@@ -51,7 +55,7 @@ const menuCategorySchema = z
 export const MarketplaceCategorySchema = rowSchema(marketplaceCategories, "MarketplaceCategory");
 // price_updated_by / price_update_source are write-only (they feed the price
 // audit trigger): never part of a response.
-export const StoreProductSchema = rowSchema(storeProducts, "StoreProduct")
+export const StoreProductSchema = rowSchema(storeProducts, "StoreProduct", { sold_by: SoldBySchema })
   .omit({ price_updated_by: true, price_update_source: true })
   .openapi("StoreProduct");
 export const StoreSchema = rowSchema(stores, "StoreRow")

@@ -63,6 +63,7 @@ describe("libraryRowFromProduct", () => {
       brand: "Candia",
       category: "Dairy",
       unit: "",
+      sold_by: "unit",
       photos: ["i.jpg"],
       status: "published",
       source: "merchant",

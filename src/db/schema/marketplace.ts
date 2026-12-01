@@ -220,6 +220,8 @@ export const storeProducts = pgTable(
     minStock: numeric("min_stock", { precision: 12, scale: 3 }).$type<number>().notNull().default(0),
     // each | kg | g | l | ml | m | box | pack
     saleUnit: text("sale_unit").notNull().default("each"),
+    // unit | weight: whole pieces, or decimal kg (customers order 1.5 kg).
+    soldBy: text("sold_by").$type<"unit" | "weight">().notNull().default("unit"),
     productionDate: date("production_date"),
     expiryDate: date("expiry_date"),
     photos: text("photos").array().notNull().default(sql`'{}'::text[]`),

@@ -3,12 +3,15 @@
 // (see product-pricing.test.ts); POST /orders loads the rows with
 // src/lib/store-products.ts and feeds the result to priceStoreOrder.
 import { samePrice } from "./product-review";
+import { validateLineQuantity, type SoldBy } from "./sold-by";
 
 /** The `store_products` columns pricing reads (already filtered to orderable rows). */
 export interface OrderableProduct {
   id: string;
   title: string;
   price: number | string;
+  /** By the piece (whole quantities) or by weight (decimal kg); missing = unit. */
+  sold_by?: SoldBy | string | null;
 }
 
 /** A create-order line as the client sends it (src/lib/pack-pricing.ts OrderLineInput). */
@@ -18,6 +21,8 @@ interface ProductLineInput {
   unit_price: number;
   pack_id?: string;
   product_id?: string;
+  /** Server-written on product lines (how the product is sold). */
+  sold_by?: SoldBy;
 }
 
 /** What the 409 `product_changed` lists for an offending line. */
@@ -34,14 +39,19 @@ export type ProductPricing<L extends ProductLineInput> =
   /** Lines with a product_id whose product is gone / unavailable or whose price moved. */
   | { ok: false; reason: "changed"; products: ProductChange[] }
   /** An older-app line (no product_id) matching no product by title. */
-  | { ok: false; reason: "unavailable"; name: string };
+  | { ok: false; reason: "unavailable"; name: string }
+  /** A quantity the line can't have (decimals on a by-the-piece product or a pack, under the minimum weight). */
+  | { ok: false; reason: "quantity"; name: string; error: string; product_id?: string };
+
+const soldByOf = (p: OrderableProduct): SoldBy => (p.sold_by === "weight" ? "weight" : "unit");
 
 /**
  * Replace each ordinary line with the live product: `product_id`, the product
  * title as `name`, the live price. Pack lines pass through untouched.
  *
  * A line with `product_id` must match a product in `products` at the client's
- * price, else it's listed in `changed`. A line without one (older apps, which
+ * price, else it's listed in `changed`. Quantities are checked against how
+ * the product is sold (validateLineQuantity); a pack is always whole. A line without one (older apps, which
  * can't handle a 409) is matched by exact title and silently charged the live
  * price; no match at all is `unavailable`.
  */
@@ -56,9 +66,13 @@ export function priceProductLines<L extends ProductLineInput>(
   const out: L[] = [];
   const changed: ProductChange[] = [];
   let unknownName: string | null = null;
+  let badQuantity: { name: string; error: string; product_id?: string } | null = null;
 
   for (const line of lines) {
     if (line.pack_id) {
+      if (!Number.isInteger(line.quantity)) {
+        badQuantity ??= { name: line.name, error: "a pack's quantity must be a whole number" };
+      }
       out.push(line);
       continue;
     }
@@ -73,7 +87,9 @@ export function priceProductLines<L extends ProductLineInput>(
         changed.push({ product_id: product.id, name: product.title, price, available: true });
         continue;
       }
-      out.push({ ...line, product_id: product.id, name: product.title, unit_price: price });
+      const error = validateLineQuantity(product.sold_by, line.quantity);
+      if (error) badQuantity ??= { name: product.title, error, product_id: product.id };
+      out.push({ ...line, product_id: product.id, name: product.title, unit_price: price, sold_by: soldByOf(product) });
       continue;
     }
     const product = byTitle.get(line.name);
@@ -81,20 +97,29 @@ export function priceProductLines<L extends ProductLineInput>(
       unknownName ??= line.name;
       continue;
     }
-    out.push({ ...line, product_id: product.id, name: product.title, unit_price: Number(product.price) });
+    const error = validateLineQuantity(product.sold_by, line.quantity);
+    if (error) badQuantity ??= { name: product.title, error, product_id: product.id };
+    out.push({
+      ...line,
+      product_id: product.id,
+      name: product.title,
+      unit_price: Number(product.price),
+      sold_by: soldByOf(product),
+    });
   }
 
   if (changed.length) return { ok: false, reason: "changed", products: changed };
   if (unknownName !== null) return { ok: false, reason: "unavailable", name: unknownName };
+  if (badQuantity) return { ok: false, reason: "quantity", ...badQuantity };
   return { ok: true, lines: out };
 }
 
-/** Product stock an order's product lines use up, by product id. */
+/** Product stock an order's product lines use up, by product id (decimal kg for weight products, numeric(12,3)). */
 export function productStockUsage(lines: readonly { product_id?: string; pack_id?: string; quantity: number }[]) {
   const usage = new Map<string, number>();
   for (const l of lines) {
     if (!l.product_id || l.pack_id) continue;
-    usage.set(l.product_id, (usage.get(l.product_id) ?? 0) + l.quantity);
+    usage.set(l.product_id, Math.round(((usage.get(l.product_id) ?? 0) + l.quantity) * 1000) / 1000);
   }
   return usage;
 }

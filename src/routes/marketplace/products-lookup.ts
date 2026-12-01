@@ -32,6 +32,7 @@ app.openapi(route, async (c) => {
     .in("id", ids)
     .eq("is_available", true)
     .eq("review_status", "approved")
+    .gt("price", 0)
     .eq("store.status", "active");
   if (error) {
     return c.json({ error: error.message }, 400);

@@ -6,7 +6,10 @@
 //   a price suggestion. Within ±PRICE_TOLERANCE of Blink's reference price it
 //   is applied at once, otherwise it waits for staff review.
 // - A Blink Library product keeps the library's content: the merchant only
-//   sets its price, stock, availability and store category.
+//   sets its price, stock, availability, store category and how it's sold.
+// - A product with no price yet (a library one added without a price) is
+//   hidden from customers; its first price suggestion always goes to staff,
+//   who pin it as Blink's reference when they accept it.
 // - A rejected product whose content changes is resubmitted (pending again);
 //   an approved manual product whose identity (name, photos, brand, barcode)
 //   changes goes back to review too.
@@ -51,10 +54,9 @@ export interface PriceSuggestionColumns {
   /** Set when the suggestion is applied right away. */
   price?: number;
   /**
-   * Set when the product had no Blink reference price yet: the price the
-   * suggestion was measured against (the live price, or the suggestion itself
-   * when there was no price at all) becomes the reference, so repeated ±20%
-   * steps can't compound.
+   * Set when the product had no Blink reference price yet but a live one: the
+   * price the suggestion was measured against becomes the reference, so
+   * repeated ±20% steps can't compound.
    */
   blink_price?: number;
 }
@@ -65,6 +67,8 @@ export const samePrice = (a: number, b: number) => Math.round(a * 100) === Math.
 /**
  * Auto-accept a suggested price within ±tolerance of Blink's reference price
  * (`blink_price`, else the current price); anything further waits for staff.
+ * With no reference at all (a product added without a price) there is nothing
+ * to judge it against: it waits for staff, who pin it as the reference.
  */
 export function decidePriceSuggestion(
   product: Pick<ProductReviewState, "price" | "blink_price">,
@@ -73,9 +77,10 @@ export function decidePriceSuggestion(
 ): PriceSuggestionColumns {
   const blink = Number(product.blink_price) || 0;
   const ref = blink || Number(product.price) || 0;
-  // No reference yet: pin the one this suggestion is judged against.
-  const pin = blink === 0 ? { blink_price: ref || suggested } : {};
-  const within = ref === 0 || (suggested >= ref * (1 - tolerance) && suggested <= ref * (1 + tolerance));
+  if (ref === 0) return { suggested_price: suggested, suggestion_status: "pending" };
+  // No Blink reference yet (but a live price): pin the one this suggestion is judged against.
+  const pin = blink === 0 ? { blink_price: ref } : {};
+  const within = suggested >= ref * (1 - tolerance) && suggested <= ref * (1 + tolerance);
   if (!within) return { suggested_price: suggested, suggestion_status: "pending", ...pin };
   return { suggested_price: suggested, suggestion_status: "accepted", price: suggested, ...pin };
 }
@@ -99,7 +104,7 @@ export function proposedPrice(
  * later) besides the price: the name, photos, description, brand, barcode and
  * unit stay the library's.
  */
-export const LIBRARY_MERCHANT_FIELDS = ["category", "stock", "is_available"] as const;
+export const LIBRARY_MERCHANT_FIELDS = ["category", "stock", "sold_by", "is_available"] as const;
 
 /**
  * The merchant-sent fields that may be written: every defined field of a
@@ -117,11 +122,14 @@ export function merchantWritableFields(
 }
 
 /**
- * Why a new product's price is refused, or null. Every new product needs a
- * price > 0: a manual one's becomes Blink's reference, and a library one goes
- * live at once — without a price it would be sold at 0 DA.
+ * Why a new product's price is refused, or null. A manual product needs a
+ * price > 0 (it becomes Blink's reference). A library product may come
+ * without one (it's priced later on the Pricing page and stays hidden from
+ * customers until then); a price that IS sent (older apps) goes live at once,
+ * so it must be > 0.
  */
 export function newProductPriceError(fromLibrary: boolean, price: number | undefined): string | null {
+  if (fromLibrary && price === undefined) return null;
   if (Number(price) > 0) return null;
   return fromLibrary
     ? "price must be greater than 0 for library products"
@@ -195,6 +203,7 @@ export interface StaffProductReview {
 /** The `store_products` columns a staff review reads. */
 export interface StaffReviewState {
   price: number | string;
+  blink_price: number | string;
   review_status: ProductReviewStatus;
   suggested_price: number | string | null;
   suggestion_status: "pending" | "accepted" | "rejected" | null;
@@ -287,6 +296,8 @@ export function resolveStaffProductReview(
   if (body.suggestion_status === "accepted") {
     columns.suggestion_status = "accepted";
     columns.price = Number(product.suggested_price);
+    // A product priced for the first time: the accepted price is Blink's reference.
+    if (!(Number(product.blink_price) > 0)) columns.blink_price = columns.price;
     // Overturning a refusal: its note no longer applies (unless the product itself is rejected).
     const productRejected = (columns.review_status ?? from) === "rejected";
     if (product.suggestion_status === "rejected" && !productRejected) columns.review_note = null;

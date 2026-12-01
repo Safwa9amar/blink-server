@@ -1,6 +1,7 @@
 // Blink POS catalog — request/response schemas (routes/pos/catalog).
 import { z } from "../openapi";
 import { SALE_UNITS } from "../lib/pos-catalog";
+import { SoldBySchema } from "./marketplace";
 
 const unit = z.enum(SALE_UNITS);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "YYYY-MM-DD");
@@ -179,6 +180,7 @@ export const PosLibraryProductSchema = z
     brand: z.string().nullable(),
     category: z.string().nullable(),
     unit: z.string().nullable(),
+    sold_by: SoldBySchema,
     photos: z.array(z.string()),
     in_store: z.boolean().openapi({ description: "Already in this store's catalog" }),
   })

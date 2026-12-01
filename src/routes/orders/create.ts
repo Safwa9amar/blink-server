@@ -19,8 +19,15 @@ import { notifyLowStock, type StockChange } from "../../lib/low-stock";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireRole } from "../../middleware/auth";
 import { z } from "@hono/zod-openapi";
-import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
-import { createOrderSchema, OrderResponse, PackChangedError, PriceChangedError, ProductChangedError } from "../../validators/orders";
+import { bearer, createRoute, ErrorSchema, errorResponses, json, router } from "../../openapi";
+import {
+  createOrderSchema,
+  OrderResponse,
+  PackChangedError,
+  PriceChangedError,
+  ProductChangedError,
+  QuantityInvalidError,
+} from "../../validators/orders";
 import { pushNewOffer } from "../../lib/offer-push";
 
 const app = router();
@@ -36,7 +43,10 @@ const route = createRoute({
   request: { body: { ...json(createOrderSchema), required: true } },
   responses: {
     201: json(OrderResponse, "Created"),
-    400: errorResponses[400],
+    400: json(
+      z.union([ErrorSchema, QuantityInvalidError]),
+      "Bad request (code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product)"
+    ),
     403: errorResponses[403],
     409: json(
       z.union([PackChangedError, ProductChangedError, PriceChangedError]),
@@ -217,6 +227,16 @@ app.openapi(route, async (c) => {
       if (!pricedProducts.ok) {
         if (pricedProducts.reason === "unavailable") {
           return c.json({ error: `Product unavailable: ${pricedProducts.name}` }, 400);
+        }
+        if (pricedProducts.reason === "quantity") {
+          return c.json(
+            {
+              error: `Invalid quantity for ${pricedProducts.name}: ${pricedProducts.error}`,
+              code: "quantity_invalid" as const,
+              ...(pricedProducts.product_id ? { product_id: pricedProducts.product_id } : {}),
+            },
+            400
+          );
         }
         return c.json(
           {
