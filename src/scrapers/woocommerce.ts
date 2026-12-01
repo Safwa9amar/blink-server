@@ -36,6 +36,28 @@ const WOO_SITES: WooSite[] = [
     currency: "USD",
   },
   {
+    // Béjaïa supermarket (groceries, household, baby, personal care) — ~3.4k items.
+    name: "topribejaia",
+    baseUrl: "https://topribejaia.com",
+    hasRestApi: true,
+    currency: "DZD",
+  },
+  {
+    // Mixed shop (groceries, dairy, fruit & veg, detergents + auto parts);
+    // the library importer keeps the grocery part.
+    name: "efrilii",
+    baseUrl: "https://efrilii.com",
+    hasRestApi: true,
+    currency: "DZD",
+  },
+  {
+    // Natural cosmetics / hygiene (Personal Care).
+    name: "ecomarket",
+    baseUrl: "https://ecomarket-dz.com",
+    hasRestApi: true,
+    currency: "DZD",
+  },
+  {
     name: "areejstore",
     baseUrl: "https://areej.store",
     hasRestApi: true,
@@ -51,7 +73,7 @@ async function scrapeWooRest(
   const errors: string[] = [];
 
   for (let page = 1; page <= maxPages; page++) {
-    const url = `${site.baseUrl}/wp-json/wc/store/v1/products?page=${page}&per_page=50`;
+    const url = `${site.baseUrl}/wp-json/wc/store/v1/products?page=${page}&per_page=100`;
     const data = await fetchJson(url);
 
     if (!data || !Array.isArray(data)) {
@@ -67,13 +89,28 @@ async function scrapeWooRest(
       for (const item of data) {
         products.push(mapWooProduct(item, site));
       }
-      if (data.length < 50) break;
+      if (data.length < 100) break;
     }
 
     await sleep(1500);
   }
 
   return { products, errors };
+}
+
+/**
+ * A ~600px rendition of a Woo image (from its srcset) instead of the full-size
+ * original: library photos are shown as thumbnails and re-hosted in Storage.
+ */
+function mediumImage(img: any): string | undefined {
+  if (!img) return undefined;
+  const candidates = String(img.srcset ?? "")
+    .split(",")
+    .map((part) => part.trim().split(/\s+/))
+    .map(([url, w]) => ({ url, w: parseInt(w ?? "", 10) }))
+    .filter((c) => c.url && c.w > 0)
+    .sort((a, b) => a.w - b.w);
+  return candidates.find((c) => c.w >= 500)?.url ?? img.src ?? img.thumbnail ?? undefined;
 }
 
 function mapWooProduct(item: any, site: WooSite): ScrapedProduct {
@@ -99,11 +136,10 @@ function mapWooProduct(item: any, site: WooSite): ScrapedProduct {
     description: item.short_description
       ? cleanText(item.short_description.replace(/<[^>]*>/g, ""))
       : undefined,
-    imageUrl:
-      item.images?.[0]?.src ??
-      item.images?.[0]?.thumbnail ??
-      undefined,
-    images: item.images?.map((i: any) => i.src).filter(Boolean),
+    imageUrl: mediumImage(item.images?.[0]),
+    images: item.images?.map(mediumImage).filter(Boolean),
+    // Every category the shop files it under (the library importer classifies on these).
+    tags: (item.categories ?? []).map((c: any) => cleanText(c.name ?? "")).filter(Boolean),
     brand: item.brands?.[0]?.name ?? undefined,
     barcode: item.barcode ?? item.ean ?? item.meta_data?.find((m: any) => m.key === "_barcode" || m.key === "barcode")?.value ?? undefined,
     ean: item.ean ?? item.meta_data?.find((m: any) => m.key === "_ean" || m.key === "ean")?.value ?? undefined,

@@ -3,6 +3,7 @@ import { scrapePrixAlgerie } from "./prixalgerie.js";
 // AlgerieStore disabled — requires headless browser (JS-rendered product grid)
 // import { scrapeAlgerieStore } from "./algeriestore.js";
 import { scrapeTidjaria } from "./tidjaria.js";
+import { scrapeOpenFoodFacts } from "./openfoodfacts.js";
 import {
   scrapeWooCommerceSite,
   getWooSiteNames,
@@ -23,6 +24,7 @@ const ALL_SOURCES = [
   "ouedkniss",
   "prixalgerie",
   "tidjaria",
+  "openfoodfacts",
   ...getWooSiteNames(),
 ];
 
@@ -41,6 +43,8 @@ async function runScraper(
       return scrapePrixAlgerie(maxPages);
     case "tidjaria":
       return scrapeTidjaria(maxPages);
+    case "openfoodfacts":
+      return scrapeOpenFoodFacts(maxPages);
     default:
       if (getWooSiteNames().includes(source)) {
         return scrapeWooCommerceSite(source, maxPages);

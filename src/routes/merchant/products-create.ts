@@ -1,3 +1,4 @@
+import { LIBRARY_COLUMNS, matchLibrary } from "../../lib/library-match";
 import { withoutPriceAttribution } from "../../lib/price-history";
 import { merchantWritableFields, newProductPriceError } from "../../lib/product-review";
 import { supabaseAdmin } from "../../lib/supabase";
@@ -5,6 +6,7 @@ import { bearer, createRoute, errorResponses, IdParam, json, router } from "../.
 import {
   CatalogError,
   createMerchantProductSchema,
+  LibraryMatchConflict,
   MerchantProductResponse,
 } from "../../validators/merchant";
 import { ownedStore } from "./shared";
@@ -31,6 +33,10 @@ const route = createRoute({
     401: errorResponses[401],
     403: errorResponses[403],
     404: errorResponses[404],
+    409: json(
+      LibraryMatchConflict,
+      "The Blink Library already has this barcode (code library_match): add it from the library, or resubmit with confirm_manual"
+    ),
   },
 });
 
@@ -43,6 +49,40 @@ app.openapi(route, async (c) => {
   // reference price, and a library one is approved (live) at once.
   const priceError = newProductPriceError(!!body.library_product_id, body.price);
   if (priceError) return c.json({ error: priceError, code: "price_invalid" as const }, 400);
+
+  // A manual product whose barcode the library already has should be added from
+  // the library (live at once, no review). confirm_manual overrides the guard.
+  const barcode = (body.barcode ?? "").trim();
+  if (!body.library_product_id && barcode && body.confirm_manual !== true) {
+    // Fail open: a lookup error must never block a merchant from submitting.
+    const hits = await matchLibrary({ barcode }, 5).catch(() => []);
+    const [hit] = hits.filter((h) => h.match === "barcode");
+    if (hit) {
+      const { data: lib } = await supabaseAdmin
+        .from("library_products")
+        .select(LIBRARY_COLUMNS)
+        .eq("id", hit.id)
+        .maybeSingle();
+      if (lib) {
+        const { data: stocked } = await supabaseAdmin
+          .from("store_products")
+          .select("id")
+          .eq("store_id", storeId)
+          .eq("library_product_id", hit.id)
+          .limit(1)
+          .maybeSingle();
+        return c.json(
+          {
+            error: "This product is already in the Blink Library — add it from the library instead.",
+            code: "library_match" as const,
+            library_product: lib as any,
+            in_store: !!stocked,
+          },
+          409
+        );
+      }
+    }
+  }
 
   let base: Record<string, unknown> = {};
   if (body.library_product_id) {
@@ -79,7 +119,8 @@ app.openapi(route, async (c) => {
 
   // A library product keeps the library's title / photos / description /
   // brand / barcode / unit: it is approved because that content is Blink's.
-  const { library_product_id: _lib, price: _price, ...fields } = body;
+  // confirm_manual is a request flag, not a column.
+  const { library_product_id: _lib, price: _price, confirm_manual: _confirm, ...fields } = body;
   const row = { ...base, ...merchantWritableFields(!!body.library_product_id, fields) } as Record<string, any>;
   const photos: string[] = row.photos ?? [];
   const price = body.price as number; // > 0, checked above

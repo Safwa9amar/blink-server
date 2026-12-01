@@ -3,6 +3,7 @@
 // add rules of POST /merchant/stores/{id}/products: the product goes live
 // (approved) with the library's content; the merchant sets prices, stock, category.
 import { normalizeBarcodes, searchTerm } from "../../../lib/pos-catalog";
+import { searchLibrary } from "../../../lib/library-match";
 import { merchantWritableFields } from "../../../lib/product-review";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
@@ -35,24 +36,12 @@ app.openapi(
   async (c) => {
     const { storeId } = getPos(c);
     const { q, category } = c.req.valid("query");
-    let query = supabaseAdmin
-      .from("library_products")
-      .select(COLUMNS)
-      .eq("status", "published")
-      .order("name_en", { ascending: true })
-      .limit(300);
-    if (category) query = query.eq("category", category);
-    const term = q ? searchTerm(q) : "";
-    if (term) {
-      query = query.or(
-        `name_en.ilike.%${term}%,name_fr.ilike.%${term}%,name_ar.ilike.%${term}%,brand.ilike.%${term}%,barcode.ilike.%${term}%`
-      );
-    }
+    // Ranked, folded search in any app language (see searchLibrary).
     const [{ data, error }, { data: cats }] = await Promise.all([
-      query,
+      searchLibrary<any>(COLUMNS, { q, category, limit: 300 }),
       supabaseAdmin.from("library_categories").select("name_en, name_fr, name_ar, icon").eq("status", "active").order("sort_order", { ascending: true }),
     ]);
-    if (error) return c.json({ error: error.message }, 400);
+    if (error) return c.json({ error }, 400);
 
     const ids = (data ?? []).map((p: any) => p.id);
     const have = new Set<string>();
