@@ -71,6 +71,7 @@ export const ListAppTextResponse = z
     sections: z.array(z.string()),
     live_version: z.number().int(),
     unpublished_count: z.number().int(),
+    fuzzy: z.boolean().openapi({ description: "No exact match: these are the closest texts" }),
     pagination: PaginationSchema,
   })
   .openapi("AppTextList");

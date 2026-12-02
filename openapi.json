@@ -6922,6 +6922,10 @@
           "unpublished_count": {
             "type": "integer"
           },
+          "fuzzy": {
+            "type": "boolean",
+            "description": "No exact match: these are the closest texts"
+          },
           "pagination": {
             "$ref": "#/components/schemas/Pagination"
           }
@@ -6931,6 +6935,7 @@
           "sections",
           "live_version",
           "unpublished_count",
+          "fuzzy",
           "pagination"
         ]
       },

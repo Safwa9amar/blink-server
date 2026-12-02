@@ -11,6 +11,7 @@ import {
   type CatalogRow,
   type OverrideRow,
 } from "../../lib/app-text";
+import { searchTexts } from "../../lib/app-text-search";
 import { invalidateLiveText, readLiveRelease } from "../../lib/app-text-live";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireStaffRole } from "../../middleware/staff-roles";
@@ -56,6 +57,21 @@ async function readAll<T>(table: string, cols: string, order: string[]): Promise
 }
 
 const readCatalog = () => readAll<CatalogRow>("app_text_catalog", CATALOG_COLS, ["key"]);
+
+/** The list is read page by page while scrolling and on every search; the catalog
+ *  only changes when i18n:catalog runs, so the list may serve a copy up to a minute
+ *  old. Saves and publishes always read it fresh. */
+const CATALOG_TTL_MS = 60_000;
+let catalogCache: { value: Promise<CatalogRow[]>; expires: number } | null = null;
+function listCatalog(): Promise<CatalogRow[]> {
+  if (catalogCache && Date.now() < catalogCache.expires) return catalogCache.value;
+  const entry = { value: readCatalog(), expires: Date.now() + CATALOG_TTL_MS };
+  catalogCache = entry;
+  entry.value.catch(() => {
+    if (catalogCache === entry) catalogCache = null;
+  });
+  return entry.value;
+}
 const readOverrides = () => readAll<OverrideRow>("app_text_overrides", OVERRIDE_COLS, ["key", "lang"]);
 
 async function namesById(ids: (string | null)[]) {
@@ -134,23 +150,22 @@ app.openapi(
   }),
   async (c) => {
     const q = c.req.valid("query");
-    const [catalog, overrides, live] = await Promise.all([readCatalog(), readOverrides(), readLiveRelease()]);
+    const [catalog, overrides, live] = await Promise.all([listCatalog(), readOverrides(), readLiveRelease()]);
     const drafts = byId(overrides);
     const liveMap = liveById(live.entries);
     const names = await namesById(overrides.map((o) => o.updated_by));
     const touched = new Set([...overrides, ...live.entries].map((e) => e.key));
-    const needle = q.search?.toLowerCase();
-
-    const matches = catalog.filter((row) => {
-      if (row.removed_at && !touched.has(row.key)) return false;
-      if (q.section && row.key.split(".")[0] !== q.section) return false;
-      if (needle) {
-        const texts = [row.key];
-        for (const l of APP_TEXT_LANGS) texts.push(row[l] ?? "", drafts.get(id(row.key, l))?.value ?? "");
-        if (!texts.some((t) => t.toLowerCase().includes(needle))) return false;
-      }
-      return true;
-    });
+    const scope = catalog.filter(
+      (row) => (!row.removed_at || touched.has(row.key)) && (!q.section || row.key.split(".")[0] === q.section)
+    );
+    const { items: matches, fuzzy } = searchTexts(
+      scope.map((row) => ({
+        item: row,
+        key: row.key,
+        texts: APP_TEXT_LANGS.flatMap((l) => [row[l] ?? "", drafts.get(id(row.key, l))?.value ?? ""]).filter(Boolean),
+      })),
+      q.search
+    );
 
     const views = matches
       .map((row) => ({ row, view: touched.has(row.key) || q.status === "all" || q.status === "missing" ? rowView(row, drafts, liveMap, names) : null }))
@@ -172,6 +187,7 @@ app.openapi(
         rows: views.slice(from, from + q.limit),
         sections: [...new Set(catalog.filter((r) => !r.removed_at).map((r) => r.key.split(".")[0]))].sort(),
         live_version: live.version,
+        fuzzy,
         unpublished_count: pendingChanges(catalogMap, overrides, live.entries).length,
         pagination: { page: q.page, limit: q.limit, total: views.length },
       },
