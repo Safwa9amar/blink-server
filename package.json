@@ -25,6 +25,7 @@
     "apple:secret": "node scripts/gen-apple-secret.mjs",
     "apple:proxy": "node scripts/apple-domain-proxy.mjs",
     "openapi": "tsx scripts/gen-openapi.ts",
+    "i18n:catalog": "tsx scripts/i18n-catalog.ts",
     "library:import": "tsx scripts/library-import.ts",
     "seed:dev-users": "tsx scripts/seed-dev-users.ts",
     "seed:dev-merchant": "tsx scripts/seed-dev-merchant.ts",

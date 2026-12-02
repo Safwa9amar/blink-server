@@ -6850,6 +6850,456 @@
           "vehicle_class"
         ]
       },
+      "AppTranslations": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "changed": {
+            "type": "boolean"
+          },
+          "entries": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "ar": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "fr": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              },
+              "ch": {
+                "type": "object",
+                "additionalProperties": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "en",
+              "ar",
+              "fr",
+              "ch"
+            ],
+            "description": "Only when changed: every published text, replacing the app's copy"
+          }
+        },
+        "required": [
+          "version",
+          "changed"
+        ]
+      },
+      "AppTextList": {
+        "type": "object",
+        "properties": {
+          "rows": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppTextRow"
+            }
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "live_version": {
+            "type": "integer"
+          },
+          "unpublished_count": {
+            "type": "integer"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "rows",
+          "sections",
+          "live_version",
+          "unpublished_count",
+          "pagination"
+        ]
+      },
+      "AppTextRow": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "removed": {
+            "type": "boolean"
+          },
+          "langs": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "$ref": "#/components/schemas/AppTextCell"
+              },
+              "ar": {
+                "$ref": "#/components/schemas/AppTextCell"
+              },
+              "fr": {
+                "$ref": "#/components/schemas/AppTextCell"
+              },
+              "ch": {
+                "$ref": "#/components/schemas/AppTextCell"
+              }
+            },
+            "required": [
+              "en",
+              "ar",
+              "fr",
+              "ch"
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "removed",
+          "langs"
+        ]
+      },
+      "AppTextCell": {
+        "type": "object",
+        "properties": {
+          "built_in": {
+            "type": "string",
+            "nullable": true
+          },
+          "draft": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "value": {
+                "type": "string"
+              },
+              "base_value": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              },
+              "updated_by": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "value",
+              "base_value",
+              "updated_at",
+              "updated_by"
+            ]
+          },
+          "live": {
+            "type": "string",
+            "nullable": true
+          },
+          "unpublished": {
+            "type": "boolean"
+          },
+          "built_in_changed": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "built_in",
+          "draft",
+          "live",
+          "unpublished",
+          "built_in_changed"
+        ]
+      },
+      "AppTextRowResponse": {
+        "type": "object",
+        "properties": {
+          "row": {
+            "$ref": "#/components/schemas/AppTextRow"
+          }
+        },
+        "required": [
+          "row"
+        ]
+      },
+      "AppTextStale": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "stale"
+                ]
+              },
+              "row": {
+                "$ref": "#/components/schemas/AppTextRow"
+              }
+            },
+            "required": [
+              "code",
+              "row"
+            ]
+          }
+        ]
+      },
+      "AppTextInvalid": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid"
+                ]
+              },
+              "problem": {
+                "$ref": "#/components/schemas/AppTextProblem"
+              }
+            },
+            "required": [
+              "code",
+              "problem"
+            ]
+          }
+        ]
+      },
+      "AppTextProblem": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "unknown_key",
+              "removed_key",
+              "no_built_in",
+              "blank",
+              "too_long",
+              "nesting",
+              "placeholders"
+            ]
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "extra": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
+      "AppTextChanges": {
+        "type": "object",
+        "properties": {
+          "live_version": {
+            "type": "integer"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppTextChange"
+            }
+          }
+        },
+        "required": [
+          "live_version",
+          "changes"
+        ]
+      },
+      "AppTextChange": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "lang": {
+            "type": "string",
+            "enum": [
+              "en",
+              "ar",
+              "fr",
+              "ch"
+            ]
+          },
+          "before": {
+            "type": "string"
+          },
+          "after": {
+            "type": "string"
+          },
+          "reset": {
+            "type": "boolean"
+          },
+          "built_in": {
+            "type": "string"
+          },
+          "problem": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AppTextProblem"
+              },
+              {
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "key",
+          "lang",
+          "before",
+          "after",
+          "reset",
+          "built_in",
+          "problem"
+        ]
+      },
+      "AppTextReleaseResponse": {
+        "type": "object",
+        "properties": {
+          "release": {
+            "$ref": "#/components/schemas/AppTextRelease"
+          }
+        },
+        "required": [
+          "release"
+        ]
+      },
+      "AppTextRelease": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "restored_from": {
+            "type": "integer",
+            "nullable": true
+          },
+          "published_at": {
+            "type": "string"
+          },
+          "published_by": {
+            "type": "string",
+            "nullable": true
+          },
+          "entry_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "version",
+          "note",
+          "restored_from",
+          "published_at",
+          "published_by",
+          "entry_count"
+        ]
+      },
+      "AppTextPublishInvalid": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/ApiErrorBody"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "string",
+                "enum": [
+                  "invalid"
+                ]
+              },
+              "problems": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string"
+                    },
+                    "lang": {
+                      "type": "string",
+                      "enum": [
+                        "en",
+                        "ar",
+                        "fr",
+                        "ch"
+                      ]
+                    },
+                    "problem": {
+                      "$ref": "#/components/schemas/AppTextProblem"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "lang",
+                    "problem"
+                  ]
+                }
+              }
+            },
+            "required": [
+              "code",
+              "problems"
+            ]
+          }
+        ]
+      },
+      "AppTextReleases": {
+        "type": "object",
+        "properties": {
+          "releases": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AppTextRelease"
+            }
+          },
+          "live_version": {
+            "type": "integer"
+          },
+          "pagination": {
+            "$ref": "#/components/schemas/Pagination"
+          }
+        },
+        "required": [
+          "releases",
+          "live_version",
+          "pagination"
+        ]
+      },
       "AdminPaymentListResponse": {
         "type": "object",
         "properties": {
@@ -32285,6 +32735,725 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app-preferences/translations": {
+      "get": {
+        "operationId": "getAppTranslations",
+        "tags": [
+          "app-preferences"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "default": 0,
+              "description": "The release the app already holds; 0 = none"
+            },
+            "required": false,
+            "description": "The release the app already holds; 0 = none",
+            "name": "version",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTranslations"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app-preferences/admin/translations": {
+      "get": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "listAppTextAdmin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 200
+            },
+            "required": false,
+            "name": "search",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100
+            },
+            "required": false,
+            "name": "section",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "all",
+                "changed",
+                "unpublished",
+                "built_in_changed",
+                "missing"
+              ],
+              "default": "all"
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "saveAppTextAdmin",
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "ar",
+                      "fr",
+                      "ch"
+                    ]
+                  },
+                  "value": {
+                    "type": "string",
+                    "maxLength": 20000
+                  },
+                  "expected_updated_at": {
+                    "type": "string",
+                    "nullable": true
+                  }
+                },
+                "required": [
+                  "key",
+                  "lang",
+                  "value",
+                  "expected_updated_at"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextRowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone changed it since you loaded it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextStale"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The text breaks a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextInvalid"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "resetAppTextAdmin",
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  "lang": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "ar",
+                      "fr",
+                      "ch"
+                    ]
+                  },
+                  "expected_updated_at": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "key",
+                  "lang",
+                  "expected_updated_at"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextRowResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Someone changed it since you loaded it",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextStale"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app-preferences/admin/changes": {
+      "get": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "listAppTextChangesAdmin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextChanges"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app-preferences/admin/publish": {
+      "post": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "publishAppTextAdmin",
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "note": {
+                    "type": "string",
+                    "nullable": true,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "expected_version",
+                  "note"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextReleaseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Some texts break a rule",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextPublishInvalid"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app-preferences/admin/releases": {
+      "get": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "listAppTextReleasesAdmin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "default": 1
+            },
+            "required": false,
+            "name": "page",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextReleases"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app-preferences/admin/releases/{version}/restore": {
+      "post": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "restoreAppTextAdmin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "required": true,
+            "name": "version",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "expected_version": {
+                    "type": "integer",
+                    "minimum": 0
+                  }
+                },
+                "required": [
+                  "expected_version"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AppTextReleaseResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such release",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict",
             "content": {
               "application/json": {
                 "schema": {
