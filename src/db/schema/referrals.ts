@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { index, numeric, pgPolicy, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
+import { check, index, numeric, pgPolicy, pgTable, text, timestamp, unique, uuid } from "drizzle-orm/pg-core";
 import { timestamps } from "./_shared";
 import { users } from "./users";
 import { orders } from "./orders";
@@ -27,10 +27,15 @@ export const referrals = pgTable(
     friendName: text("friend_name"),
     friendPhone: text("friend_phone"),
     completedAt: ts("completed_at"),
+    // Staff hold / cancel (20261202181000_growth_admin.sql). status: pending | held | completed | cancelled.
+    statusReason: text("status_reason"),
+    statusChangedBy: uuid("status_changed_by").references(() => users.id, { onDelete: "set null" }),
+    statusChangedAt: ts("status_changed_at"),
     ...timestamps,
   },
   (t) => [
     unique("referrals_referred_unique").on(t.referredId),
+    check("referrals_status_check", sql`${t.status} in ('pending', 'held', 'completed', 'cancelled')`),
     index("idx_referrals_referrer").on(t.referrerId),
     index("idx_referrals_referred").on(t.referredId),
     index("idx_referrals_code").on(t.referralCode),

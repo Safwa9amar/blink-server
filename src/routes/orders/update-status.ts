@@ -1,6 +1,4 @@
 import { bundleMembers, leadOrder } from "../../lib/bundle";
-import { releasesCoupon } from "../../lib/cash-jobs";
-import { releaseCoupon } from "../../lib/coupons";
 import { completeReferralIfEligible } from "../../lib/referrals";
 import { loadBundle } from "../../lib/dispatch";
 import { createNotification } from "../../lib/notifications";
@@ -10,6 +8,7 @@ import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, ErrorSchema, errorResponses, IdParam, json, router } from "../../openapi";
 import { OrderResponse, updateOrderStatusSchema } from "../../validators/orders";
 import { orderRef } from "../merchant/shared";
+import { afterCancel } from "./cancel-effects";
 
 const app = router();
 
@@ -186,44 +185,13 @@ app.openapi(route, async (c) => {
       : c.json({ error: "Order can no longer be canceled" }, 400);
   }
 
-  // A canceled order closes the rider's open trip record (dispatch trips).
-  // A checkout shares ONE trip across its stores: close it only once no store
-  // is left, otherwise the rider still delivers (and is paid for) the rest.
+  // Trip, coupon and rider notice of a canceled order (./cancel-effects.ts).
   if (body.status === "canceled") {
-    const tripOrderIds = order.checkout_id
-      ? await loadBundle(order.checkout_id).then((rows) =>
-          bundleMembers(rows).length ? [] : rows.map((r) => r.id as string)
-        )
-      : [orderId];
-    if (tripOrderIds.length) {
-      await supabaseAdmin
-        .from("trips")
-        .update({ status: "canceled", cancellation_reason: `canceled_by_${updatePayload.canceled_by}` })
-        .in("order_id", tripOrderIds)
-        .eq("status", "upcoming");
-    }
-    // A courier or ride the customer dropped while still searching never
-    // happened: its coupon is theirs again (src/lib/cash-jobs.ts). Not if a
-    // rider took it between the read and the cancel (it was under way).
-    const sameRider = (data.rider_id ?? null) === (order.rider_id ?? null);
-    if (sameRider && releasesCoupon(order, { by: updatePayload.canceled_by as string, fromStatus: order.status })) {
-      await releaseCoupon(order.coupon_id as string, orderId);
-    }
-    // The rider on it (or who booked it) is free again — say so instead of
-    // letting their job vanish with a generic "trip ended". The rider as
-    // written: one may have accepted between the read and the cancel.
-    const riderId = (data.rider_id ?? order.rider_id) as string | null;
-    if (riderId && !order.checkout_id) {
-      const copy = riderCanceledCopy(order.type, orderRef(orderId));
-      await createNotification({
-        userId: riderId,
-        role: "rider",
-        type: "order",
-        ...copy.en,
-        contentFr: copy.fr,
-        contentAr: copy.ar,
-      }).catch(() => null);
-    }
+    await afterCancel({
+      order,
+      written: data,
+      canceledBy: updatePayload.canceled_by as string,
+    });
   }
 
   if (body.status === "delivered" && order.customer_id) {
@@ -234,32 +202,6 @@ app.openapi(route, async (c) => {
 
   return c.json({ order: withoutOffer(data) }, 200);
 });
-
-/** What the rider on an order hears when the customer cancels it, in en / fr / ar. */
-function riderCanceledCopy(type: string | null | undefined, ref: string) {
-  if (type === "ride") {
-    return {
-      en: { title: "Ride canceled", description: `The passenger canceled ride ${ref}. You're free for a new job.` },
-      fr: { title: "Course annulée", description: `Le client a annulé la course ${ref}. Vous êtes libre pour une nouvelle course.` },
-      ar: { title: "تم إلغاء الرحلة", description: `ألغى الزبون الرحلة ${ref}. أنت متاح لطلب جديد.` },
-    };
-  }
-  if (type === "courier") {
-    return {
-      en: { title: "Delivery canceled", description: `The customer canceled parcel delivery ${ref}. You're free for a new job.` },
-      fr: {
-        title: "Livraison annulée",
-        description: `Le client a annulé la livraison de colis ${ref}. Vous êtes libre pour une nouvelle course.`,
-      },
-      ar: { title: "تم إلغاء التوصيل", description: `ألغى الزبون توصيل الطرد ${ref}. أنت متاح لطلب جديد.` },
-    };
-  }
-  return {
-    en: { title: "Order canceled", description: `The customer canceled order ${ref}. You're free for a new job.` },
-    fr: { title: "Commande annulée", description: `Le client a annulé la commande ${ref}. Vous êtes libre pour une nouvelle course.` },
-    ar: { title: "تم إلغاء الطلب", description: `ألغى الزبون الطلب ${ref}. أنت متاح لطلب جديد.` },
-  };
-}
 
 /** The customer's cancel reason + details, when sent. */
 function cancelDetails(body: { cancel_reason?: string; cancel_note?: string }) {

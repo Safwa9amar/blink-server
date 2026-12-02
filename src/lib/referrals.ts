@@ -1,10 +1,23 @@
 import { supabaseAdmin } from "./supabase";
 import { createNotification } from "./notifications";
+import { getReferralSettings } from "./referral-settings";
 
 const DAY_MS = 86_400_000;
 export const REFERRAL_REWARD_AMOUNT = 500; // 500 DZD
 export const REFERRAL_DISCOUNT_AMOUNT = 500; // 500 DZD
 export const REFERRAL_MIN_ORDER = 1000; // 1000 DZD minimum order for welcome coupon
+// The constants above are the fallback; the live values come from referral_settings
+// (src/lib/referral-settings.ts), snapshotted on each referral row when it is created.
+
+/**
+ * Referral status as the customer app knows it. Staff can hold a referral
+ * (status `held`); the app only has completed | pending | cancelled, so held shows as pending.
+ */
+export function toAppReferralStatus(status: string | null | undefined): "completed" | "pending" | "cancelled" {
+  if (status === "completed") return "completed";
+  if (status === "cancelled") return "cancelled";
+  return "pending";
+}
 
 function obscurePhone(phone?: string | null): string {
   if (!phone) return "+213 ••• •••";
@@ -93,9 +106,10 @@ export async function getReferralOverview(userId: string) {
 
   const referralRows = rows ?? [];
   const completed = referralRows.filter((r) => r.status === "completed");
-  const pending = referralRows.filter((r) => r.status === "pending");
+  const pending = referralRows.filter((r) => toAppReferralStatus(r.status) === "pending");
+  const settings = await getReferralSettings();
 
-  const totalEarned = completed.reduce((sum, r) => sum + Number(r.reward_amount ?? 500), 0);
+  const totalEarned = completed.reduce((sum, r) => sum + Number(r.reward_amount ?? settings.reward_amount), 0);
 
   // 3. Check if current user was invited by someone
   const { data: appliedRow } = await supabaseAdmin
@@ -118,8 +132,8 @@ export async function getReferralOverview(userId: string) {
       id: r.id,
       friend_name: r.friend_name || "Blink Friend",
       friend_phone: r.friend_phone || "+213 ••• •••",
-      status: r.status as "completed" | "pending" | "cancelled",
-      reward: Number(r.reward_amount ?? 500),
+      status: toAppReferralStatus(r.status),
+      reward: Number(r.reward_amount ?? settings.reward_amount),
       date: dateLabel,
       service: r.service_type || "delivery",
       claimed: r.status === "completed",
@@ -129,7 +143,7 @@ export async function getReferralOverview(userId: string) {
   return {
     referral_code: referralCode,
     invite_url: inviteUrl,
-    reward_amount: REFERRAL_REWARD_AMOUNT,
+    reward_amount: settings.reward_amount,
     currency: "DZD",
     stats: {
       total_earned: totalEarned,
@@ -141,7 +155,7 @@ export async function getReferralOverview(userId: string) {
     applied_referral: appliedRow
       ? {
           code: appliedRow.referral_code,
-          discount_amount: Number(appliedRow.discount_amount ?? REFERRAL_DISCOUNT_AMOUNT),
+          discount_amount: Number(appliedRow.discount_amount ?? settings.discount_amount),
           applied_at: appliedRow.created_at,
         }
       : null,
@@ -150,10 +164,16 @@ export async function getReferralOverview(userId: string) {
 
 /**
  * Apply a friend's referral code.
- * Issues a 500 DZD discount coupon to the new user and records the pending referral.
+ * Issues the welcome discount coupon to the new user and records the pending referral.
  */
 export async function applyFriendReferral(referredUserId: string, code: string) {
   const cleanCode = code.trim().toUpperCase();
+
+  // Staff can switch the programme off: no new codes, pending referrals still complete.
+  const settings = await getReferralSettings();
+  if (!settings.enabled) {
+    throw new Error("Referral codes are not available right now. Please try again later.");
+  }
 
   // 1. Verify user hasn't already applied a code
   const { data: existing } = await supabaseAdmin
@@ -207,8 +227,8 @@ export async function applyFriendReferral(referredUserId: string, code: string) 
       referred_id: referredUserId,
       referral_code: cleanCode,
       status: "pending",
-      reward_amount: REFERRAL_REWARD_AMOUNT,
-      discount_amount: REFERRAL_DISCOUNT_AMOUNT,
+      reward_amount: settings.reward_amount,
+      discount_amount: settings.discount_amount,
       friend_name: friendName,
       friend_phone: friendPhone,
       service_type: "delivery",
@@ -230,10 +250,10 @@ export async function applyFriendReferral(referredUserId: string, code: string) 
       code: couponCode,
       type: "others",
       title: "Welcome Referral Discount",
-      description: "500 DZD off on your first Blink order or ride",
+      description: `${settings.discount_amount} DZD off on your first Blink order or ride`,
       discount_type: "fixed",
-      discount_value: REFERRAL_DISCOUNT_AMOUNT,
-      min_order: REFERRAL_MIN_ORDER,
+      discount_value: settings.discount_amount,
+      min_order: settings.min_order,
       source: "referral",
       expires_at: new Date(Date.now() + 30 * DAY_MS).toISOString(),
     })
@@ -252,20 +272,20 @@ export async function applyFriendReferral(referredUserId: string, code: string) 
     role: "customer",
     type: "promo",
     title: "Friend joined using your invite!",
-    description: `${friendName} joined Blink with your code. You will earn 500 DZD when they complete their first order!`,
+    description: `${friendName} joined Blink with your code. You will earn ${settings.reward_amount} DZD when they complete their first order!`,
     contentFr: {
       title: "Un ami s'est inscrit avec votre code !",
-      description: `${friendName} a rejoint Blink. Vous gagnerez 500 DZD dès sa première commande terminée !`,
+      description: `${friendName} a rejoint Blink. Vous gagnerez ${settings.reward_amount} DZD dès sa première commande terminée !`,
     },
     contentAr: {
       title: "انضم صديق باستخدام دعوتك!",
-      description: `انضم ${friendName} إلى Blink. ستربح 500 دج فور إتمامه لطلبه الأول!`,
+      description: `انضم ${friendName} إلى Blink. ستربح ${settings.reward_amount} دج فور إتمامه لطلبه الأول!`,
     },
   }).catch(() => null);
 
   return {
     referral,
-    discount_amount: REFERRAL_DISCOUNT_AMOUNT,
+    discount_amount: settings.discount_amount,
     coupon_code: couponCode,
   };
 }
@@ -282,7 +302,9 @@ export async function completeReferralIfEligible(referredUserId: string, orderId
     .eq("status", "pending")
     .maybeSingle();
 
+  // Only `pending` pays: a held or cancelled referral never completes.
   if (!pendingRef) return;
+  const reward = Number(pendingRef.reward_amount ?? (await getReferralSettings()).reward_amount);
 
   const now = new Date().toISOString();
 
@@ -300,16 +322,16 @@ export async function completeReferralIfEligible(referredUserId: string, orderId
     .select("id");
   if (!closed?.length) return;
 
-  // 2. Issue 500 DZD reward coupon to referrer
+  // 2. Issue the reward coupon to the referrer (amount snapshotted on the row)
   const rewardCode = `REWARD-${Math.random().toString(36).slice(2, 8).toUpperCase()}`;
   await supabaseAdmin.from("customer_coupons").insert({
     user_id: pendingRef.referrer_id,
     code: rewardCode,
     type: "others",
     title: "Referral Reward",
-    description: "500 DZD referral reward for inviting a friend",
+    description: `${reward} DZD referral reward for inviting a friend`,
     discount_type: "fixed",
-    discount_value: REFERRAL_REWARD_AMOUNT,
+    discount_value: reward,
     min_order: 500,
     source: "referral",
     expires_at: new Date(Date.now() + 60 * DAY_MS).toISOString(),
@@ -321,14 +343,33 @@ export async function completeReferralIfEligible(referredUserId: string, orderId
     role: "customer",
     type: "promo",
     title: "Referral reward earned! 🎉",
-    description: `Your friend ${pendingRef.friend_name || ""} completed their first order. 500 DZD has been credited to your rewards!`,
+    description: `Your friend ${pendingRef.friend_name || ""} completed their first order. ${reward} DZD has been credited to your rewards!`,
     contentFr: {
       title: "Récompense de parrainage gagnée ! 🎉",
-      description: `Votre ami ${pendingRef.friend_name || ""} a terminé sa première commande. 500 DZD ont été crédités sur vos récompenses !`,
+      description: `Votre ami ${pendingRef.friend_name || ""} a terminé sa première commande. ${reward} DZD ont été crédités sur vos récompenses !`,
     },
     contentAr: {
       title: "تم كسب مكافأة الإحالة! 🎉",
-      description: `أتم صديقك ${pendingRef.friend_name || ""} طلبه الأول. تم إضافة 500 دج إلى مكافآتك!`,
+      description: `أتم صديقك ${pendingRef.friend_name || ""} طلبه الأول. تم إضافة ${reward} دج إلى مكافآتك!`,
     },
   }).catch(() => null);
+}
+
+/**
+ * After staff release a held referral: if the friend already has a delivered
+ * order, complete it through the normal path (conditional on `pending`, so a
+ * referral is never completed or paid twice).
+ */
+export async function completeReleasedReferral(referredUserId: string) {
+  const { data: delivered } = await supabaseAdmin
+    .from("orders")
+    .select("id")
+    .eq("customer_id", referredUserId)
+    .eq("status", "delivered")
+    .order("created_at", { ascending: true })
+    .limit(1);
+  const orderId = delivered?.[0]?.id as string | undefined;
+  if (!orderId) return false;
+  await completeReferralIfEligible(referredUserId, orderId);
+  return true;
 }
