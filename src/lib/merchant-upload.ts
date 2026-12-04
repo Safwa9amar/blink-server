@@ -30,3 +30,20 @@ export async function storeMerchantFile(
   } = supabaseAdmin.storage.from(BUCKET).getPublicUrl(path);
   return { url: publicUrl };
 }
+
+const UPLOAD_ALLOWED = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp", "application/pdf"]);
+const UPLOAD_MAX_BYTES = 8 * 1024 * 1024; // 8MB decoded cap
+
+/** Core of POST /merchant/uploads (also POS onboarding): validate, decode, store. */
+export async function uploadMerchantFile(
+  userId: string,
+  body: { base64: string; content_type: string; kind: "image" | "document" }
+): Promise<{ status: 200; body: { url: string } } | { status: 400 | 413; body: { error: string } }> {
+  if (!UPLOAD_ALLOWED.has(body.content_type)) return { status: 400, body: { error: "Unsupported file type" } };
+  const bytes = Buffer.from(body.base64, "base64");
+  if (bytes.length === 0) return { status: 400, body: { error: "Empty file" } };
+  if (bytes.length > UPLOAD_MAX_BYTES) return { status: 413, body: { error: "File too large (max 8MB)" } };
+  const res = await storeMerchantFile(userId, body.kind === "document" ? "documents" : "images", bytes, body.content_type);
+  if ("error" in res) return { status: 400, body: { error: res.error } };
+  return { status: 200, body: { url: res.url } };
+}

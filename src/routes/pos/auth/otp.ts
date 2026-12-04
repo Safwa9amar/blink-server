@@ -1,5 +1,5 @@
 import { sendPhoneOtp, verifyPhoneOtp } from "../../../lib/phone-otp";
-import { createPosSession, listPosStores, holdsMerchant, signPickToken, verifyPickToken } from "../../../lib/pos-auth";
+import { createPosSession, verifyPickToken } from "../../../lib/pos-auth";
 import { createRoute, ErrorSchema, errorResponses, json, router } from "../../../openapi";
 import {
   PosMessage,
@@ -9,7 +9,7 @@ import {
   PosVerifyOtpResponse,
   posVerifyOtpSchema,
 } from "../../../validators/pos-auth";
-import { checkSignIn, unavailable, userById } from "./shared";
+import { checkSignIn, signInOutcome, unavailable, userById } from "./shared";
 
 const app = router();
 
@@ -30,9 +30,10 @@ app.openapi(sendRoute, async (c) => {
 });
 
 // ─── POST /pos/auth/verify-otp ───────────────────────────────────────
-// The Blink phone + OTP of a MERCHANT (any account holding the merchant role,
-// even while its active app role is customer) who owns ≥ 1 store. One active
-// store -> tokens at once; several -> a 5-min pick_token for select-store.
+// The Blink phone + OTP. A merchant (any account holding the merchant role, even
+// while its active app role is customer) with one active store -> tokens at once;
+// several stores -> a 5-min pick_token for select-store; anyone else (no account,
+// not a merchant, no store, nothing active yet) -> needs_onboarding + onboarding_token.
 const verifyRoute = createRoute({
   method: "post",
   path: "/verify-otp",
@@ -42,7 +43,6 @@ const verifyRoute = createRoute({
   responses: {
     200: json(PosVerifyOtpResponse),
     400: errorResponses[400],
-    403: json(ErrorSchema, "not_merchant / no_store / store_not_active"),
     429: errorResponses[429],
     503: json(ErrorSchema, "Service unavailable (or pos_not_configured)"),
   },
@@ -52,22 +52,9 @@ app.openapi(verifyRoute, async (c) => {
   const verified = await verifyPhoneOtp(phone, token);
   if (!verified.ok) return c.json({ error: verified.error }, verified.status);
 
-  const user = await userById(verified.user.id);
-  if (user === "error") return unavailable(c);
-  if (!user || !holdsMerchant(user)) {
-    return c.json({ error: "This account is not a merchant", code: "not_merchant" }, 403);
-  }
-  const stores = await listPosStores(user.id);
-  if (stores.length === 0) return c.json({ error: "You have no store yet", code: "no_store" }, 403);
-
-  if (stores.length > 1) {
-    return c.json({ needs_store: true, pick_token: signPickToken(user.id), stores }, 200);
-  }
-  const gate = await checkSignIn(user, stores[0].id);
-  if (!gate.ok) return c.json(gate.body, gate.status === 404 ? 403 : gate.status);
-  const tokens = await createPosSession(user.id, stores[0].id, c.req.header("user-agent"));
-  if (!tokens) return unavailable(c);
-  return c.json({ needs_store: false, tokens }, 200);
+  const outcome = await signInOutcome(verified.user, c.req.header("user-agent"));
+  if (outcome === "error") return unavailable(c);
+  return c.json(outcome, 200);
 });
 
 // ─── POST /pos/auth/select-store ─────────────────────────────────────

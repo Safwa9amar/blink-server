@@ -25,7 +25,7 @@ import suppliers from "./suppliers";
 const app = router();
 
 // Everything needs a POS bearer except the sign-in endpoints.
-const PUBLIC = new Set(["/auth/send-otp", "/auth/verify-otp", "/auth/select-store", "/auth/handoff", "/auth/refresh"]);
+const PUBLIC = new Set(["/auth/send-otp", "/auth/verify-otp", "/auth/oauth", "/auth/select-store", "/auth/handoff", "/auth/refresh"]);
 const relPath = (full: string) => {
   const p = (env.BASE_PATH && full.startsWith(env.BASE_PATH) ? full.slice(env.BASE_PATH.length) : full).replace(/^\/pos/, "");
   return p.length > 1 ? p.replace(/\/+$/, "") : p;
@@ -38,7 +38,9 @@ app.use(
     // send-otp texts a code and verify-otp burns it at Supabase, only for the
     // token step to fail.
     if (!env.POS_JWT_SECRET || !env.POS_PUBLIC_URL) return c.json(posNotConfiguredBody, 503);
-    if (PUBLIC.has(relPath(c.req.path))) return next();
+    const rel = relPath(c.req.path);
+    // /auth/onboarding* carries its own (pos_onboard) bearer, checked in ./auth/onboarding.ts.
+    if (PUBLIC.has(rel) || rel === "/auth/onboarding" || rel.startsWith("/auth/onboarding/")) return next();
     return posAuth(c, next);
   })
 );

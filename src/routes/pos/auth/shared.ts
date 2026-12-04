@@ -28,3 +28,49 @@ export async function checkSignIn(user: UserRow, storeId: string) {
   return { ok: true as const };
 }
 
+
+// ─── Shared sign-in outcome (verify-otp, oauth, onboarding) ──────────
+import type { z } from "../../../openapi";
+import { isAuthOutage } from "../../../lib/auth-outage";
+import { createPosSession, listPosStores, onboardingPrefill, onboardingStep, signOnboardToken, signPickToken } from "../../../lib/pos-auth";
+import type { PosVerifyOtpResponse } from "../../../validators/pos-auth";
+
+export type PosOutcome = z.infer<typeof PosVerifyOtpResponse>;
+/** The bits of a Supabase auth user the outcome needs. */
+export interface AuthIdentity {
+  id: string;
+  phone?: string | null;
+  email?: string | null;
+  user_metadata?: Record<string, any> | null;
+}
+
+/** Supabase auth user by id; "error" when Supabase is unreachable. */
+export async function authUserById(id: string): Promise<AuthIdentity | null | "error"> {
+  const { data, error } = await supabaseAdmin.auth.admin.getUserById(id);
+  if (error) return isAuthOutage(error) || (error.status ?? 500) >= 500 ? "error" : null;
+  return data.user ?? null;
+}
+
+/**
+ * Where a verified identity goes next: tokens (one active store), a store
+ * picker (several), or onboarding (no merchant account / no store / nothing
+ * active yet). "error" = a lookup failed (answer 503).
+ */
+export async function signInOutcome(identity: AuthIdentity, userAgent?: string | null): Promise<PosOutcome | "error"> {
+  const row = await userById(identity.id);
+  if (row === "error") return "error";
+  const stores = row ? await listPosStores(row.id) : [];
+  const step = onboardingStep(row, stores);
+  if (step) {
+    return {
+      needs_store: false,
+      needs_onboarding: true,
+      onboarding_token: signOnboardToken(identity.id),
+      onboarding: { ...step, prefill: onboardingPrefill(row, identity), stores },
+    };
+  }
+  if (stores.length > 1) return { needs_store: true, pick_token: signPickToken(identity.id), stores };
+  const tokens = await createPosSession(identity.id, stores[0].id, userAgent);
+  if (!tokens) return "error";
+  return { needs_store: false, tokens };
+}

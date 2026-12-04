@@ -4,7 +4,7 @@ Contract: `~/blink/docs/superpowers/specs/2026-11-29-blink-pos-design.md`. Schem
 (migration `supabase/migrations/20261129120000_blink_pos.sql`). Mounted in `src/app.ts` as `/pos`.
 
 ## Layout
-`index.ts` applies `posAuth` to everything except `/pos/auth/{send-otp,verify-otp,select-store,handoff,refresh}`
+`index.ts` applies `posAuth` to everything except `/pos/auth/{send-otp,verify-otp,oauth,select-store,handoff,refresh}` and `/pos/auth/onboarding*` (own bearer)
 and mounts: `/auth`, `/me`, `/staff` (foundation) and one folder per domain at `/pos/<domain>`:
 `catalog sales customers suppliers repairs finance reports settings orders`. Each domain `index.ts`
 `export default router()` and defines paths **relative to its mount** (`"/"`, `"/{id}"`, `"/summary"` …).
@@ -53,9 +53,13 @@ const actor = { staff_id: staff?.id ?? null, actor_user_id: userId };  // column
 - Money/quantity rounding: round to 2 / 3 decimals before writing.
 
 ## Auth endpoints (already built)
-`POST /pos/auth/{send-otp,verify-otp,select-store,handoff,refresh,logout,switch-store}`, `GET /pos/me`,
+`POST /pos/auth/{send-otp,verify-otp,oauth,select-store,handoff,refresh,logout,switch-store}`, `GET /pos/me`,
 `GET /pos/staff/pick`, `POST /pos/staff/{unlock,lock}`, `GET|POST /pos/staff`, `PATCH|DELETE /pos/staff/{id}`, owner-only `GET /pos/backup[/summary]`, `POST /pos/backup/restore[/preview]`;
 app side `POST /merchant/pos/handoff`. Tokens: HS256 12 h access (`typ:"pos"`), rotating 30 d refresh.
+Sign-up from the till: verify-otp and `POST /pos/auth/oauth` (Supabase Google/Apple access token) answer tokens, a store
+picker, or `needs_onboarding` + a 60 min `pos_onboard` token (sub = Supabase auth user; never valid as a till token).
+That token calls `GET /pos/auth/onboarding` (state), `POST /pos/auth/onboarding/{account,uploads,stores}` (merchant account
+-> store with the app's wizard payload -> under review); each outcome response returns a fresh onboarding_token.
 A token minted before an unlock/lock no longer matches the session -> 401 `stale_token` (client refreshes).
 Existing merchant order endpoints (`/merchant/orders*`) also accept the POS token, scoped to its store
 (`src/middleware/auth.ts`, `src/lib/pos-scope.ts`) — the orders domain does not need new auth code.
