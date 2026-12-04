@@ -1,8 +1,7 @@
 // Staff review of agent shops and business documents. Tagged admin-* so it
 // stays out of the mobile client (orval skips it); the dashboard calls it.
 import { z } from "@hono/zod-openapi";
-import { createNotification } from "../../lib/notifications";
-import { supabaseAdmin } from "../../lib/supabase";
+import { reviewAgentDocument, reviewAgentShop } from "../../lib/agent-review";
 import { requireStaff } from "../../middleware/auth";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { AgentProfileSchema, AgentShopSchema } from "../../validators/auth";
@@ -30,39 +29,8 @@ app.openapi(
   async (c) => {
     const { id } = c.req.valid("param");
     const { review_status } = c.req.valid("json");
-    const { data, error } = await supabaseAdmin
-      .from("agent_shops")
-      .update({ review_status })
-      .eq("id", id)
-      .select()
-      .single();
-    if (error || !data) return c.json({ error: "Shop not found" }, 404);
-
-    if (review_status !== "under_review") {
-      const ok = review_status === "active";
-      await createNotification({
-        userId: data.user_id,
-        role: "agent",
-        type: "alert",
-        title: ok ? "Shop approved" : "Shop not approved",
-        description: ok
-          ? `${data.shop_name} is verified — riders can now find it.`
-          : `${data.shop_name} could not be verified. Check its details and documents.`,
-        contentFr: {
-          title: ok ? "Point de vente approuvé" : "Point de vente refusé",
-          description: ok
-            ? `${data.shop_name} est vérifié — les livreurs peuvent maintenant le trouver.`
-            : `${data.shop_name} n'a pas pu être vérifié. Vérifiez ses informations et documents.`,
-        },
-        contentAr: {
-          title: ok ? "تمت الموافقة على المتجر" : "لم تتم الموافقة على المتجر",
-          description: ok
-            ? `تم التحقق من ${data.shop_name} — يمكن للسائقين الآن العثور عليه.`
-            : `تعذر التحقق من ${data.shop_name}. تحقق من بياناته ووثائقه.`,
-        },
-        href: `/(agent)/profile/my-shops/${data.id}`,
-      }).catch(() => {});
-    }
+    const data = await reviewAgentShop(id, review_status);
+    if (!data) return c.json({ error: "Shop not found" }, 404);
     return c.json({ shop: { ...data, documents: data.documents ?? {} } }, 200);
   }
 );
@@ -88,44 +56,13 @@ app.openapi(
   async (c) => {
     const { id: userId } = c.req.valid("param");
     const { document, status, reason } = c.req.valid("json");
-    const { data: profile } = await supabaseAdmin
-      .from("agent_profiles")
-      .select("*")
-      .eq("user_id", userId)
-      .maybeSingle();
-    if (!profile) return c.json({ error: "Agent not found" }, 404);
-
-    const docs = { ...(profile.documents ?? {}) };
-    if (!docs[document]?.url) return c.json({ error: "Document not uploaded" }, 400);
-    docs[document] = { ...docs[document], status, reason: status === "rejected" ? reason ?? null : null };
-
-    const { data, error } = await supabaseAdmin
-      .from("agent_profiles")
-      .update({ documents: docs })
-      .eq("user_id", userId)
-      .select()
-      .single();
-    if (error || !data) return c.json({ error: error?.message ?? "Update failed" }, 400);
-
-    if (status === "rejected") {
-      await createNotification({
-        userId,
-        role: "agent",
-        type: "alert",
-        title: "Document needs attention",
-        description: reason ?? "Please re-upload your commercial register.",
-        contentFr: {
-          title: "Document à revoir",
-          description: reason ?? "Veuillez téléverser à nouveau votre registre de commerce.",
-        },
-        contentAr: {
-          title: "وثيقة تحتاج إلى مراجعة",
-          description: reason ?? "يرجى إعادة رفع السجل التجاري الخاص بك.",
-        },
-        href: "/(agent)/profile/required-actions",
-      }).catch(() => {});
+    const res = await reviewAgentDocument(userId, document, status, reason);
+    if (!res.ok) {
+      if (res.error === "not_found") return c.json({ error: "Agent not found" }, 404);
+      if (res.error === "not_uploaded") return c.json({ error: "Document not uploaded" }, 400);
+      return c.json({ error: res.message ?? "Update failed" }, 400);
     }
-    return c.json({ profile: { ...data, documents: data.documents ?? {} } }, 200);
+    return c.json({ profile: { ...res.profile, documents: res.profile.documents ?? {} } }, 200);
   }
 );
 
