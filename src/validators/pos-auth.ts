@@ -41,14 +41,59 @@ export const PosTokens = z
   })
   .openapi("PosTokens");
 
-export const PosVerifyOtpResponse = z
+const PosTokensOutcome = z
   .object({
-    needs_store: z.boolean(),
-    pick_token: z.string().optional().describe("With needs_store: send to /pos/auth/select-store (5 min)"),
-    stores: z.array(PosStoreBrief).optional(),
-    tokens: PosTokens.optional().describe("Without needs_store: the signed-in session"),
+    needs_store: z.literal(false),
+    needs_onboarding: z.literal(false).optional(),
+    tokens: PosTokens.describe("The signed-in session"),
   })
+  .openapi("PosSignedInOutcome");
+const PosPickOutcome = z
+  .object({
+    needs_store: z.literal(true),
+    needs_onboarding: z.literal(false).optional(),
+    pick_token: z.string().describe("Send to /pos/auth/select-store (5 min)"),
+    stores: z.array(PosStoreBrief),
+  })
+  .openapi("PosPickStoreOutcome");
+
+export const PosOnboardingInfo = z
+  .object({
+    step: z.enum(["account", "store", "review"]).describe("account: details form; store: create the first store; review: stores exist but none is active yet"),
+    account_exists: z.boolean().describe("A Blink account already exists for this identity (it only needs the merchant role)"),
+    prefill: z.object({
+      first_name: z.string().nullable(),
+      middle_name: z.string().nullable(),
+      last_name: z.string().nullable(),
+      email: z.string().nullable(),
+      phone: z.string().nullable(),
+    }),
+    stores: z.array(PosStoreBrief),
+  })
+  .openapi("PosOnboardingInfo");
+const PosOnboardingOutcome = z
+  .object({
+    needs_store: z.literal(false),
+    needs_onboarding: z.literal(true),
+    onboarding_token: z.string().describe("Bearer for /pos/auth/onboarding* (60 min, renewed on every response); never grants till access"),
+    onboarding: PosOnboardingInfo,
+  })
+  .openapi("PosOnboardingOutcome");
+
+/** What every POS sign-in path answers: signed in, pick a store, or finish creating the account / store. */
+export const PosVerifyOtpResponse = z
+  .union([PosTokensOutcome, PosPickOutcome, PosOnboardingOutcome])
   .openapi("PosVerifyOtpResponse");
+
+const nameField = z.string().trim().min(2).max(50);
+export const posOnboardingAccountSchema = z
+  .object({
+    first_name: nameField.optional(),
+    middle_name: z.string().trim().max(50).optional(),
+    last_name: nameField.optional(),
+    email: z.string().trim().email().optional(),
+  })
+  .openapi("PosOnboardingAccountBody");
 
 export const PosMeResponse = z
   .object({

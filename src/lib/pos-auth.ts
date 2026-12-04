@@ -13,6 +13,7 @@ export const POS_ACCESS_TTL_S = 12 * 3600;
 export const POS_REFRESH_TTL_S = 30 * 24 * 3600;
 export const POS_PICK_TTL_S = 5 * 60;
 export const POS_HANDOFF_TTL_S = 60;
+export const POS_ONBOARD_TTL_S = 60 * 60;
 
 export type PosStaffRole = "manager" | "cashier" | "repair";
 
@@ -29,6 +30,14 @@ export interface PosClaims {
 export interface PosPickClaims {
   typ: "pos_pick";
   sub: string;
+  exp: number;
+  iat: number;
+}
+
+/** Sign-up-in-progress token: proves a Supabase identity, grants NO till access (typ differs from "pos"). */
+export interface PosOnboardClaims {
+  typ: "pos_onboard";
+  sub: string; // Supabase auth user id
   exp: number;
   iat: number;
 }
@@ -137,6 +146,75 @@ export function signPickToken(userId: string, nowS: number = Math.floor(Date.now
 export function verifyPickToken(token: string): PosPickClaims | null {
   const c = verifyJwt<PosPickClaims>(token, posSecret());
   return c && c.typ === "pos_pick" && c.sub ? c : null;
+}
+
+export function signOnboardToken(authUserId: string, nowS: number = Math.floor(Date.now() / 1000)): string {
+  const claims: PosOnboardClaims = { typ: "pos_onboard", sub: authUserId, iat: nowS, exp: nowS + POS_ONBOARD_TTL_S };
+  return signJwt(claims as unknown as Record<string, unknown>, posSecret());
+}
+export function verifyOnboardToken(token: string): PosOnboardClaims | null {
+  const c = verifyJwt<PosOnboardClaims>(token, posSecret());
+  return c && c.typ === "pos_onboard" && c.sub ? c : null;
+}
+
+// ─── Pure: onboarding decision ───────────────────────────────────────
+export type OnboardingStep = "account" | "store" | "review";
+
+/**
+ * Where a verified identity stands. `null` = nothing left to onboard (it has an
+ * active store: sign in / pick a store).
+ *  - no users row, or a row without the merchant role -> "account"
+ *  - merchant with no store -> "store"
+ *  - merchant whose stores are all non-active (under review…) -> "review"
+ */
+export function onboardingStep(
+  row: { role?: string | null; granted_roles?: readonly string[] | null } | null,
+  stores: readonly { status: string }[]
+): { step: OnboardingStep; account_exists: boolean } | null {
+  if (!row) return { step: "account", account_exists: false };
+  if (!holdsMerchant(row)) return { step: "account", account_exists: true };
+  if (stores.length === 0) return { step: "store", account_exists: true };
+  if (!stores.some((s) => s.status === "active")) return { step: "review", account_exists: true };
+  return null;
+}
+
+/** "Jane Marie Doe" -> first Jane, middle Marie, last Doe; "Jane Doe" -> Jane / Doe; "Jane" -> first only. */
+export function splitFullName(full: string | null | undefined): { first_name: string | null; middle_name: string | null; last_name: string | null } {
+  const parts = (full ?? "").trim().split(/\s+/).filter(Boolean);
+  if (parts.length === 0) return { first_name: null, middle_name: null, last_name: null };
+  if (parts.length === 1) return { first_name: parts[0], middle_name: null, last_name: null };
+  return { first_name: parts[0], middle_name: parts.length > 2 ? parts.slice(1, -1).join(" ") : null, last_name: parts[parts.length - 1] };
+}
+
+export interface OnboardingPrefill {
+  first_name: string | null;
+  middle_name: string | null;
+  last_name: string | null;
+  email: string | null;
+  phone: string | null;
+}
+
+/** Form defaults: the users row when there is one, else what the identity provider knows. */
+export function onboardingPrefill(
+  row: { first_name?: string | null; middle_name?: string | null; last_name?: string | null; email?: string | null; phone_number?: string | null } | null,
+  authUser: { phone?: string | null; email?: string | null; user_metadata?: Record<string, any> | null }
+): OnboardingPrefill {
+  const authPhone = authUser.phone ? (authUser.phone.startsWith("+") ? authUser.phone : `+${authUser.phone}`) : null;
+  if (row) {
+    return {
+      first_name: row.first_name || null,
+      middle_name: row.middle_name || null,
+      last_name: row.last_name || null,
+      email: row.email || authUser.email || null,
+      phone: row.phone_number || authPhone,
+    };
+  }
+  const meta = authUser.user_metadata ?? {};
+  const str = (v: unknown) => (typeof v === "string" && v.trim() ? v.trim() : null);
+  const given = str(meta.given_name);
+  const family = str(meta.family_name);
+  const split = given || family ? { first_name: given, middle_name: null, last_name: family } : splitFullName(str(meta.full_name) ?? str(meta.name));
+  return { ...split, email: authUser.email || null, phone: authPhone };
 }
 
 export type PosMerchantAccess = "orders" | "manage" | "account";

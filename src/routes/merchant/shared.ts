@@ -4,7 +4,10 @@ import { normalizeWilaya, wilayaAt } from "../../lib/geo/wilaya";
 import { getPrices, placeContext, pricingPlace } from "../../lib/pricing";
 import { withDocumentsStatus } from "../../lib/store-documents";
 import { posScopedStoreId } from "../../lib/pos-scope";
+import { marketplaceSlugs } from "../../lib/store-categories";
 import { supabaseAdmin } from "../../lib/supabase";
+import type { z } from "../../openapi";
+import type { createMerchantStoreSchema } from "../../validators/merchant";
 
 /** A suggested price within ±20% of the Blink reference is auto-accepted (src/lib/product-review.ts). */
 export { PRICE_TOLERANCE } from "../../lib/product-review";
@@ -264,3 +267,40 @@ export const orderSale = (o: Pick<StoreOrder, "subtotal">) => o.subtotal;
 
 /** Short human reference for an order id ("#A1B2C3"). */
 export const orderRef = (id: string) => `#${id.replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+
+/**
+ * Insert a merchant's new store (lands `under_review`; their first is primary).
+ * Shared by POST /merchant/stores and POS onboarding. Returns the response body
+ * or the error message.
+ */
+export async function insertMerchantStore(
+  userId: string,
+  valid: z.infer<typeof createMerchantStoreSchema>
+): Promise<{ store: any } | { error: string }> {
+  // Blink's verdicts aren't the merchant's to set (the body schema has no such
+  // column; drop it here too in case it ever grows one): documents start pending.
+  const {
+    document_review: _documentReview,
+    documents_status: _documentsStatus,
+    ...body
+  } = valid as typeof valid & { document_review?: unknown; documents_status?: unknown };
+  const existing = await ownedStores(userId);
+
+  const { data, error } = await supabaseAdmin
+    .from("stores")
+    .insert({
+      ...body,
+      owner_id: userId,
+      image: body.image ?? "",
+      status: "under_review",
+      is_open: false,
+      // The merchant's first store is their primary one.
+      is_primary: existing.length === 0,
+      is_supermarket: marketplaceSlugs(body.category_slugs).includes("supermarket"),
+    })
+    .select()
+    .single();
+
+  if (error || !data) return { error: error?.message ?? "Could not create store" };
+  return { store: { ...normalizeStore(data), total_sales: 0, orders_count: 0 } };
+}

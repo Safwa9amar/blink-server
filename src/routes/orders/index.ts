@@ -8,10 +8,14 @@ import quote from "./quote";
 import updateStatus from "./update-status";
 import rate from "./rate";
 import rateRider from "./rate-rider";
+import admin from "./admin";
 
 const app = router();
 
 app.use("/*", auth);
+// Console staff endpoints (/orders/admin/*): registered before the partner gate
+// and the `/{id}` routes. They carry their own staff-role guard (./admin.ts).
+app.route("/", admin);
 // A partner (active role rider / agent / merchant) whom Blink hasn't verified can't operate here.
 app.use("/*", requireVerifiedPartner({ prefix: "/orders" }));
 
