@@ -6,7 +6,7 @@ import {
   SupportConversationListResponse,
   SupportOkResponse,
 } from "../../validators/support-chat";
-import { insertMessage, CONVERSATION_COLUMNS } from "../../lib/support-chat";
+import { assignConversation, resolveConversation, CONVERSATION_COLUMNS } from "../../lib/support-chat";
 import { getConversation } from "./shared";
 
 const app = router();
@@ -66,14 +66,9 @@ app.openapi(assignRoute, async (c) => {
   const conversation = await getConversation(id);
   if (!conversation) return c.json({ error: "Conversation not found" }, 404);
 
-  const { error } = await supabaseAdmin
-    .from("support_conversations")
-    .update({ status: "assigned", assigned_agent_id: user.id, unread_for_staff: 0 })
-    .eq("id", id);
-  if (error) return c.json({ error: error.message }, 400);
-
   const name = (user as any).full_name ?? "Support";
-  await insertMessage(id, "system", user.id, "joined", { type: "assigned", agentName: name });
+  const { error } = await assignConversation(id, { id: user.id, name });
+  if (error) return c.json({ error }, 400);
   return c.json({ ok: true }, 200);
 });
 
@@ -100,13 +95,8 @@ app.openapi(resolveRoute, async (c) => {
   const conversation = await getConversation(id);
   if (!conversation) return c.json({ error: "Conversation not found" }, 404);
 
-  const { error } = await supabaseAdmin
-    .from("support_conversations")
-    .update({ status: "resolved" })
-    .eq("id", id);
-  if (error) return c.json({ error: error.message }, 400);
-
-  await insertMessage(id, "system", user.id, "resolved", { type: "resolved" });
+  const { error } = await resolveConversation(id, user.id);
+  if (error) return c.json({ error }, 400);
   return c.json({ ok: true }, 200);
 });
 

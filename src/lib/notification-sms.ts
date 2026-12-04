@@ -4,7 +4,7 @@
 // sends (lib/scheduled-notifications.ts).
 import { env } from "../config/env";
 import { isSmsAvailable, sendSmsTo } from "./sms-gate";
-import { smsPhone, smsText, type SmsLang, type SmsSource } from "./sms-text";
+import { smsPhone, smsSegments, smsText, type SmsLang, type SmsSource } from "./sms-text";
 import { supabaseAdmin } from "./supabase";
 
 /** Numbers per SMS Gate request (the phone still sends one SMS per number). */
@@ -105,8 +105,21 @@ async function recipientIds(notificationId: string): Promise<string[]> {
   return [...ids];
 }
 
-/** Text the recipients of an existing notification, in one language. */
-export async function smsNotification(notificationId: string, lang: SmsLang): Promise<SmsResult> {
+export interface SmsPlan {
+  /** The exact text that would be sent. */
+  text: string;
+  recipients: number;
+  /** Distinct numbers that would be texted. */
+  phones: number;
+  no_phone: number;
+  /** SMS parts per number. */
+  segments: number;
+  max: number;
+  over_limit: boolean;
+  configured: boolean;
+}
+
+async function loadNotification(notificationId: string) {
   const { data: notif, error } = await supabaseAdmin
     .from("notifications")
     .select("title, description, content_eng, content_fr, content_ar")
@@ -114,5 +127,29 @@ export async function smsNotification(notificationId: string, lang: SmsLang): Pr
     .maybeSingle();
   if (error) throw new Error(`[sms] notification lookup failed: ${error.message}`);
   if (!notif) throw new SmsError("not_found", "Notification not found.");
-  return smsUsers(await recipientIds(notificationId), smsText(notif as SmsSource, lang));
+  return notif as SmsSource;
+}
+
+/** What texting a notification would do (rendered text, recipient and number counts), without sending. */
+export async function planSmsNotification(notificationId: string, lang: SmsLang): Promise<SmsPlan> {
+  const notif = await loadNotification(notificationId);
+  const text = smsText(notif, lang);
+  const ids = await recipientIds(notificationId);
+  const { phones, noPhone } = await phonesFor(ids);
+  return {
+    text,
+    recipients: ids.length,
+    phones: phones.length,
+    no_phone: noPhone,
+    segments: smsSegments(text),
+    max: env.SMS_BROADCAST_MAX,
+    over_limit: phones.length > env.SMS_BROADCAST_MAX,
+    configured: await isSmsAvailable(),
+  };
+}
+
+/** Text the recipients of an existing notification, in one language. */
+export async function smsNotification(notificationId: string, lang: SmsLang): Promise<SmsResult> {
+  const notif = await loadNotification(notificationId);
+  return smsUsers(await recipientIds(notificationId), smsText(notif, lang));
 }

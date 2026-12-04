@@ -4,7 +4,7 @@ import { sendMessageSchema, SupportMessageResponse } from "../../validators/supp
 import {
   insertMessage,
   runBotTurn,
-  pushAgentReplyToUser,
+  postStaffReply,
   escalateConversation,
 } from "../../lib/support-chat";
 import { getConversation, ownsConversation } from "./shared";
@@ -44,6 +44,12 @@ app.openapi(route, async (c) => {
   const meta = attachmentUrl ? { attachmentUrl, attachmentType: "image" } : undefined;
 
   const sender = isOwner ? "user" : "agent";
+  // Staff replies go out as the staff member and push the owner (lib/support-chat).
+  if (sender === "agent") {
+    const reply = await postStaffReply(conversation, user.id, text || "📷 Photo", meta);
+    if (!reply) return c.json({ error: "Failed to send" }, 400);
+    return c.json({ message: reply }, 201);
+  }
   const message = await insertMessage(id, sender, user.id, text || "📷 Photo", meta);
   if (!message) return c.json({ error: "Failed to send" }, 400);
 
@@ -52,11 +58,6 @@ app.openapi(route, async (c) => {
       .from("support_conversations")
       .update({ subject: (text || "📷 Photo").slice(0, 120) })
       .eq("id", id);
-  }
-
-  if (sender === "agent") {
-    await pushAgentReplyToUser(conversation, text || "📷 Photo");
-    return c.json({ message }, 201);
   }
 
   // An image-only owner message can't be handled by the text model — escalate.
