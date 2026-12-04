@@ -9,8 +9,7 @@
 // rejecting a pack the merchant sent for review stays in
 // admin-catalog-review.ts.
 import type { PackItem } from "../../db/schema/merchant";
-import { catalogReviewCopy, catalogReviewHref, type CatalogReviewEvent } from "../../lib/catalog-review-copy";
-import { createNotification } from "../../lib/notifications";
+import { applyPackDelete, notifyPackOwner } from "../../lib/staff-catalog-actions";
 import {
   adminPackUpdateKind,
   changedPackFields,
@@ -51,41 +50,7 @@ const notFound = (what: "Store" | "Pack") => ({ error: `${what} not found`, code
 
 type StoreLite = { id: string; name: string; owner_id: string | null } | null;
 
-type StaffPackEdit = Extract<
-  CatalogReviewEvent["kind"],
-  "pack_created_by_staff" | "pack_updated_by_staff" | "pack_deleted_by_staff" | "pack_approved"
->;
-
-/**
- * A staff pack edit to the store owner, as an in-app alert + push. Not
- * awaited: the write is done, and a slow push provider mustn't hold the
- * response (the dashboard would time out, report a failure and retry it).
- * Best effort: a failure is logged, never thrown.
- */
-function notifyOwner(store: StoreLite, kind: StaffPackEdit, pack: { id: string; name: string }, staffId: string) {
-  const ownerId = store?.owner_id;
-  if (!store || !ownerId) return;
-  const send = async () => {
-    const event: CatalogReviewEvent = { kind, pack_id: pack.id, pack: pack.name, store: store.name };
-    const { en, fr, ar } = catalogReviewCopy(event);
-    await createNotification({
-      userId: ownerId,
-      role: "merchant",
-      type: "alert",
-      title: en.title,
-      description: en.description,
-      contentEng: en,
-      contentFr: fr,
-      contentAr: ar,
-      href: catalogReviewHref(event),
-      payload: { kind, pack_id: pack.id, pack_name: pack.name, store_id: store.id, store_name: store.name },
-      createdBy: staffId,
-    });
-  };
-  void send().catch((err) => {
-    console.error(`[admin-packs] ${kind} notification failed:`, err instanceof Error ? err.message : err);
-  });
-}
+const notifyOwner = notifyPackOwner;
 
 /** Why the items are refused (a product listed twice, or not the store's), else null. */
 async function checkItems(storeId: string, items: PackItem[]): Promise<AdminPackFailure | null> {
@@ -239,27 +204,8 @@ app.openapi(deletePackRoute, async (c) => {
   const staff = c.get("user");
   const { id } = c.req.valid("param");
   const { expected_updated_at: expected } = c.req.valid("query");
-
-  const row = foundRow(
-    await supabaseAdmin
-      .from("store_packs")
-      .select("id, name, updated_at, store:stores(id, name, owner_id)")
-      .eq("id", id)
-      .maybeSingle(),
-    "pack"
-  );
-  if (!row) return c.json(notFound("Pack"), 404);
-  if (isStale(row.updated_at, expected)) return c.json(STALE, 409);
-
-  // With an expected timestamp, only delete the row the editor saw.
-  let query = supabaseAdmin.from("store_packs").delete().eq("id", id);
-  if (expected !== undefined) query = query.eq("updated_at", row.updated_at);
-  const { data: deleted, error } = await query.select("id");
-  if (error) throw new Error(`[admin-packs] pack delete failed: ${error.message}`);
-  if (!deleted?.length) return expected !== undefined ? c.json(STALE, 409) : c.json(notFound("Pack"), 404);
-
-  const store = (row as unknown as { store: StoreLite }).store;
-  notifyOwner(store, "pack_deleted_by_staff", row, staff.id);
+  const r = await applyPackDelete(staff.id, id, expected);
+  if (!r.ok) return r.status === 404 ? c.json(notFound("Pack"), 404) : c.json(STALE, 409);
   return c.json({ success: true }, 200);
 });
 
