@@ -33,7 +33,7 @@ const reads = FINANCE_ACTION_TOOLS.filter((t) => !t.write);
 
 test("finance action tools: shape, unique names, description limits, finance_admin only", () => {
   assert.equal(writes.length, 12);
-  assert.equal(reads.length, 4);
+  assert.equal(reads.length, 3); // list_flexy_orders lives in pos.ts
   assert.equal(new Set(ALL_TOOLS.map((t) => t.name)).size, ALL_TOOLS.length);
   for (const t of FINANCE_ACTION_TOOLS) {
     assert.deepEqual(t.roles, ["finance_admin"], t.name);
