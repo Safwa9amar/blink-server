@@ -26,7 +26,7 @@ export async function attachRiders<T extends Row>(
         .from("rider_profiles")
         .select("user_id, rider_id, vehicle_type, latitude, longitude, location_updated_at")
         .in("user_id", ids),
-      supabaseAdmin.from("vehicles").select("user_id, color, license_plate").in("user_id", ids),
+      supabaseAdmin.from("vehicles").select("user_id, color, license_plate, brand, model").in("user_id", ids),
       supabaseAdmin.from("orders").select("rider_id").in("rider_id", ids).eq("status", "delivered"),
       supabaseAdmin.from("orders").select("rider_id, rider_rating").in("rider_id", ids).not("rider_rating", "is", null),
     ]);

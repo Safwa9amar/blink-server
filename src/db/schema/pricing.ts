@@ -72,7 +72,7 @@ export const vehicleClasses = pgTable(
     code: text("code").primaryKey(),
     names: jsonb("names").$type<{ en: string; fr: string; ar: string }>().notNull(),
     // = rider_profiles.vehicle_type of the riders who can take it.
-    baseVehicle: text("base_vehicle").$type<"bicycle" | "motorcycle">().notNull(),
+    baseVehicle: text("base_vehicle").$type<"bicycle" | "motorcycle" | "car">().notNull(),
     services: text("services").array().$type<("ride" | "courier" | "store")[]>().notNull(),
     exclusive: boolean("exclusive").notNull().default(false),
     enabled: boolean("enabled").notNull().default(true),
@@ -85,7 +85,7 @@ export const vehicleClasses = pgTable(
   },
   () => [
     check("vehicle_classes_code", sql`code ~ '^[a-z][a-z0-9_]{1,23}$'`),
-    check("vehicle_classes_base", sql`base_vehicle in ('bicycle', 'motorcycle')`),
+    check("vehicle_classes_base", sql`base_vehicle in ('bicycle', 'motorcycle', 'car')`),
     check("vehicle_classes_services", sql`services <@ array['ride', 'courier', 'store']::text[]`),
   ]
 ).enableRLS();

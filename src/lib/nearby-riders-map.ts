@@ -26,7 +26,7 @@ const METERS_PER_DEG_LAT = 111_320;
 const OFFSET_MIN_M = 15;
 const OFFSET_MAX_M = 45;
 
-export type MapVehicle = "bicycle" | "motorcycle";
+export type MapVehicle = "bicycle" | "motorcycle" | "car";
 
 export interface NearbyRiderMarker {
   /** Opaque, stable for the day; never the rider's id. */
@@ -126,7 +126,7 @@ export function blurPosition(lat: number, lng: number, digest: Buffer) {
 }
 
 const mapVehicle = (v: string | null | undefined): MapVehicle | null =>
-  v === "bicycle" || v === "motorcycle" ? v : null;
+  v === "bicycle" || v === "motorcycle" || v === "car" ? v : null;
 
 /** One rider as a map marker (no id, name or exact position). */
 export function toMarker(r: MapCandidate, secret: string, now: number): NearbyRiderMarker {

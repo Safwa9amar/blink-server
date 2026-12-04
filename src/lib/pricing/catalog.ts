@@ -112,7 +112,7 @@ const FORMULA_SEED = {
   min_fare: 0,
   max_fare: 0,
   min_ride_km: 0.3,
-  speed_kmh: { bicycle: 14, motorcycle: 28 },
+  speed_kmh: { bicycle: 14, motorcycle: 28, car: 30 },
   stop_minutes: 3,
   boarding_minutes: 2,
 };
@@ -143,6 +143,8 @@ const fareFormula = z
       .object({
         bicycle: whole(SPEC.speed).default(FORMULA_SEED.speed_kmh.bicycle),
         motorcycle: whole(SPEC.speed).default(FORMULA_SEED.speed_kmh.motorcycle),
+        // Added with car rides: stored formulas have none, so default it.
+        car: whole(SPEC.speed).default(FORMULA_SEED.speed_kmh.car),
       })
       .strict()
       .default(FORMULA_SEED.speed_kmh),
@@ -265,7 +267,7 @@ export const PRICING_SCHEMAS = {
 export const PRICING_FIELDS: Record<PricingKey, PricingField[]> = {
   service_fee: [{ path: "amount", ...SPEC.serviceFee }],
   courier_fare: [...legFields("bicycle"), ...legFields("motorcycle"), { path: "extra_stop_fee", ...SPEC.extraStop }],
-  ride_fare: legFields("motorcycle"),
+  ride_fare: [...legFields("motorcycle"), ...legFields("car")],
   fare_multiplier: [{ path: "multiplier", ...SPEC.multiplier }],
   rider_commission_rate: [{ path: "rate", ...SPEC.riderCommission }],
   merchant_commission_rate: [{ path: "rate", ...SPEC.merchantCommission }],
@@ -284,6 +286,7 @@ export const PRICING_FIELDS: Record<PricingKey, PricingField[]> = {
     { path: "min_ride_km", ...SPEC.minRideKm },
     { path: "speed_kmh.bicycle", ...SPEC.speed },
     { path: "speed_kmh.motorcycle", ...SPEC.speed },
+    { path: "speed_kmh.car", ...SPEC.speed },
     { path: "stop_minutes", ...SPEC.stopMinutes },
     { path: "boarding_minutes", ...SPEC.boardingMinutes },
   ],
@@ -434,6 +437,8 @@ export const PRICING_SEEDS: { [K in PricingKey]: PricingValue<K> } = {
   ride_fare: {
     motorcycle: { base: 200, included_km: 3, per_km: 40, max_km: 40, per_minute: 0 },
     motorcycle_comfort: { base: 300, included_km: 3, per_km: 50, max_km: 40, per_minute: 0 },
+    // Car rides: a stored ride_fare without a `car` leg falls back to this seed (resolveClassLeg).
+    car: { base: 300, included_km: 3, per_km: 50, max_km: 60, per_minute: 0 },
   },
   fare_multiplier: { multiplier: 1 },
   rider_commission_rate: { rate: 0.15 },

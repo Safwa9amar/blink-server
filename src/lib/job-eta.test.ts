@@ -3,14 +3,15 @@ import { describe, it } from "node:test";
 import { jobBaseVehicle, jobDurationMinutes, jobSpeedKmh } from "./job-eta";
 import { SEED_FORMULA } from "./pricing/fare";
 
-const formula = { ...SEED_FORMULA, speed_kmh: { bicycle: 10, motorcycle: 30 }, stop_minutes: 5, boarding_minutes: 4 };
+const formula = { ...SEED_FORMULA, speed_kmh: { bicycle: 10, motorcycle: 30, car: 40 }, stop_minutes: 5, boarding_minutes: 4 };
 
 describe("job ETA from fare_formula", () => {
   it("resolves the base vehicle of a class code; unknown / null = motorcycle", () => {
     assert.equal(jobBaseVehicle("bicycle"), "bicycle");
     assert.equal(jobBaseVehicle("motorcycle_comfort"), "motorcycle");
     assert.equal(jobBaseVehicle(null), "motorcycle");
-    assert.equal(jobBaseVehicle("car"), "motorcycle");
+    assert.equal(jobBaseVehicle("car"), "car");
+    assert.equal(jobBaseVehicle("hovercraft"), "motorcycle");
     assert.equal(jobSpeedKmh(formula, "bicycle"), 10);
   });
 

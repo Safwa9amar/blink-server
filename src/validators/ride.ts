@@ -23,8 +23,8 @@ export const RIDE_CANCEL_REASONS = [
 
 /** A ride vehicle class code: `motorcycle` or any other enabled ride class (the quote lists the live ones). */
 const vehicle = z.string().regex(CLASS_CODE_RE);
-/** bicycle | motorcycle: the class's base vehicle. */
-const baseVehicle = z.enum(["bicycle", "motorcycle"]);
+/** bicycle | motorcycle | car: the class's base vehicle. */
+const baseVehicle = z.enum(["bicycle", "motorcycle", "car"]);
 
 const RideLatLngSchema = z.object({ lat, lng }).openapi("RideLatLng");
 
@@ -88,7 +88,7 @@ export const RideQuoteOptionSchema = z
     /** The vehicle class code (send it back as the request's vehicle_type). */
     vehicle_type: vehicle,
     vehicle_name: VehicleNameSchema,
-    /** bicycle | motorcycle: pick the icon from it. */
+    /** bicycle | motorcycle | car: pick the icon from it. */
     base_vehicle: baseVehicle,
     /** Fare before the coupon. */
     fare: z.number(),

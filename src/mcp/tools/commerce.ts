@@ -378,7 +378,7 @@ export const simulatePrice = defineTool({
     delivery_fee: z.number().nonnegative().optional().describe(`DZD, default ${SIM_DEFAULTS.delivery_fee}`),
     km: z.number().positive().max(500).optional().describe(`default ${SIM_DEFAULTS.km}`),
     stops: z.number().int().min(1).max(10).optional(),
-    vehicle: z.enum(["bicycle", "motorcycle"]).optional(),
+    vehicle: z.string().max(40).optional().describe("Vehicle class code, e.g. bicycle, motorcycle, car (default motorcycle)"),
     amount: z.number().positive().optional().describe(`DZD, default ${SIM_DEFAULTS.amount}`),
   },
   handler: async (a) => {

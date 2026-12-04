@@ -8,10 +8,13 @@ export const RiderCardSchema = z
     display_id: z.string().nullable(),
     name: z.string().nullable(),
     avatar: z.string().nullable(),
-    /** bicycle | motorcycle */
+    /** bicycle | motorcycle | car */
     vehicle_type: z.string().nullable(),
     vehicle_color: z.string().nullable(),
     plate: z.string().nullable(),
+    /** vehicles.brand / model — how a passenger spots the car. */
+    vehicle_brand: z.string().nullable(),
+    vehicle_model: z.string().nullable(),
     /** Orders this rider delivered. */
     deliveries: z.number().int(),
     /** Average of customers' ratings (1-5); null when unrated. */

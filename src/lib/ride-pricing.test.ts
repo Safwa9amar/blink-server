@@ -77,13 +77,17 @@ describe("rideRouteError / quoteRide", () => {
   it("prices a city ride with the same rules as rideFare", () => {
     assert.equal(rideRouteError(GRANDE_POSTE, HYDRA, RATES), null);
     const { distance_km, options } = quoteRide(GRANDE_POSTE, HYDRA, RATES);
-    assert.equal(options.length, 1);
+    assert.deepEqual(options.map((o) => o.vehicle_type), ["motorcycle", "car"]);
     const moto = options[0];
     assert.equal(moto.vehicle_type, "motorcycle");
     assert.equal(moto.available, true);
     assert.equal(moto.unavailable_reason, null);
     assert.equal(moto.fare, rideFare("motorcycle", distance_km, RATES));
     assert.equal(moto.duration_minutes, rideDuration("motorcycle", distance_km));
+    const car = options[1];
+    assert.equal(car.base_vehicle, "car");
+    assert.equal(car.fare, rideFare("car", distance_km, RATES));
+    assert.ok(car.fare > moto.fare);
   });
 });
 

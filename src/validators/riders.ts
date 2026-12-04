@@ -6,7 +6,7 @@ import { RiderProfileSchema, RiderVerificationStatusSchema, VehicleSchema } from
 // saved via PATCH /auth/profile.
 export const updateRiderProfileSchema = z
   .object({
-    vehicle_type: z.enum(["bicycle", "motorcycle"]).optional(),
+    vehicle_type: z.enum(["bicycle", "motorcycle", "car"]).optional(),
   })
   .openapi("UpdateRiderProfileBody");
 

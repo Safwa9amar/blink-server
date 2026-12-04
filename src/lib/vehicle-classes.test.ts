@@ -57,12 +57,12 @@ describe("stored fare values keep parsing (today's prices stay)", () => {
     assert.equal(VEHICLE_CLASS_SEEDS.find((c) => c.code === "motorcycle_comfort")!.enabled, false);
   });
 
-  it("quotes are unchanged: one ride option (motorcycle), courier bicycle + motorcycle", () => {
+  it("quotes: ride motorcycle + car, courier bicycle + motorcycle", () => {
     const a = { lat: 36.7731, lng: 3.0596 };
     const b = { lat: 36.7445, lng: 3.0283 };
     const legs = resolveClassLegs(defaults, [], "ride_fare", classes, {});
-    assert.deepEqual(legs.map((l) => l.cls.code), ["motorcycle"]);
-    assert.deepEqual(quoteRide(a, b, PRICING_SEEDS.ride_fare, 1, { classes: legs }).options.map((o) => o.vehicle_type), ["motorcycle"]);
+    assert.deepEqual(legs.map((l) => l.cls.code), ["motorcycle", "car"]);
+    assert.deepEqual(quoteRide(a, b, PRICING_SEEDS.ride_fare, 1, { classes: legs }).options.map((o) => o.vehicle_type), ["motorcycle", "car"]);
     const cl = resolveClassLegs(defaults, [], "courier_fare", classes, {});
     assert.deepEqual(quoteRoute(a, [b], PRICING_SEEDS.courier_fare, 1, { classes: cl }).options.map((o) => o.vehicle_type), ["bicycle", "motorcycle"]);
   });
@@ -70,7 +70,7 @@ describe("stored fare values keep parsing (today's prices stay)", () => {
   it("enabling comfort adds a ride option with its own fare", () => {
     const legs = resolveClassLegs(defaults, [], "ride_fare", comfortOn, {});
     const q = quoteRide({ lat: 36.7731, lng: 3.0596 }, { lat: 36.7213, lng: 3.1834 }, PRICING_SEEDS.ride_fare, 1, { classes: legs });
-    assert.deepEqual(q.options.map((o) => o.vehicle_type), ["motorcycle", "motorcycle_comfort"]);
+    assert.deepEqual(q.options.map((o) => o.vehicle_type), ["motorcycle", "motorcycle_comfort", "car"]);
     assert.ok(q.options[1].fare > q.options[0].fare);
     assert.equal(q.options[1].base_vehicle, "motorcycle");
   });
@@ -106,14 +106,14 @@ describe("per-class leg resolution", () => {
 
   it("a class with no leg anywhere has no price; archived / disabled / non-serving classes are not quoted", () => {
     assert.equal(resolveClassLeg(defaults, [], "ride_fare", "bicycle", ctx), null);
-    const archived = classes.map((c) => (c.code === "motorcycle" ? { ...c, archived: true } : c));
+    const archived = classes.map((c) => (c.code === "motorcycle" || c.code === "car" ? { ...c, archived: true } : c));
     assert.deepEqual(classesFor(archived, "ride").map((c) => c.code), []);
-    assert.deepEqual(classesFor(classes, "ride").map((c) => c.code), ["motorcycle"]);
-    assert.deepEqual(classesFor(classes, "ride", false).map((c) => c.code), ["motorcycle", "motorcycle_comfort"]);
+    assert.deepEqual(classesFor(classes, "ride").map((c) => c.code), ["motorcycle", "car"]);
+    assert.deepEqual(classesFor(classes, "ride", false).map((c) => c.code), ["motorcycle", "motorcycle_comfort", "car"]);
     assert.deepEqual(classesFor(classes, "store").map((c) => c.code), ["bicycle", "motorcycle"]);
     // an archived class's leg stored in an override is simply never asked for
     const stale = ov("s", "ride_fare", { motorcycle: leg(220), gone_class: leg(1) });
-    assert.deepEqual(resolveClassLegs(defaults, [stale], "ride_fare", classes, {}).map((l) => l.cls.code), ["motorcycle"]);
+    assert.deepEqual(resolveClassLegs(defaults, [stale], "ride_fare", classes, {}).map((l) => l.cls.code), ["motorcycle", "car"]);
   });
 
   it("a leg for a class that doesn't serve the key's service is rejected at save", () => {
@@ -176,6 +176,54 @@ describe("canTake matrix", () => {
     assert.deepEqual(pick(null), ["bike", "moto"]);
     assert.deepEqual(pick("bicycle"), ["bike", "moto"]);
     assert.deepEqual(pick("motorcycle"), ["moto"]);
+  });
+});
+
+describe("car rides", () => {
+  const rider = (vehicleType: string | null, vehicleClass: string | null = null) => ({ vehicleType, vehicleClass });
+
+  it("a car class goes to car drivers only", () => {
+    assert.equal(canTake("car", rider("car"), classes), true);
+    assert.equal(canTake("car", rider("car"), classes, { strict: true }), true);
+    assert.equal(canTake("car", rider("motorcycle"), classes, { strict: true }), false);
+    assert.equal(canTake("car", rider("bicycle"), classes), false);
+    assert.equal(canTake("car", rider(null), classes), false);
+  });
+
+  it("a car driver takes nothing but car jobs", () => {
+    for (const job of [null, "bicycle", "motorcycle", "motorcycle_comfort"]) {
+      assert.equal(canTake(job, rider("car"), classes), false, `${job}`);
+      assert.equal(riderCanTake(job, "car", classes), false, `${job} (legacy string)`);
+    }
+    assert.equal(rideRiderProblem({ ride: {} }, { vehicleType: "car", gender: null }, classes), "vehicle");
+  });
+
+  it("a car ride reaches car drivers (women only when asked), never motos", () => {
+    const o = { type: "ride", vehicle_type: "car", ride: {} };
+    assert.equal(rideRiderProblem(o, { vehicleType: "car", gender: null }, classes), null);
+    assert.equal(rideRiderProblem(o, { vehicleType: "motorcycle", gender: null }, classes), "vehicle");
+    assert.equal(rideRiderProblem({ ...o, ride: { female_rider_only: true } }, { vehicleType: "car", gender: "male" }, classes), "gender");
+    const near = [
+      { id: "moto", lat: 0, lng: 0, vehicleType: "motorcycle" },
+      { id: "car", lat: 0, lng: 0, vehicleType: "car" },
+    ];
+    const pick = (m: Record<string, unknown>) =>
+      pickOfferRecipients({ members: [{ id: "o", customer_id: "c", ...m }], near, skip: new Set(), busy: new Set(), classes });
+    assert.deepEqual(pick(o), ["car"]);
+    assert.deepEqual(pick({ type: "ride", vehicle_type: "motorcycle", ride: {} }), ["moto"]);
+    assert.deepEqual(pick({ type: "courier", vehicle_type: "motorcycle" }), ["moto"]);
+    assert.deepEqual(pick({ type: "merchant", vehicle_type: null }), ["moto"]);
+  });
+
+  it("the ride quote offers a car next to the moto, priced from its own leg", () => {
+    const legs = resolveClassLegs(defaults, [], "ride_fare", VEHICLE_CLASS_SEEDS, {});
+    assert.deepEqual(legs.map((l) => l.cls.code), ["motorcycle", "car"]);
+    const q = quoteRide({ lat: 36.7731, lng: 3.0596 }, { lat: 36.7213, lng: 3.1834 }, PRICING_SEEDS.ride_fare, 1, { classes: legs });
+    const car = q.options.find((o) => o.vehicle_type === "car")!;
+    assert.equal(car.base_vehicle, "car");
+    assert.ok(car.fare > q.options[0].fare);
+    // 30 km/h seed speed for cars; a stored formula without it defaults it
+    assert.equal(PRICING_SCHEMAS.fare_formula.parse({ speed_kmh: { bicycle: 14, motorcycle: 28 } }).speed_kmh.car, 30);
   });
 });
 
@@ -260,7 +308,7 @@ describe("catalog fields per class", () => {
     const ride = fieldsFor("ride_fare", comfortOn);
     assert.deepEqual(
       ride.map((f) => f.path),
-      ["motorcycle", "motorcycle_comfort"].flatMap((c) => ["base", "included_km", "per_km", "max_km", "per_minute"].map((p) => `${c}.${p}`))
+      ["motorcycle", "motorcycle_comfort", "car"].flatMap((c) => ["base", "included_km", "per_km", "max_km", "per_minute"].map((p) => `${c}.${p}`))
     );
     assert.ok(ride.every((f) => f.class === f.path.split(".")[0]));
     const courier = fieldsFor("courier_fare", comfortOn).map((f) => f.path);

@@ -7,10 +7,10 @@ import { LEG_SERVICE, legOf, PRICING_SEEDS, type LegKey } from "./catalog";
 import type { FareLeg } from "./fare";
 import { resolveFrom, type OverrideLike, type PricingContext } from "./resolve";
 
-export type BaseVehicle = "bicycle" | "motorcycle";
+export type BaseVehicle = "bicycle" | "motorcycle" | "car";
 export type ClassService = "ride" | "courier" | "store";
 export const CLASS_SERVICES: readonly ClassService[] = ["ride", "courier", "store"];
-export const BASE_VEHICLES: readonly BaseVehicle[] = ["bicycle", "motorcycle"];
+export const BASE_VEHICLES: readonly BaseVehicle[] = ["bicycle", "motorcycle", "car"];
 
 export type VehicleClass = {
   code: string;
@@ -32,6 +32,8 @@ export const VEHICLE_CLASS_SEEDS: VehicleClass[] = [
   { code: "motorcycle", names: { en: "Moto", fr: "Moto", ar: "دراجة نارية" }, base_vehicle: "motorcycle", services: ["ride", "courier", "store"], exclusive: false, enabled: true, sort_order: 2 },
   // Disabled until the app can show it; staff enable it after the app update.
   { code: "motorcycle_comfort", names: { en: "Moto Comfort", fr: "Moto Confort", ar: "دراجة نارية مريحة" }, base_vehicle: "motorcycle", services: ["ride"], exclusive: true, enabled: false, sort_order: 3 },
+  // Car rides (20261204120000_car_rides.sql): only car drivers take them, and car drivers take nothing else.
+  { code: "car", names: { en: "Car", fr: "Voiture", ar: "سيارة" }, base_vehicle: "car", services: ["ride"], exclusive: false, enabled: true, sort_order: 4 },
 ];
 
 /** Live classes serving `service`, in display order. `enabledOnly` = false includes disabled ones (staff views). */
@@ -43,7 +45,7 @@ export function classesFor(classes: readonly VehicleClass[], service: ClassServi
 
 /** The default class of a base vehicle (a rider without an explicit class). */
 export const defaultClassOf = (base: string | null | undefined): string | null =>
-  base === "bicycle" || base === "motorcycle" ? base : null;
+  base === "bicycle" || base === "motorcycle" || base === "car" ? base : null;
 
 /** The class code a rider works as: the assigned one, else the default of their base vehicle. */
 export function riderClassCode(rider: { vehicleType?: string | null; vehicleClass?: string | null }): string | null {
@@ -56,7 +58,9 @@ export function riderClassCode(rider: { vehicleType?: string | null; vehicleClas
  * and a bicycle-based one takes anyone. A null job class (a store order in
  * merchant mode, old rows) and any value no live class knows keep the legacy
  * rule: only `motorcycle` excludes bicycles. `strict` (rides) also refuses a
- * rider with an unknown vehicle, as rides always did.
+ * rider with an unknown vehicle, as rides always did. Cars are a fleet of
+ * their own: a car-based class goes to car drivers only, and a car driver
+ * takes nothing else (no courier, store or moto ride jobs).
  */
 export function canTake(
   jobClass: string | null | undefined,
@@ -64,9 +68,12 @@ export function canTake(
   classes: readonly Pick<VehicleClass, "code" | "base_vehicle" | "exclusive">[],
   opts: { strict?: boolean } = {}
 ): boolean {
-  if (jobClass == null) return !opts.strict || rider.vehicleType === "motorcycle";
+  const isCar = rider.vehicleType === "car";
+  if (jobClass == null) return !isCar && (!opts.strict || rider.vehicleType === "motorcycle");
   const cls = classes.find((c) => c.code === jobClass);
-  const base = cls?.base_vehicle ?? (jobClass === "motorcycle" ? "motorcycle" : null);
+  const base = cls?.base_vehicle ?? (jobClass === "motorcycle" ? "motorcycle" : jobClass === "car" ? "car" : null);
+  if (base === "car") return isCar && (!cls?.exclusive || riderClassCode(rider) === cls.code);
+  if (isCar) return false;
   if (cls?.exclusive) return riderClassCode(rider) === cls.code;
   if (base === "motorcycle") return opts.strict ? rider.vehicleType === "motorcycle" : rider.vehicleType !== "bicycle";
   return true;

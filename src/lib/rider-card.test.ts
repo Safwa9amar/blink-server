@@ -4,7 +4,7 @@ import { buildRiderCard, isActiveOrder, isActiveTrip, isLiveOrder } from "./ride
 
 const user = { first_name: "Dev", last_name: "Rider", profile_picture: "https://x/p.jpg", phone_number: "0555" };
 const profile = { rider_id: "BK-RR-100001", vehicle_type: "motorcycle" };
-const vehicle = { color: " Black ", license_plate: "23495 926 17" };
+const vehicle = { color: " Black ", license_plate: "23495 926 17", brand: "Renault", model: " Symbol " };
 
 describe("buildRiderCard", () => {
   it("profile + vehicle, phone only while active", () => {
@@ -16,6 +16,8 @@ describe("buildRiderCard", () => {
       vehicle_type: "motorcycle",
       vehicle_color: "Black",
       plate: "23495 926 17",
+      vehicle_brand: "Renault",
+      vehicle_model: "Symbol",
       deliveries: 122,
       rating: null,
       phone: "0555",
@@ -42,6 +44,8 @@ describe("buildRiderCard", () => {
       vehicle_type: null,
       vehicle_color: null,
       plate: null,
+      vehicle_brand: null,
+      vehicle_model: null,
       deliveries: 0,
       rating: null,
       phone: null,

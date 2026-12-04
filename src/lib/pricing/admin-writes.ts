@@ -384,7 +384,7 @@ export const CLASS_COLS = "code, names, base_vehicle, services, exclusive, enabl
 export type ClassRow = {
   code: string;
   names: { en: string; fr: string; ar: string };
-  base_vehicle: "bicycle" | "motorcycle";
+  base_vehicle: "bicycle" | "motorcycle" | "car";
   services: ("ride" | "courier" | "store")[];
   exclusive: boolean;
   enabled: boolean;
@@ -419,7 +419,7 @@ export async function classRow(code: string): Promise<ClassRow | null> {
 
 export type ClassPatch = {
   names?: { en: string; fr: string; ar: string };
-  base_vehicle?: "bicycle" | "motorcycle";
+  base_vehicle?: "bicycle" | "motorcycle" | "car";
   services?: ("ride" | "courier" | "store")[];
   exclusive?: boolean;
   enabled?: boolean;
