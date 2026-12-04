@@ -15811,51 +15811,40 @@
         ]
       },
       "PosVerifyOtpResponse": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/PosSignedInOutcome"
+          },
+          {
+            "$ref": "#/components/schemas/PosPickStoreOutcome"
+          },
+          {
+            "$ref": "#/components/schemas/PosOnboardingOutcome"
+          }
+        ]
+      },
+      "PosSignedInOutcome": {
         "type": "object",
         "properties": {
           "needs_store": {
-            "type": "boolean"
+            "type": "boolean",
+            "enum": [
+              false
+            ]
           },
-          "pick_token": {
-            "type": "string",
-            "description": "With needs_store: send to /pos/auth/select-store (5 min)"
-          },
-          "stores": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/PosStoreBrief"
-            }
+          "needs_onboarding": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
           },
           "tokens": {
             "$ref": "#/components/schemas/PosTokens"
           }
         },
         "required": [
-          "needs_store"
-        ]
-      },
-      "PosStoreBrief": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "logo": {
-            "type": "string",
-            "nullable": true
-          },
-          "status": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "id",
-          "name",
-          "logo",
-          "status"
+          "needs_store",
+          "tokens"
         ]
       },
       "PosTokens": {
@@ -15928,7 +15917,7 @@
           "store",
           "staff"
         ],
-        "description": "Without needs_store: the signed-in session"
+        "description": "The signed-in session"
       },
       "PosStaffBrief": {
         "type": "object",
@@ -15957,6 +15946,154 @@
           "manager",
           "cashier",
           "repair"
+        ]
+      },
+      "PosPickStoreOutcome": {
+        "type": "object",
+        "properties": {
+          "needs_store": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "needs_onboarding": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "pick_token": {
+            "type": "string",
+            "description": "Send to /pos/auth/select-store (5 min)"
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosStoreBrief"
+            }
+          }
+        },
+        "required": [
+          "needs_store",
+          "pick_token",
+          "stores"
+        ]
+      },
+      "PosStoreBrief": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "logo": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "logo",
+          "status"
+        ]
+      },
+      "PosOnboardingOutcome": {
+        "type": "object",
+        "properties": {
+          "needs_store": {
+            "type": "boolean",
+            "enum": [
+              false
+            ]
+          },
+          "needs_onboarding": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "onboarding_token": {
+            "type": "string",
+            "description": "Bearer for /pos/auth/onboarding* (60 min, renewed on every response); never grants till access"
+          },
+          "onboarding": {
+            "$ref": "#/components/schemas/PosOnboardingInfo"
+          }
+        },
+        "required": [
+          "needs_store",
+          "needs_onboarding",
+          "onboarding_token",
+          "onboarding"
+        ]
+      },
+      "PosOnboardingInfo": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "enum": [
+              "account",
+              "store",
+              "review"
+            ],
+            "description": "account: details form; store: create the first store; review: stores exist but none is active yet"
+          },
+          "account_exists": {
+            "type": "boolean",
+            "description": "A Blink account already exists for this identity (it only needs the merchant role)"
+          },
+          "prefill": {
+            "type": "object",
+            "properties": {
+              "first_name": {
+                "type": "string",
+                "nullable": true
+              },
+              "middle_name": {
+                "type": "string",
+                "nullable": true
+              },
+              "last_name": {
+                "type": "string",
+                "nullable": true
+              },
+              "email": {
+                "type": "string",
+                "nullable": true
+              },
+              "phone": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "first_name",
+              "middle_name",
+              "last_name",
+              "email",
+              "phone"
+            ]
+          },
+          "stores": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosStoreBrief"
+            }
+          }
+        },
+        "required": [
+          "step",
+          "account_exists",
+          "prefill",
+          "stores"
         ]
       },
       "PosVerifyOtpBody": {
@@ -15993,6 +16130,29 @@
           "pick_token",
           "store_id"
         ]
+      },
+      "PosOnboardingAccountBody": {
+        "type": "object",
+        "properties": {
+          "first_name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 50
+          },
+          "middle_name": {
+            "type": "string",
+            "maxLength": 50
+          },
+          "last_name": {
+            "type": "string",
+            "minLength": 2,
+            "maxLength": 50
+          },
+          "email": {
+            "type": "string",
+            "format": "email"
+          }
+        }
       },
       "PosHandoffBody": {
         "type": "object",
@@ -44196,16 +44356,6 @@
               }
             }
           },
-          "403": {
-            "description": "not_merchant / no_store / store_not_active",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
-                }
-              }
-            }
-          },
           "429": {
             "description": "Too many requests",
             "content": {
@@ -44289,6 +44439,334 @@
           },
           "503": {
             "description": "Service unavailable (or pos_not_configured)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/auth/oauth": {
+      "post": {
+        "operationId": "posOAuthSignIn",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosVerifyOtpResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable (or pos_not_configured)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/auth/onboarding": {
+      "get": {
+        "operationId": "posOnboardingState",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosVerifyOtpResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Onboarding token missing, invalid or expired (code: onboarding_expired)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/auth/onboarding/account": {
+      "post": {
+        "operationId": "posOnboardingAccount",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosOnboardingAccountBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosVerifyOtpResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Onboarding token missing, invalid or expired (code: onboarding_expired)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "email_in_use / phone_in_use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/auth/onboarding/uploads": {
+      "post": {
+        "operationId": "posOnboardingUpload",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MerchantUploadBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantUploadResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Onboarding token missing, invalid or expired (code: onboarding_expired)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "File too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/auth/onboarding/stores": {
+      "post": {
+        "operationId": "posOnboardingCreateStore",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMerchantStoreBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantStoreResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Onboarding token missing, invalid or expired (code: onboarding_expired)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service unavailable",
             "content": {
               "application/json": {
                 "schema": {
