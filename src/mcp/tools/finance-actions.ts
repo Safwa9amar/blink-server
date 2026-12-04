@@ -576,46 +576,7 @@ export const listCashOffers = defineTool({
   },
 });
 
-const FLEXY_COLS =
-  "id, store_id, merchant_id, kind, operator, mode, voucher_name, voucher_category, quantity, face_value, price, commission_pct, provider_amount, status, provider_status, error_code, error_message, created_at, settled_at";
-
-export const listFlexyOrders = defineTool({
-  name: "list_flexy_orders",
-  title: "List Flexy orders",
-  description:
-    "Blink POS Flexy top-up / voucher orders newest first (DZD): kind, operator, face value, merchant price, commission, Chargily cost, status, error. No customer phone, voucher serial or key. Filters: status, kind, merchant_id, store_id, dates.",
-  roles: [...ROLES],
-  input: {
-    status: z.enum(["pending", "sent", "failed", "rejected", "expired", "unknown", "refunded"]).optional(),
-    kind: z.enum(["topup", "voucher"]).optional(),
-    merchant_id: uuidField("Merchant user id").optional(),
-    store_id: uuidField("Store id").optional(),
-    created_from: createdFrom,
-    created_to: createdTo,
-    limit: limitField,
-    offset: offsetField,
-  },
-  handler: async (a) => {
-    const { offset, from, to } = page(a);
-    const r = dateRange(a.created_from, a.created_to);
-    let q = supabaseAdmin.from("flexy_orders").select(FLEXY_COLS, { count: "exact" });
-    if (a.status) q = q.eq("status", a.status);
-    if (a.kind) q = q.eq("kind", a.kind);
-    if (a.merchant_id) q = q.eq("merchant_id", a.merchant_id);
-    if (a.store_id) q = q.eq("store_id", a.store_id);
-    if (r.gte) q = q.gte("created_at", r.gte);
-    if (r.lt) q = q.lt("created_at", r.lt);
-    const { data, count } = must(await q.order("created_at", { ascending: false }).range(from, to));
-    const items = (data as unknown as Row[]).map((x) => ({
-      ...x,
-      face_value: num(x.face_value),
-      price: num(x.price),
-      commission_pct: num(x.commission_pct),
-      provider_amount: x.provider_amount == null ? null : num(x.provider_amount),
-    }));
-    return { data: { currency: "DZD", ...listResult(items, count, offset) }, rowCount: items.length };
-  },
-});
+// Flexy orders: see list_flexy_orders / get_flexy_order in ./pos.ts.
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export const FINANCE_ACTION_TOOLS: ToolDef<any>[] = [
@@ -634,5 +595,4 @@ export const FINANCE_ACTION_TOOLS: ToolDef<any>[] = [
   listPayments,
   getPayment,
   listCashOffers,
-  listFlexyOrders,
 ];

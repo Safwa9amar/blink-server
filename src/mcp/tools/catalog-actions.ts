@@ -40,7 +40,8 @@ type Row = Record<string, any>;
 const COMMERCE = ["commerce_admin"] as const;
 const READ_ROLES = ["commerce_admin", "ops_admin"] as const;
 /** requireStaffRole("ops_admin", "hr_admin") on the store review routes; hr_admin is left out of MCP. */
-const STORE_REVIEW_ROLES = ["ops_admin"] as const;
+// Mirrors routes/merchant/admin-review.ts (requireStaffRole("ops_admin", "hr_admin")).
+const STORE_REVIEW_ROLES = ["ops_admin", "hr_admin"] as const;
 
 const fullName = (u?: { first_name: string | null; last_name: string | null } | null) =>
   u ? [u.first_name, u.last_name].filter(Boolean).join(" ").trim() || null : null;

@@ -35,7 +35,8 @@ test("catalog action tools: registered, unique, short descriptions", () => {
 });
 
 test("catalog action tools: role gating", () => {
-  assert.equal(names("hr_admin").length, 0);
+  // Store review mirrors the route: ops_admin + hr_admin.
+  assert.deepEqual(names("hr_admin").sort(), ["review_store", "review_store_document"]);
   assert.equal(names("support_admin").length, 0);
   assert.equal(names("finance_admin").length, 0);
   assert.ok(names("commerce_admin").includes("review_catalog_item"));

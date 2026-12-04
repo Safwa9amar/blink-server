@@ -132,7 +132,6 @@ test("finance action tools: bad args rejected before any DB access", async () =>
     ["list_payments", { status: "refunded" }],
     ["list_payments", { provider: "paypal" }],
     ["get_payment", { payment_id: "x" }],
-    ["list_flexy_orders", { kind: "sim" }],
   ];
   for (const [name, args] of bad) {
     const res: any = await c.callTool({ name, arguments: args }).catch((e) => ({ isError: true, e }));
