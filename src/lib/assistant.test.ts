@@ -9,7 +9,7 @@ import {
   truncateToolResult,
   type AssistantEvent,
 } from "./assistant";
-import { ALL_TOOLS } from "../mcp/tools";
+import { ALL_TOOLS, READ_TOOLS } from "../mcp/tools";
 import { defineTool, toolsForRole, type McpContext, type StaffRole } from "../mcp/registry";
 
 const ctxFor = (role: StaffRole): McpContext => ({
@@ -27,7 +27,7 @@ test("every tool converts to an object JSON Schema (super_admin sees all)", () =
     assert.ok(t.description.length <= 300, `${t.name}: description is ${t.description.length} chars`);
   }
   const tools = buildAssistantTools("super_admin");
-  assert.equal(tools.length, ALL_TOOLS.length);
+  assert.equal(tools.length, READ_TOOLS.length);
   for (const t of tools) {
     assert.equal(t.type, "function");
     if (t.type !== "function") continue;
@@ -40,12 +40,12 @@ test("every tool converts to an object JSON Schema (super_admin sees all)", () =
 });
 
 test("buildAssistantTools filters by staff role", () => {
-  const all = ALL_TOOLS.map((t) => t.name).sort();
+  const all = READ_TOOLS.map((t) => t.name).sort();
   const sa = buildAssistantTools("super_admin").map((t) => (t.type === "function" ? t.function.name : ""));
   assert.deepEqual([...sa].sort(), all);
   for (const role of ["ops_admin", "finance_admin", "support_admin", "commerce_admin", "hr_admin"] as StaffRole[]) {
     const names = buildAssistantTools(role).map((t) => (t.type === "function" ? t.function.name : "")).sort();
-    assert.deepEqual(names, toolsForRole(ALL_TOOLS, role).map((t) => t.name).sort());
+    assert.deepEqual(names, toolsForRole(READ_TOOLS, role).map((t) => t.name).sort());
   }
 });
 

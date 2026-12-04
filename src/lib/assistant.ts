@@ -9,7 +9,7 @@ import type { AIProvider } from "./ai";
 import { MCP_INSTRUCTIONS } from "../mcp/server";
 import { auditToolCall } from "../mcp/audit";
 import { toolAllowed, toolsForRole, type McpContext, type StaffRole, type ToolDef } from "../mcp/registry";
-import { ALL_TOOLS } from "../mcp/tools";
+import { READ_TOOLS } from "../mcp/tools";
 
 export const DEFAULT_ASSISTANT_MODEL = "anthropic/claude-haiku-5.5";
 export const MAX_TOOL_ROUNDS = 8;
@@ -46,8 +46,9 @@ export function toolJsonSchema(def: Pick<ToolDef, "input">): Record<string, unkn
   return schema;
 }
 
-export function buildAssistantTools(role: StaffRole, tools: readonly ToolDef<any>[] = ALL_TOOLS): OpenAITool[] {
-  return toolsForRole(tools, role).map((def) => ({
+export function buildAssistantTools(role: StaffRole, tools: readonly ToolDef<any>[] = READ_TOOLS): OpenAITool[] {
+  // The assistant auto-runs tool calls, so it never gets write tools (MCP clients only).
+  return toolsForRole(tools, role).filter((def) => !def.write).map((def) => ({
     type: "function" as const,
     function: { name: def.name, description: def.description, parameters: toolJsonSchema(def) },
   }));
@@ -271,7 +272,7 @@ export interface RunTurnParams {
   locale?: AssistantLocale;
   emit: (e: AssistantEvent) => void;
   signal?: AbortSignal;
-  /** Test seam; defaults to ALL_TOOLS. */
+  /** Test seam; defaults to READ_TOOLS. Write tools are dropped regardless. */
   tools?: readonly ToolDef<any>[];
   now?: Date;
   /** Test seam; defaults to the DB-backed auditToolCall. */
@@ -281,7 +282,7 @@ export interface RunTurnParams {
 export async function runAssistantTurn(p: RunTurnParams): Promise<TurnResult> {
   const client = p.provider.getClient?.();
   if (!client) throw new AssistantError("provider_error", "This provider does not support the assistant.");
-  const allTools = p.tools ?? ALL_TOOLS;
+  const allTools = (p.tools ?? READ_TOOLS).filter((t) => !t.write);
   const oaTools = buildAssistantTools(p.ctx.staffRole, allTools);
   const name = [p.ctx.user.first_name, p.ctx.user.last_name].filter(Boolean).join(" ");
 
