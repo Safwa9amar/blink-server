@@ -7,6 +7,7 @@ import { normalizeStore, ownedStore, storeCustomerCounts, storeSalesStats } from
 const app = router();
 
 // ─── Merchant: update own store (settings, open/closed, hours, docs) ─
+// Delivery fee / minimum order / delivery time are Blink's, not the merchant's.
 const route = createRoute({
   method: "patch",
   path: "/stores/{id}",
@@ -53,16 +54,19 @@ app.openapi(route, async (c) => {
     review_note: _reviewNote,
     document_review: _documentReview,
     documents_status: _documentsStatus,
+    // Delivery settings are Blink's, set by staff — never the merchant's (the
+    // body schema dropped them; an older app or POS may still send them).
+    delivery_fee: _deliveryFee,
+    min_order: _minOrder,
+    delivery_time: _deliveryTime,
     ...patch
   } = { ...body } as Record<string, unknown>;
   if (body.category_slugs) patch.is_supermarket = marketplaceSlugs(body.category_slugs).includes("supermarket");
 
-  const { data, error } = await supabaseAdmin
-    .from("stores")
-    .update(patch)
-    .eq("id", id)
-    .select()
-    .single();
+  // Nothing left to write (e.g. an older client saving only its delivery tab): answer with the store as is.
+  const { data, error } = Object.keys(patch).length
+    ? await supabaseAdmin.from("stores").update(patch).eq("id", id).select().single()
+    : await supabaseAdmin.from("stores").select().eq("id", id).single();
 
   if (error || !data) {
     return c.json({ error: error?.message ?? "Store not found" }, 400);

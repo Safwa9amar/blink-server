@@ -73,9 +73,8 @@ export const updateMerchantStoreSchema = z
     is_open: z.boolean().optional(),
     manual_override: z.boolean().optional(),
     is_primary: z.boolean().optional(),
-    delivery_fee: z.number().nonnegative().optional(),
-    min_order: z.number().nonnegative().optional(),
-    delivery_time: z.string().nullable().optional(),
+    // delivery_fee / min_order / delivery_time are Blink's (staff set them from
+    // the dashboard): not accepted here, and stripped if an older client sends them.
     visibility: z.enum(["public", "private"]).optional().openapi({
       description: "private: the store card shows to everyone, its catalog only to members (store_customers)",
     }),

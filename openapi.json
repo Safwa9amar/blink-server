@@ -11522,18 +11522,6 @@
           "is_primary": {
             "type": "boolean"
           },
-          "delivery_fee": {
-            "type": "number",
-            "minimum": 0
-          },
-          "min_order": {
-            "type": "number",
-            "minimum": 0
-          },
-          "delivery_time": {
-            "type": "string",
-            "nullable": true
-          },
           "visibility": {
             "type": "string",
             "enum": [
