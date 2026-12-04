@@ -17201,7 +17201,7 @@
             "type": "number",
             "minimum": 0,
             "exclusiveMinimum": true,
-            "description": "Required (> 0): library products go live at once"
+            "description": "Required (> 0): the online price waits for staff review (suggested_price, pending)"
           },
           "pos_price": {
             "type": "number",
@@ -46691,7 +46691,7 @@
         },
         "responses": {
           "201": {
-            "description": "Added: live online with the library's content",
+            "description": "Added with the library's content; its online price waits for staff review",
             "content": {
               "application/json": {
                 "schema": {
