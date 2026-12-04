@@ -81,7 +81,7 @@ describe("pricing precision + field metadata", () => {
     const paths = (k: (typeof PRICING_KEYS)[number]) => PRICING_FIELDS[k].map((f) => f.path);
     assert.deepEqual(paths("service_fee"), ["amount"]);
     assert.deepEqual(paths("fare_multiplier"), ["multiplier"]);
-    assert.deepEqual(paths("ride_fare"), ["motorcycle.base", "motorcycle.included_km", "motorcycle.per_km", "motorcycle.max_km", "motorcycle.per_minute"]);
+    assert.deepEqual(paths("ride_fare"), ["motorcycle", "car"].flatMap((c) => ["base", "included_km", "per_km", "max_km", "per_minute"].map((p) => `${c}.${p}`)));
     assert.equal(PRICING_FIELDS.courier_fare.length, 11);
     assert.ok(paths("courier_fare").includes("bicycle.base") && paths("courier_fare").includes("extra_stop_fee"));
     const m = PRICING_FIELDS.merchant_commission_rate[0];

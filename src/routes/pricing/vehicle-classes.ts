@@ -35,7 +35,7 @@ const RESERVED_CODES = ["extra_stop_fee", "mode", "min_fee", "max_fee"];
 type Row = {
   code: string;
   names: { en: string; fr: string; ar: string };
-  base_vehicle: "bicycle" | "motorcycle";
+  base_vehicle: "bicycle" | "motorcycle" | "car";
   services: ("ride" | "courier" | "store")[];
   exclusive: boolean;
   enabled: boolean;

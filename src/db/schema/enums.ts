@@ -20,7 +20,7 @@ export const staffRole = pgEnum("staff_role", [
 ]);
 
 export const gender = pgEnum("gender", ["male", "female"]);
-export const vehicleType = pgEnum("vehicle_type", ["bicycle", "motorcycle"]);
+export const vehicleType = pgEnum("vehicle_type", ["bicycle", "motorcycle", "car"]);
 export const vehicleCategory = pgEnum("vehicle_category", ["standard", "electric", "hybrid"]);
 export const documentStatus = pgEnum("document_status", [
   "approved",

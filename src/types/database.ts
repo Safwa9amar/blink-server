@@ -9,7 +9,7 @@ export type NewsStatus = "published" | "scheduled" | "draft";
 
 export type UserRole = "customer" | "rider" | "merchant" | "agent" | "super_admin";
 export type Gender = "male" | "female";
-export type VehicleType = "bicycle" | "motorcycle";
+export type VehicleType = "bicycle" | "motorcycle" | "car";
 export type VehicleCategory = "standard" | "electric" | "hybrid";
 export type DocumentStatus = "approved" | "needs_update" | "pending" | "not_uploaded";
 export type TripStatus = "upcoming" | "completed" | "under_review" | "canceled";

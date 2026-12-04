@@ -586,6 +586,7 @@
             "enum": [
               "bicycle",
               "motorcycle",
+              "car",
               null
             ]
           },
@@ -1606,6 +1607,14 @@
             "type": "string",
             "nullable": true
           },
+          "vehicle_brand": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicle_model": {
+            "type": "string",
+            "nullable": true
+          },
           "deliveries": {
             "type": "integer"
           },
@@ -1647,6 +1656,8 @@
           "vehicle_type",
           "vehicle_color",
           "plate",
+          "vehicle_brand",
+          "vehicle_model",
           "deliveries",
           "rating",
           "phone",
@@ -4003,6 +4014,7 @@
             "enum": [
               "bicycle",
               "motorcycle",
+              "car",
               null
             ]
           },
@@ -4338,7 +4350,8 @@
             "type": "string",
             "enum": [
               "bicycle",
-              "motorcycle"
+              "motorcycle",
+              "car"
             ]
           },
           "fare": {
@@ -4923,7 +4936,8 @@
             "type": "string",
             "enum": [
               "bicycle",
-              "motorcycle"
+              "motorcycle",
+              "car"
             ]
           },
           "services": {
@@ -6674,7 +6688,8 @@
             "type": "string",
             "enum": [
               "bicycle",
-              "motorcycle"
+              "motorcycle",
+              "car"
             ]
           },
           "services": {
@@ -6746,7 +6761,8 @@
             "type": "string",
             "enum": [
               "bicycle",
-              "motorcycle"
+              "motorcycle",
+              "car"
             ]
           },
           "services": {
@@ -25463,7 +25479,8 @@
             "type": "string",
             "enum": [
               "bicycle",
-              "motorcycle"
+              "motorcycle",
+              "car"
             ]
           }
         }

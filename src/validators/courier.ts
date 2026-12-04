@@ -118,7 +118,8 @@ export const NearbyRiderMarkerSchema = z
     /** Rounded to ~100 m plus a small per-rider offset. */
     lat: z.number(),
     lng: z.number(),
-    vehicle_type: vehicle.nullable(),
+    /** bicycle | motorcycle | car (ride maps show car drivers). */
+    vehicle_type: z.enum(["bicycle", "motorcycle", "car"]).nullable(),
     /** Degrees clockwise from north; null when unknown (always, for now). */
     heading: z.number().nullable(),
   })

@@ -254,7 +254,7 @@ describe("the 6-step fare formula", () => {
     const f = PRICING_SEEDS.fare_formula;
     assert.deepEqual(
       { r: f.road_factor, s: f.rounding_step, m: f.rounding_mode, mf: f.min_fare, xf: f.max_fare, mk: f.min_ride_km, sp: f.speed_kmh, st: f.stop_minutes, b: f.boarding_minutes },
-      { r: 1.3, s: 10, m: "up", mf: 0, xf: 0, mk: 0.3, sp: { bicycle: 14, motorcycle: 28 }, st: 3, b: 2 }
+      { r: 1.3, s: 10, m: "up", mf: 0, xf: 0, mk: 0.3, sp: { bicycle: 14, motorcycle: 28, car: 30 }, st: 3, b: 2 }
     );
     assert.equal(rideDuration("motorcycle", 14), 32);
     const a = { lat: 36.7731, lng: 3.0596 };
@@ -327,7 +327,7 @@ describe("the 6-step fare formula", () => {
 describe("formula-driven durations, distances and ride limits", () => {
   const a = { lat: 36.7731, lng: 3.0596 };
   const b = { lat: 36.7445, lng: 3.0283 };
-  const formula = { ...PRICING_SEEDS.fare_formula, road_factor: 2, min_ride_km: 10, speed_kmh: { bicycle: 10, motorcycle: 20 }, boarding_minutes: 5 };
+  const formula = { ...PRICING_SEEDS.fare_formula, road_factor: 2, min_ride_km: 10, speed_kmh: { bicycle: 10, motorcycle: 20, car: 30 }, boarding_minutes: 5 };
 
   it("road factor, speed and boarding time come from the formula", () => {
     assert.ok(routeKm(a, [b], formula) > routeKm(a, [b]));

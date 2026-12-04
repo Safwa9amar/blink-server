@@ -154,7 +154,8 @@ describe("nearbyRidersMap", () => {
       rider({ id: "u-moto", km: 0.4, vehicle: "motorcycle" }),
       rider({ id: "u-bike", km: 0.2, vehicle: "bicycle" }),
       rider({ id: "u-none", km: 0.9, vehicle: null }),
-      rider({ id: "u-odd", km: 1.2, vehicle: "car" }),
+      rider({ id: "u-car", km: 1.2, vehicle: "car" }),
+      rider({ id: "u-odd", km: 1.3, vehicle: "truck" }),
     ];
     const markers = nearbyRidersMap(riders, { now: NOW, secret: SECRET, radiusKm: 15 });
     assert.deepEqual(
@@ -163,6 +164,7 @@ describe("nearbyRidersMap", () => {
         [riderMapToken("u-bike", SECRET, NOW), "bicycle", null],
         [riderMapToken("u-moto", SECRET, NOW), "motorcycle", null],
         [riderMapToken("u-none", SECRET, NOW), null, null],
+        [riderMapToken("u-car", SECRET, NOW), "car", null],
         [riderMapToken("u-odd", SECRET, NOW), null, null],
       ]
     );

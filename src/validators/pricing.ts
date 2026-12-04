@@ -77,7 +77,7 @@ export const VehicleClassView = z
   .object({
     code: z.string(),
     names: z.object({ en: z.string(), fr: z.string(), ar: z.string() }),
-    base_vehicle: z.enum(["bicycle", "motorcycle"]),
+    base_vehicle: z.enum(["bicycle", "motorcycle", "car"]),
     services: z.array(z.enum(["ride", "courier", "store"])),
     exclusive: z.boolean(),
     enabled: z.boolean(),
@@ -504,7 +504,7 @@ export const CreateVehicleClassBody = z
   .object({
     code: z.string().regex(CLASS_CODE_RE, "Lower-case letters, digits and _ (2–24 chars, starts with a letter)"),
     names: ClassNames,
-    base_vehicle: z.enum(["bicycle", "motorcycle"]),
+    base_vehicle: z.enum(["bicycle", "motorcycle", "car"]),
     services: ClassServices,
     exclusive: z.boolean().optional(),
     enabled: z.boolean().optional(),
@@ -515,7 +515,7 @@ export const CreateVehicleClassBody = z
 export const UpdateVehicleClassBody = z
   .object({
     names: ClassNames.optional(),
-    base_vehicle: z.enum(["bicycle", "motorcycle"]).optional(),
+    base_vehicle: z.enum(["bicycle", "motorcycle", "car"]).optional(),
     services: ClassServices.optional(),
     exclusive: z.boolean().optional(),
     enabled: z.boolean().optional(),

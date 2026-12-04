@@ -12,10 +12,13 @@ export interface RiderCard {
   display_id: string | null;
   name: string | null;
   avatar: string | null;
-  /** rider_profiles.vehicle_type: bicycle | motorcycle. */
+  /** rider_profiles.vehicle_type: bicycle | motorcycle | car. */
   vehicle_type: string | null;
   vehicle_color: string | null;
   plate: string | null;
+  /** vehicles.brand / model — how a passenger spots the car. */
+  vehicle_brand: string | null;
+  vehicle_model: string | null;
   /** Orders this rider delivered. */
   deliveries: number;
   /** Average of customers' ratings (1-5, one decimal); null when unrated. */
@@ -52,6 +55,8 @@ export function buildRiderCard(
     vehicle_type: text(rows.profile?.vehicle_type),
     vehicle_color: text(rows.vehicle?.color),
     plate: text(rows.vehicle?.license_plate),
+    vehicle_brand: text(rows.vehicle?.brand),
+    vehicle_model: text(rows.vehicle?.model),
     deliveries: rows.deliveries ?? 0,
     rating: rows.rating ?? null,
     phone: active ? text(u.phone_number) : null,

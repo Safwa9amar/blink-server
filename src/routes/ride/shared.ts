@@ -14,15 +14,16 @@ export const priceRideCoupon = priceCourierCoupon;
 
 /**
  * Free riders within the offer radius of `pickup` who can take a ride of each
- * offered class: a motorcycle (or, for an exclusive class like Comfort, a rider
- * of that class), and women only when `femaleRiderOnly`
+ * offered class: a motorcycle, a car for a car class (or, for an exclusive
+ * class like Comfort, a rider of that class), and women only when `femaleRiderOnly`
  * (src/lib/ride.ts riderCanTakeRide). `count(code)` is per class; the map shows
  * the riders able to take at least one of `codes`, so it only shows who could
  * take something offered.
  */
 export async function nearbyRideRiders(pickup: LatLng, femaleRiderOnly: boolean, codes: string[] = ["motorcycle"]) {
   const [free, classes] = await Promise.all([freeRidersNear(pickup), getVehicleClasses()]);
-  const motos = free.filter((p) => p.vehicle === "motorcycle");
+  // Rides go to motorcycles and cars (each class picks its own below).
+  const motos = free.filter((p) => p.vehicle === "motorcycle" || p.vehicle === "car");
   // Gender is only read when it matters.
   const { data: users } =
     femaleRiderOnly && motos.length

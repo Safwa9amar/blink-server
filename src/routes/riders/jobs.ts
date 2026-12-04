@@ -671,7 +671,7 @@ app.openapi(
           },
           await getVehicleClasses()
         );
-        if (problem === "vehicle") return c.json({ error: "This ride needs a motorcycle" }, 409);
+        if (problem === "vehicle") return c.json({ error: order.vehicle_type === "car" ? "This ride needs a car" : "This ride needs a motorcycle" }, 409);
         if (problem === "gender") return c.json({ error: "This passenger asked for a female rider" }, 409);
       }
     }

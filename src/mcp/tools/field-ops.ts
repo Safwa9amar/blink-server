@@ -146,7 +146,7 @@ export const listRiders = defineTool({
   roles: [...PEOPLE],
   input: {
     verification_status: z.enum(["not_submitted", "pending", "approved", "rejected"]).optional(),
-    vehicle_type: z.enum(["bicycle", "motorcycle"]).optional(),
+    vehicle_type: z.enum(["bicycle", "motorcycle", "car"]).optional(),
     available: z.boolean().optional().describe("Online/available flag"),
     q: z.string().max(80).optional().describe("Name or rider code"),
     limit: limitField,
