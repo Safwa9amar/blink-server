@@ -6,6 +6,7 @@ import {
   identityChanged,
   merchantWritableFields,
   newProductPriceError,
+  libraryAddPriceColumns,
   proposedPrice,
   resolveProductUpdate,
   resolveStaffProductReview,
@@ -417,5 +418,16 @@ describe("resolveStaffProductReview", () => {
   it("checks the note before the state", () => {
     const r = resolveStaffProductReview(staff({ suggestion_status: "accepted", suggested_price: 1 }), { suggestion_status: "rejected" });
     assert.ok(!r.ok && r.code === "note_required");
+  });
+});
+
+describe("libraryAddPriceColumns", () => {
+  it("never prices a library product live: a sent price is a pending suggestion", () => {
+    assert.deepEqual(libraryAddPriceColumns(250), { price: 0, blink_price: 0, suggested_price: 250, suggestion_status: "pending" });
+    assert.deepEqual(libraryAddPriceColumns(99.999), { price: 0, blink_price: 0, suggested_price: 100, suggestion_status: "pending" });
+  });
+  it("leaves a library product added without a price unpriced", () => {
+    assert.deepEqual(libraryAddPriceColumns(undefined), { price: 0, blink_price: 0 });
+    assert.deepEqual(libraryAddPriceColumns(0), { price: 0, blink_price: 0 });
   });
 });

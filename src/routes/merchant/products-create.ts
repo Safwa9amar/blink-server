@@ -1,6 +1,6 @@
 import { LIBRARY_COLUMNS, matchLibrary } from "../../lib/library-match";
 import { withoutPriceAttribution } from "../../lib/price-history";
-import { merchantWritableFields, newProductPriceError } from "../../lib/product-review";
+import { libraryAddPriceColumns, merchantWritableFields, newProductPriceError } from "../../lib/product-review";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import {
@@ -15,10 +15,10 @@ const app = router();
 
 // ─── Merchant: add a product (from the Blink Library or manual) ──────
 // Library products are approved at once with the library's content; the
-// merchant only sets stock, how it's sold and store category — the price comes
-// later (Pricing page, reviewed by staff) and until then customers can't see
-// it. A price sent by an older app goes live at once. Manual ones wait for
-// staff review.
+// merchant only sets stock, how it's sold and store category. The price is
+// never live on add: one sent with the product is a pending price suggestion
+// (staff review), otherwise it comes later on the Pricing page — until then
+// customers can't see it. Manual ones wait for staff review.
 const route = createRoute({
   method: "post",
   path: "/stores/{id}/products",
@@ -126,8 +126,12 @@ app.openapi(route, async (c) => {
   const { library_product_id: _lib, price: _price, confirm_manual: _confirm, ...fields } = body;
   const row = { ...base, ...merchantWritableFields(!!body.library_product_id, fields) } as Record<string, any>;
   const photos: string[] = row.photos ?? [];
-  // Absent only for a library product: no price yet, hidden from customers.
-  const price = body.price ?? 0;
+  // A library product is never priced live on add: a sent price is its first
+  // suggestion and waits for staff. A manual product's price is its reference
+  // (the whole product waits for review anyway).
+  const priceColumns = body.library_product_id
+    ? libraryAddPriceColumns(body.price)
+    : { price: body.price ?? 0, blink_price: body.price ?? 0 };
 
   const { data, error } = await supabaseAdmin
     .from("store_products")
@@ -135,8 +139,7 @@ app.openapi(route, async (c) => {
       ...row,
       store_id: storeId,
       image: photos[0] ?? "",
-      price,
-      blink_price: price,
+      ...priceColumns,
       price_update_source: "created" as const,
       price_updated_by: user.id,
     })

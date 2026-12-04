@@ -125,8 +125,8 @@ export function merchantWritableFields(
  * Why a new product's price is refused, or null. A manual product needs a
  * price > 0 (it becomes Blink's reference). A library product may come
  * without one (it's priced later on the Pricing page and stays hidden from
- * customers until then); a price that IS sent (older apps) goes live at once,
- * so it must be > 0.
+ * customers until then); a price that IS sent must be > 0 and goes to staff
+ * review (`libraryAddPriceColumns`).
  */
 export function newProductPriceError(fromLibrary: boolean, price: number | undefined): string | null {
   if (fromLibrary && price === undefined) return null;
@@ -136,7 +136,23 @@ export function newProductPriceError(fromLibrary: boolean, price: number | undef
     : "price must be greater than 0 for manual products";
 }
 
-const CONTENT_FIELDS = ["title", "description", "photos", "brand", "barcode", "category", "unit"] as const;
+/**
+ * The price columns of a product added from the Blink Library. It is never
+ * priced live on add: the product starts unpriced (hidden from customers) and a
+ * price sent with it is its first price suggestion, which always waits for staff
+ * — on acceptance it becomes the live price and Blink's reference.
+ */
+export function libraryAddPriceColumns(price: number | undefined): {
+  price: 0;
+  blink_price: 0;
+  suggested_price?: number;
+  suggestion_status?: "pending";
+} {
+  if (price === undefined || !(price > 0)) return { price: 0, blink_price: 0 };
+  return { price: 0, blink_price: 0, suggested_price: Math.round(price * 100) / 100, suggestion_status: "pending" };
+}
+
+const CONTENT_FIELDS =["title", "description", "photos", "brand", "barcode", "category", "unit"] as const;
 /** What identifies a product to a customer: changing one re-reviews an approved manual product. */
 const IDENTITY_FIELDS = ["title", "photos", "brand", "barcode"] as const;
 

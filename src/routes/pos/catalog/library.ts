@@ -1,10 +1,11 @@
 // /pos/catalog/library — product discovery over the Blink Library (replaces the
 // safwanPos AI + Google-images scraper). "Add to my store" follows the library
-// add rules of POST /merchant/stores/{id}/products: the product goes live
-// (approved) with the library's content; the merchant sets prices, stock, category.
+// add rules of POST /merchant/stores/{id}/products: the product is approved
+// with the library's content, its online price waits for staff review; the
+// merchant sets prices, stock, category.
 import { normalizeBarcodes, searchTerm } from "../../../lib/pos-catalog";
 import { searchLibrary } from "../../../lib/library-match";
-import { merchantWritableFields } from "../../../lib/product-review";
+import { libraryAddPriceColumns, merchantWritableFields } from "../../../lib/product-review";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router, z } from "../../../openapi";
@@ -79,7 +80,7 @@ app.openapi(
       body: { ...json(posLibraryAddSchema), required: true },
     },
     responses: {
-      201: json(PosProductResponse, "Added: live online with the library's content"),
+      201: json(PosProductResponse, "Added with the library's content; its online price waits for staff review"),
       400: json(PosCatalogError, "Already in this store"),
       404: errorResponses[404],
       ...common,
@@ -131,8 +132,8 @@ app.openapi(
         library_product_id: lib.id,
         sold_by: lib.sold_by,
         review_status: "approved" as const,
-        price: body.online_price,
-        blink_price: body.online_price,
+        // The online price waits for staff review (hidden from customers until accepted).
+        ...libraryAddPriceColumns(body.online_price),
         price_update_source: "created" as const,
         price_updated_by: c.get("userId"),
         pos_price: body.pos_price ?? null,

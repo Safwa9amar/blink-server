@@ -202,7 +202,7 @@ export const PosLibraryListResponse = z
   .openapi("PosLibraryListResponse");
 export const posLibraryAddSchema = z
   .object({
-    online_price: z.number().positive().openapi({ description: "Required (> 0): library products go live at once" }),
+    online_price: z.number().positive().openapi({ description: "Required (> 0): the online price waits for staff review (suggested_price, pending)" }),
     pos_price: z.number().nonnegative().optional(),
     cost_price: z.number().nonnegative().nullable().optional(),
     stock: z.number().nonnegative().optional(),
