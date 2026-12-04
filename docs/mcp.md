@@ -178,12 +178,13 @@ Money is DZD. Lists return `{ items, total, next_offset }`, newest first, `limit
 
 Built with `defineWriteTool` (`src/mcp/registry.ts`). Every write tool:
 
-- is a **dry run unless `confirm: true`**: the first call returns `{ dry_run: true, current, would, side_effects }` and changes nothing. Clients should show that to the person and only confirm after they agree;
-- requires a **`reason`** (3–240 chars), stored with the call in `staff_mcp_audit`;
+- is a **dry run unless `confirm: true`**: the first call returns `{ dry_run: true, current, would, side_effects, confirm_token }` and changes nothing. Clients should show that to the person and only confirm after they agree;
+- applies only with **`confirm: true` + that `confirm_token`**. The token is a hash of the tool, the caller, the arguments (minus `reason`) and the full preview; on confirm the server re-runs the preview and refuses if anything moved since the dry run (someone else's edit, a re-uploaded document, a new draft, different arguments). The fresh preview is handed to `apply` as its compare-and-set guard;
+- requires a **`reason`** (3–240 chars), stored with the call in `staff_mcp_audit`. `reason`, `confirm` and `confirm_token` are reserved: a tool's own text (e.g. a merchant-facing rejection) uses another name such as `rejection_reason` or `note`;
 - runs the **same lib function as the dashboard/admin route** (the route handlers now call these too), so validation, ledger/audit rows, notifications and cache invalidation are identical;
 - re-validates on apply (state may have moved since the preview) and acts as the calling staff member;
 - is annotated `readOnlyHint: false` (+ `destructiveHint` for money, rejections, deletes, publishing);
-- counts against a separate budget of **20 applied writes per minute** per token;
+- counts against a separate budget of **10 applied writes per minute** per token and server instance (~20 across both Render instances), and its audit row is written synchronously;
 - is **never given to the dashboard assistant** (it auto-runs tools; it gets `READ_TOOLS`).
 
 **Kill switch:** set `MCP_WRITES=off` on the server to hide every write tool; reads keep working.
