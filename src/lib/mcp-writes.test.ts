@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { defineTool, defineWriteTool, writesEnabled, type McpContext, type StaffRole } from "../mcp/registry";
+import { confirmTokenFor, defineTool, defineWriteTool, stableStringify, writesEnabled, type McpContext, type StaffRole } from "../mcp/registry";
 import { buildMcpServer } from "../mcp/server";
 import { ALL_TOOLS, READ_TOOLS } from "../mcp/tools";
 import { buildAssistantTools } from "./assistant";
@@ -13,7 +13,7 @@ function ctx(role: StaffRole): McpContext {
 }
 
 function fakeWrite() {
-  const calls = { preview: 0, apply: 0 };
+  const calls = { preview: 0, apply: 0, value: 1 };
   const tool = defineWriteTool({
     name: "fake_write",
     title: "Fake write",
@@ -23,10 +23,11 @@ function fakeWrite() {
     input: { thing_id: z.string().uuid() },
     preview: async (a) => {
       calls.preview++;
-      return { current: { thing_id: a.thing_id, value: 1 }, would: { value: 2 } };
+      return { current: { thing_id: a.thing_id, value: calls.value }, would: { value: 2 } };
     },
-    apply: async (a) => {
+    apply: async (a, _ctx, preview) => {
       calls.apply++;
+      assert.deepEqual((preview as any).current.value, calls.value, "apply gets the fresh preview");
       return { data: { thing_id: a.thing_id, value: 2, reason: a.reason }, rowCount: 1 };
     },
   });
@@ -44,20 +45,73 @@ async function connect(role: StaffRole, tools: any[]) {
 
 const ID = "11111111-1111-4111-8111-111111111111";
 
-test("write tool: dry-run by default, applies only with confirm=true", async () => {
+test("write tool: dry-run by default, applies only with confirm=true + the dry run's token", async () => {
   const { tool, read, calls } = fakeWrite();
   const c = await connect("ops_admin", [tool, read]);
   const dry: any = await c.callTool({ name: "fake_write", arguments: { thing_id: ID, reason: "ticket 42" } });
   assert.ok(!dry.isError);
   assert.equal(dry.structuredContent.dry_run, true);
   assert.deepEqual(dry.structuredContent.would, { value: 2 });
-  assert.deepEqual(calls, { preview: 1, apply: 0 });
+  const token = dry.structuredContent.confirm_token;
+  assert.match(token, /^[0-9a-f]{24}$/);
+  assert.equal(calls.apply, 0);
 
-  const done: any = await c.callTool({ name: "fake_write", arguments: { thing_id: ID, reason: "ticket 42", confirm: true } });
+  // confirm without a token: refused, nothing applied
+  const noTok: any = await c.callTool({ name: "fake_write", arguments: { thing_id: ID, reason: "ticket 42", confirm: true } });
+  assert.ok(noTok.isError);
+  assert.equal(calls.apply, 0);
+
+  // a different reason is fine (not part of the binding)
+  const done: any = await c.callTool({ name: "fake_write", arguments: { thing_id: ID, reason: "ticket 42 (ok'd)", confirm: true, confirm_token: token } });
+  assert.ok(!done.isError, JSON.stringify(done.content));
   assert.equal(done.structuredContent.applied, true);
-  assert.equal(done.structuredContent.reason, "ticket 42");
-  assert.deepEqual(calls, { preview: 1, apply: 1 });
+  assert.equal(calls.apply, 1);
   await c.close();
+});
+
+test("write tool: token refuses changed state, other args, other callers", async () => {
+  const { tool, calls } = fakeWrite();
+  const c = await connect("ops_admin", [tool]);
+  const dry: any = await c.callTool({ name: "fake_write", arguments: { thing_id: ID, reason: "ticket 42" } });
+  const token = dry.structuredContent.confirm_token;
+
+  const otherArgs: any = await c.callTool({
+    name: "fake_write",
+    arguments: { thing_id: "22222222-2222-4222-8222-222222222222", reason: "ticket 42", confirm: true, confirm_token: token },
+  });
+  assert.ok(otherArgs.isError);
+
+  calls.value = 5; // someone changed the thing since the dry run
+  const stale: any = await c.callTool({ name: "fake_write", arguments: { thing_id: ID, reason: "ticket 42", confirm: true, confirm_token: token } });
+  assert.ok(stale.isError);
+  assert.match(stale.content[0].text, /changed since that dry run/);
+  assert.equal(calls.apply, 0);
+  await c.close();
+
+  const p = { current: { a: 1 } };
+  assert.notEqual(confirmTokenFor("t", "u1", { x: 1 }, p), confirmTokenFor("t", "u2", { x: 1 }, p));
+  assert.equal(confirmTokenFor("t", "u1", { x: 1, reason: "a", confirm: true }, p), confirmTokenFor("t", "u1", { x: 1, reason: "b" }, p));
+});
+
+test("stableStringify sorts keys and drops undefined", () => {
+  assert.equal(stableStringify({ b: 1, a: [{ d: 2, c: undefined }] }), '{"a":[{"d":2}],"b":1}');
+  assert.equal(stableStringify({ a: 1, b: 2 }), stableStringify({ b: 2, a: 1 }));
+});
+
+test("defineWriteTool refuses tool inputs named reason/confirm/confirm_token", () => {
+  assert.throws(
+    () =>
+      defineWriteTool({
+        name: "bad",
+        title: "Bad",
+        description: "x",
+        roles: ["ops_admin"],
+        input: { reason: z.string() },
+        preview: async () => ({}),
+        apply: async () => ({ data: {} }),
+      }),
+    /reserved/
+  );
 });
 
 test("write tool: reason is required", async () => {
@@ -77,7 +131,7 @@ test("write tool: annotations, role gate, description suffix", async () => {
   assert.equal(w.annotations?.readOnlyHint, false);
   assert.equal(w.annotations?.destructiveHint, true);
   assert.match(w.description ?? "", /Dry-run unless confirm=true/);
-  assert.deepEqual(Object.keys((w.inputSchema as any).properties).sort(), ["confirm", "reason", "thing_id"]);
+  assert.deepEqual(Object.keys((w.inputSchema as any).properties).sort(), ["confirm", "confirm_token", "reason", "thing_id"]);
   await ops.close();
   const hr = await connect("hr_admin", [tool, read]);
   assert.deepEqual((await hr.listTools()).tools.map((t) => t.name), ["fake_read"]);
@@ -110,7 +164,7 @@ test("assistant never gets write tools", () => {
 test("every real write tool: explicit roles, reason + confirm inputs, short description", () => {
   for (const t of ALL_TOOLS.filter((x) => x.write)) {
     assert.ok(t.roles && t.roles.length > 0, `${t.name}: write tools must list roles`);
-    assert.ok("reason" in t.input && "confirm" in t.input, `${t.name}: build it with defineWriteTool`);
+    assert.ok("reason" in t.input && "confirm" in t.input && "confirm_token" in t.input, `${t.name}: build it with defineWriteTool`);
     assert.ok(t.description.length <= 300, `${t.name}: description is ${t.description.length} chars`);
   }
 });

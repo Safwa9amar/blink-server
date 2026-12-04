@@ -417,28 +417,28 @@ const reviewStoreDocument = defineWriteTool({
   name: "review_store_document",
   title: "Review store document",
   description:
-    "Verify or reject one store document (commercial register front/back, NIF, NIS) as currently uploaded. Rejecting needs a reason. Notifies the owner of a rejection, and when every required document becomes verified.",
+    "Verify or reject one store document (commercial register front/back, NIF, NIS) as currently uploaded. Rejecting needs a rejection_reason. Notifies the owner of a rejection, and when every required document becomes verified.",
   roles: [...STORE_REVIEW_ROLES],
   destructive: true,
   input: {
     store_id: uuidField("Store id"),
     document: z.enum(STORE_DOC_KEYS),
     verdict: z.enum(["verified", "rejected"]),
-    reason: z.string().trim().max(300).optional().describe("Shown to the merchant. Required to reject."),
+    rejection_reason: z.string().trim().max(300).optional().describe("Shown to the merchant. Required to reject."),
   },
   preview: async (a, ctx) => {
-    const body = { document: a.document, status: a.verdict, reason: a.reason };
+    const body = { document: a.document, status: a.verdict, reason: a.rejection_reason };
     const plan = await planDocumentReview(ctx.user.id, a.store_id, body);
     if (!plan.ok) refuse(plan);
     const b = plan.before;
     return {
       current: { store: b.name, documents: documentsStatus(b.documents, b.document_review) },
-      would: plan.review ? { [a.document]: a.verdict, reason: a.verdict === "rejected" ? a.reason : null } : { change: "nothing (same verdict already recorded)" },
+      would: plan.review ? { [a.document]: a.verdict, rejection_reason: a.verdict === "rejected" ? a.rejection_reason : null } : { change: "nothing (same verdict already recorded)" },
       side_effects: plan.review && plan.notify && b.owner_id ? [`notifies the store owner (${plan.notify})`] : [],
     };
   },
   apply: async (a, ctx) => {
-    const r = await applyDocumentReview(ctx.user.id, a.store_id, { document: a.document, status: a.verdict, reason: a.reason });
+    const r = await applyDocumentReview(ctx.user.id, a.store_id, { document: a.document, status: a.verdict, reason: a.rejection_reason });
     if (!r.ok) refuse(r);
     return {
       data: { changed: r.changed, store: storeSummary(r.store), documents: r.store.documents_status },

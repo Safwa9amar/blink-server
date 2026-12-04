@@ -1,6 +1,6 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { RateLimiter } from "../lib/mcp-util";
-import { auditToolCall } from "./audit";
+import { auditToolCall, auditToolCallAwait } from "./audit";
 import { toolAllowed, toolsForRole, writesEnabled, type McpContext, type ToolDef } from "./registry";
 import { ALL_TOOLS } from "./tools";
 import { VERSION } from "./version";
@@ -17,11 +17,18 @@ Lists return newest first with limit (max 50) and offset/next_offset paging. Use
 const MAX_CALLS_PER_MIN = 120;
 const limiter = new RateLimiter(MAX_CALLS_PER_MIN, 60_000);
 // Applied writes (confirm=true) get their own, much tighter budget.
-const MAX_WRITES_PER_MIN = 20;
+// Per instance (in-memory); with both Render instances the effective cap is ~2x.
+const MAX_WRITES_PER_MIN = 10;
 const writeLimiter = new RateLimiter(MAX_WRITES_PER_MIN, 60_000);
 
 function text(obj: unknown, isError = false) {
   return { content: [{ type: "text" as const, text: JSON.stringify(obj) }], ...(isError ? { isError: true } : {}) };
+}
+
+function availableTo(roles: readonly string[] | undefined): string {
+  if (!roles) return "";
+  const rest = roles.filter((r) => r !== "super_admin");
+  return rest.length ? ` Available to: super_admin, ${rest.join(", ")}.` : " Available to: super_admin only.";
 }
 
 /** Build an McpServer exposing only the tools `ctx.staffRole` may use. */
@@ -34,7 +41,7 @@ export function buildMcpServer(ctx: McpContext, tools: readonly ToolDef<any>[] =
       tool.name,
       {
         title: tool.title,
-        description: `${tool.description}${tool.roles ? ` Available to: super_admin, ${tool.roles.join(", ")}.` : ""}`,
+        description: `${tool.description}${availableTo(tool.roles)}`,
         inputSchema: tool.input,
         annotations: tool.write
           ? { readOnlyHint: false, destructiveHint: tool.write.destructive, idempotentHint: tool.write.idempotent, openWorldHint: false }
@@ -42,8 +49,12 @@ export function buildMcpServer(ctx: McpContext, tools: readonly ToolDef<any>[] =
       },
       async (args: Record<string, unknown>) => {
         const started = performance.now();
-        const done = (ok: boolean, extra: { error?: string; rowCount?: number } = {}) =>
-          auditToolCall(ctx, { tool: tool.name, args, ok, durationMs: performance.now() - started, ...extra });
+        const applying = Boolean(tool.write) && (args as { confirm?: unknown }).confirm === true;
+        // Applied writes are audited synchronously; everything else fire-and-forget.
+        const done = (ok: boolean, extra: { error?: string; rowCount?: number } = {}) => {
+          const e = { tool: tool.name, args, ok, durationMs: performance.now() - started, ...extra };
+          return applying ? auditToolCallAwait(ctx, e) : (auditToolCall(ctx, e), Promise.resolve());
+        };
 
         // Re-check (defence in depth — the tool is only registered when allowed).
         if (!toolAllowed(tool, ctx.staffRole)) {
@@ -55,17 +66,17 @@ export function buildMcpServer(ctx: McpContext, tools: readonly ToolDef<any>[] =
           done(false, { error: "rate_limited" });
           return text({ error: `Rate limit: max ${MAX_CALLS_PER_MIN} tool calls per minute. Slow down and retry.` }, true);
         }
-        if (tool.write && (args as { confirm?: unknown }).confirm === true && !writeLimiter.take(key)) {
+        if (applying && !writeLimiter.take(key)) {
           done(false, { error: "write_rate_limited" });
           return text({ error: `Rate limit: max ${MAX_WRITES_PER_MIN} applied writes per minute. Slow down and retry.` }, true);
         }
         try {
           const res = await tool.handler(args, ctx);
-          done(true, { rowCount: res.rowCount });
+          await done(true, { rowCount: res.rowCount });
           return { ...text(res.data), structuredContent: res.data };
         } catch (err) {
           const message = err instanceof Error ? err.message : String(err);
-          done(false, { error: message });
+          await done(false, { error: message });
           return text({ error: message }, true);
         }
       }

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import type { StaffRole } from "../middleware/staff-roles";
 
@@ -46,9 +47,21 @@ export const reasonField = z
 export const confirmField = z
   .boolean()
   .optional()
-  .describe("Omit/false = DRY RUN: nothing changes, returns what would change. true = apply. Dry-run first, then confirm.");
+  .describe("Omit/false = DRY RUN: nothing changes, returns what would change + a confirm_token. true = apply (needs confirm_token).");
+export const confirmTokenField = z
+  .string()
+  .max(64)
+  .optional()
+  .describe("With confirm=true: the confirm_token from the dry run of this exact call.");
 
-type WriteShape<S extends z.ZodRawShape> = S & { reason: typeof reasonField; confirm: typeof confirmField };
+/** Input names the framework owns; a tool may not declare them itself. */
+export const RESERVED_WRITE_INPUTS = ["reason", "confirm", "confirm_token"] as const;
+
+type WriteShape<S extends z.ZodRawShape> = S & {
+  reason: typeof reasonField;
+  confirm: typeof confirmField;
+  confirm_token: typeof confirmTokenField;
+};
 type WriteArgs<S extends z.ZodRawShape> = z.infer<z.ZodObject<S>> & { reason: string };
 
 export interface WriteToolDef<S extends z.ZodRawShape> {
@@ -69,15 +82,45 @@ export interface WriteToolDef<S extends z.ZodRawShape> {
    * would change, e.g. { current: {...}, would: {...}, side_effects: ["notifies the rider"] }.
    */
   preview: (args: WriteArgs<S>, ctx: McpContext) => Promise<Record<string, unknown>>;
-  /** Perform the change. Must re-validate (state may have moved since the preview). */
-  apply: (args: WriteArgs<S>, ctx: McpContext) => Promise<ToolResult>;
+  /**
+   * Perform the change. The framework has just re-run `preview` and checked it
+   * still matches what the caller confirmed; that fresh preview is passed in so
+   * apply can use its values (versions, updated_at, paths) as compare-and-set
+   * guards. The underlying write must still be conditional where it can be.
+   */
+  apply: (args: WriteArgs<S>, ctx: McpContext, preview: Record<string, unknown>) => Promise<ToolResult>;
 }
 
 const DRY_RUN_SUFFIX = " Dry-run unless confirm=true.";
 
-/** A mutating tool: dry-run by default, applies only with `confirm: true`. */
+/** JSON with object keys sorted, so equal values always hash the same. */
+export function stableStringify(v: unknown): string {
+  if (v === undefined) return "null";
+  if (v === null || typeof v !== "object") return JSON.stringify(v);
+  if (Array.isArray(v)) return `[${v.map(stableStringify).join(",")}]`;
+  const o = v as Record<string, unknown>;
+  return `{${Object.keys(o)
+    .filter((k) => o[k] !== undefined)
+    .sort()
+    .map((k) => `${JSON.stringify(k)}:${stableStringify(o[k])}`)
+    .join(",")}}`;
+}
+
+/**
+ * Binds a confirm to the dry run the caller saw: same tool, same caller, same
+ * arguments (minus reason/confirm) and the same preview. If anything moved in
+ * between (state or args) the token no longer matches and nothing is applied.
+ */
+export function confirmTokenFor(tool: string, userId: string, args: Record<string, unknown>, preview: Record<string, unknown>): string {
+  const rest = Object.fromEntries(Object.entries(args).filter(([k]) => !(RESERVED_WRITE_INPUTS as readonly string[]).includes(k)));
+  return createHash("sha256").update(stableStringify({ tool, userId, args: rest, preview })).digest("hex").slice(0, 24);
+}
+
+/** A mutating tool: dry-run by default, applies only with `confirm: true` + the dry run's token. */
 export function defineWriteTool<S extends z.ZodRawShape>(def: WriteToolDef<S>): ToolDef<WriteShape<S>> {
-  const input = { ...def.input, reason: reasonField, confirm: confirmField } as WriteShape<S>;
+  const clash = RESERVED_WRITE_INPUTS.filter((k) => k in def.input);
+  if (clash.length) throw new Error(`${def.name}: input name(s) ${clash.join(", ")} are reserved by defineWriteTool; rename them`);
+  const input = { ...def.input, reason: reasonField, confirm: confirmField, confirm_token: confirmTokenField } as WriteShape<S>;
   return {
     name: def.name,
     title: def.title,
@@ -86,15 +129,29 @@ export function defineWriteTool<S extends z.ZodRawShape>(def: WriteToolDef<S>): 
     roles: def.roles,
     write: { destructive: def.destructive ?? false, idempotent: def.idempotent ?? false },
     handler: async (args, ctx) => {
-      const a = args as WriteArgs<S> & { confirm?: boolean };
+      const a = args as WriteArgs<S> & { confirm?: boolean; confirm_token?: string };
+      const preview = await def.preview(a, ctx);
+      const token = confirmTokenFor(def.name, ctx.user.id, a as Record<string, unknown>, preview);
       if (a.confirm !== true) {
-        const preview = await def.preview(a, ctx);
         return {
-          data: { dry_run: true, ...preview, next: "Nothing changed. Show this to the user; call again with confirm: true to apply." },
+          data: {
+            dry_run: true,
+            ...preview,
+            confirm_token: token,
+            next: "Nothing changed. Show this to the user; to apply, call again with the same arguments, confirm: true and this confirm_token.",
+          },
           rowCount: 0,
         };
       }
-      const res = await def.apply(a, ctx);
+      if (!a.confirm_token) {
+        throw new Error("confirm=true needs the confirm_token from a dry run of this exact call. Nothing was applied; dry-run first.");
+      }
+      if (a.confirm_token !== token) {
+        throw new Error(
+          "Nothing was applied: the data or the arguments changed since that dry run. Dry-run again, show the user the new result, then confirm with the new confirm_token."
+        );
+      }
+      const res = await def.apply(a, ctx, preview);
       return { data: { applied: true, ...res.data }, rowCount: res.rowCount };
     },
   };
