@@ -3,8 +3,8 @@
 // admins, writes finance_admin). Spec: specs/2026-10-29-zone-pricing-design.md,
 // Addendum 2. Every write drops the pricing cache; the pricing_changes rows of
 // class writes come from a DB trigger keyed on created_by / updated_by.
-import { LEG_KEYS, legCodes, LEG_SERVICE } from "../../lib/pricing/catalog";
 import { invalidatePricingCache } from "../../lib/pricing";
+import { CLASS_COLS, classLegOverrideCount, classRow, riderCount, saveClassPatch, type ClassRow } from "../../lib/pricing/admin-writes";
 import { defaultClassOf } from "../../lib/pricing/vehicle-classes";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireStaffRole } from "../../middleware/staff-roles";
@@ -28,57 +28,17 @@ const app = router();
 const readStaff = requireStaffRole("finance_admin", "ops_admin", "commerce_admin");
 const writeStaff = requireStaffRole("finance_admin");
 
-const COLS = "code, names, base_vehicle, services, exclusive, enabled, sort_order, note, archived_at, updated_at";
+const COLS = CLASS_COLS;
 /** Code names a leg value can't use as a class (they are other fields of the value). */
 const RESERVED_CODES = ["extra_stop_fee", "mode", "min_fee", "max_fee"];
 
-type Row = {
-  code: string;
-  names: { en: string; fr: string; ar: string };
-  base_vehicle: "bicycle" | "motorcycle";
-  services: ("ride" | "courier" | "store")[];
-  exclusive: boolean;
-  enabled: boolean;
-  sort_order: number;
-  note: string | null;
-  archived_at: string | null;
-  updated_at: string;
-};
+type Row = ClassRow;
 
 const view = (r: Row, riderCount: number) => ({ ...r, rider_count: riderCount });
 
-/** Riders working as this class: assigned to it, or (default classes) unassigned with that base vehicle. */
-async function riderCount(code: string): Promise<number> {
-  const assigned = await supabaseAdmin.from("rider_profiles").select("user_id", { count: "exact", head: true }).eq("vehicle_class", code);
-  if (assigned.error) throw new Error(`[pricing] rider count failed: ${assigned.error.message}`);
-  let n = assigned.count ?? 0;
-  if (defaultClassOf(code)) {
-    const dflt = await supabaseAdmin
-      .from("rider_profiles")
-      .select("user_id", { count: "exact", head: true })
-      .is("vehicle_class", null)
-      .eq("vehicle_type", code);
-    if (dflt.error) throw new Error(`[pricing] rider count failed: ${dflt.error.message}`);
-    n += dflt.count ?? 0;
-  }
-  return n;
-}
+const rowOf = classRow;
 
-async function rowOf(code: string): Promise<Row | null> {
-  const { data, error } = await supabaseAdmin.from("vehicle_classes").select(COLS).eq("code", code).maybeSingle();
-  if (error) throw new Error(`[pricing] vehicle class read failed: ${error.message}`);
-  return (data as Row | null) ?? null;
-}
-
-/** Live overrides / stored defaults that hold a leg for `code` on a service it serves. */
-async function legUsage(cls: Pick<Row, "code" | "services">): Promise<number> {
-  // Only live OVERRIDES block archiving: defaults always carry the seed legs.
-  const overrides = await supabaseAdmin.from("pricing_overrides").select("key, value").in("key", [...LEG_KEYS]).is("archived_at", null);
-  if (overrides.error) throw new Error(`[pricing] override read failed: ${overrides.error.message}`);
-  return (overrides.data ?? []).filter(
-    (o) => cls.services.includes(LEG_SERVICE[o.key as (typeof LEG_KEYS)[number]]) && legCodes(o.key as (typeof LEG_KEYS)[number], o.value).includes(cls.code)
-  ).length;
-}
+const legUsage = classLegOverrideCount;
 
 async function openOrders(code: string): Promise<number> {
   const { count, error } = await supabaseAdmin
@@ -203,30 +163,10 @@ app.openapi(
     const staff = c.get("user");
     const { code } = c.req.valid("param");
     const body = c.req.valid("json");
-    const current = await rowOf(code);
-    if (!current) return c.json({ error: "Vehicle class not found" }, 404);
-    if (current.archived_at) return c.json({ error: "This vehicle class is archived" }, 400);
-    if (body.expected_updated_at && Date.parse(body.expected_updated_at) !== Date.parse(current.updated_at)) {
-      return c.json({ error: "stale" as const, updated_at: current.updated_at }, 409);
-    }
-    // Riders are matched on their base vehicle: changing it under assigned riders would orphan them.
-    if (body.base_vehicle && body.base_vehicle !== current.base_vehicle && (await riderCount(code)) > 0) {
-      return c.json({ error: "Reassign this class's riders before changing its base vehicle", code: "class" }, 400);
-    }
+    const r = await saveClassPatch(code, body, staff.id);
+    if (!r.ok) return c.json(r.body as any, r.status as any);
+    const data = r.row;
 
-    const patch: Record<string, unknown> = { updated_by: staff.id };
-    if (body.names !== undefined) patch.names = body.names;
-    if (body.base_vehicle !== undefined) patch.base_vehicle = body.base_vehicle;
-    if (body.services !== undefined) patch.services = [...new Set(body.services)];
-    if (body.exclusive !== undefined) patch.exclusive = body.exclusive;
-    if (body.enabled !== undefined) patch.enabled = body.enabled;
-    if (body.sort_order !== undefined) patch.sort_order = body.sort_order;
-    if (body.note !== undefined) patch.note = body.note;
-
-    const { data, error } = await supabaseAdmin.from("vehicle_classes").update(patch).eq("code", code).select(COLS).single();
-    if (error || !data) throw new Error(`[pricing] vehicle class update failed: ${error?.message}`);
-
-    invalidatePricingCache();
     return c.json({ vehicle_class: view(data as Row, await riderCount(code)) }, 200);
   }
 );
