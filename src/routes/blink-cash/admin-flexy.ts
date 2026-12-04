@@ -1,25 +1,20 @@
 // Staff side of Blink POS Flexy: fund a MERCHANT's Blink Cash wallet (a merchant has no balance until staff
 // credit it: cash / transfer received), read it, see Blink's own Chargily Pro balance, set the merchant
 // commission. Tagged admin-* so orval skips it; every write is audited.
-import { randomUUID } from "node:crypto";
-import { checkAdjust, mapLimit, round2 } from "../../lib/blink-cash-admin";
-import { FLEXY_ORDER_COLS, flexy, flexyEnabled, refreshOrder, type FlexyOrderRow } from "../../lib/flexy-orders";
+import { mapLimit, round2 } from "../../lib/blink-cash-admin";
+import { staffRefreshFlexyOrder } from "../../lib/flexy-admin";
+import { adjustMerchantWallet } from "../../lib/merchant-wallet-admin";
+import { flexy, flexyEnabled } from "../../lib/flexy-orders";
 import { cleanSearch, flexyOrderSearchFilter, flexyTotals, pageRange, sortMerchants, userSearchFilter, walletOrEmpty } from "../../lib/merchant-wallet";
 import { recordFinanceAudit } from "../../lib/finance-audit";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router, z } from "../../openapi";
 import { AdjustWalletBody, AdjustWalletResponse, UserIdParam } from "../../validators/blink-cash-admin";
 import { FlexyOrdersAdminResponse, FlexyOrdersQuery, FlexyAdminOrder, MerchantWalletDetail, MerchantWalletQuery, MerchantWalletsQuery, MerchantWalletsResponse } from "../../validators/admin-flexy";
-import { callRpc, nameOf, staff, usersById } from "./admin-shared";
+import { nameOf, staff, usersById } from "./admin-shared";
 
 const app = router();
 const TAG = ["admin-blink-cash"];
-
-const adjustLimit = async () => {
-  const { data } = await supabaseAdmin.from("blink_cash_settings").select("adjust_limit_finance_admin").eq("id", true).maybeSingle();
-  const v = Number(data?.adjust_limit_finance_admin);
-  return Number.isFinite(v) ? v : 50000;
-};
 
 // Credit / debit a merchant wallet (kind `adjustment`, shown with the reason).
 app.openapi(
@@ -38,40 +33,11 @@ app.openapi(
     const { user_id } = c.req.valid("param");
     const { amount, reason } = c.req.valid("json");
 
-    const { data: store } = await supabaseAdmin.from("stores").select("id").eq("owner_id", user_id).limit(1).maybeSingle();
-    if (!store) return c.json({ error: "Merchant not found" }, 404);
-    const { data: wallet } = await supabaseAdmin.from("blink_wallets").select("balance").eq("user_id", user_id).eq("role", "merchant").maybeSingle();
-
-    const decision = checkAdjust({ staffRole: actor.staff_role, amount, limit: await adjustLimit(), balance: Number(wallet?.balance ?? 0) });
-    if (!decision.ok) {
-      const error = decision.code === "adjust_limit_exceeded" ? "This adjustment is above your limit. Ask a super admin." : decision.code === "insufficient_funds" ? "The wallet balance cannot go below 0" : "Invalid amount";
-      return decision.status === 403 ? c.json({ error, code: decision.code }, 403) : decision.status === 409 ? c.json({ error, code: decision.code }, 409) : c.json({ error, code: decision.code }, 400);
+    const res = await adjustMerchantWallet({ actor, userId: user_id, amount, reason });
+    if (!res.ok) {
+      return res.status === 404 ? c.json(res.body, 404) : res.status === 403 ? c.json(res.body, 403) : res.status === 409 ? c.json(res.body, 409) : c.json(res.body, 400);
     }
-
-    const idem = `adjust:${randomUUID()}`;
-    const r = await callRpc<{ id?: string; balance_after?: number | string } | null>("blink_wallet_post", {
-      p_user: user_id,
-      p_role: "merchant",
-      p_amount: round2(amount),
-      p_kind: "adjustment",
-      p_idem: idem,
-      p_ref_type: "staff",
-      p_memo: reason,
-      p_actor: actor.id,
-      p_allow_negative: decision.allowNegative,
-    });
-    if (!r.ok) return r.status === 404 ? c.json(r.body, 404) : c.json(r.body, 409);
-    const balance = Number(r.data?.balance_after ?? 0);
-    await recordFinanceAudit({
-      actorId: actor.id,
-      action: "merchant_wallet.adjust",
-      targetType: "wallet",
-      targetId: user_id,
-      amount: round2(amount),
-      reason,
-      details: { entry_id: r.data?.id ?? null, idempotency_key: idem, balance_after: balance, role: "merchant", staff_role: actor.staff_role },
-    });
-    return c.json({ ok: true as const, balance, entry_id: r.data?.id ?? null }, 200);
+    return c.json({ ok: true as const, balance: res.balance, entry_id: res.entry_id }, 200);
   }
 );
 
@@ -325,11 +291,9 @@ app.openapi(
     },
   }),
   async (c) => {
-    if (!flexyEnabled()) return c.json({ error: "flexy_unavailable" }, 503);
-    const { data: row } = await supabaseAdmin.from("flexy_orders").select(FLEXY_ORDER_COLS).eq("id", c.req.valid("param").id).maybeSingle();
-    if (!row) return c.json({ error: "Order not found" }, 404);
-    await refreshOrder(row as FlexyOrderRow);
-    const { data: fresh } = await supabaseAdmin.from("flexy_orders").select(ADMIN_ORDER_COLS).eq("id", (row as FlexyOrderRow).id).single();
+    const res = await staffRefreshFlexyOrder(c.req.valid("param").id);
+    if (!res.ok) return res.status === 404 ? c.json({ error: res.error }, 404) : c.json({ error: res.error }, 503);
+    const { data: fresh } = await supabaseAdmin.from("flexy_orders").select(ADMIN_ORDER_COLS).eq("id", res.before.id).single();
     return c.json((await adminOrderViews([fresh as AdminOrderRow]))[0], 200);
   }
 );

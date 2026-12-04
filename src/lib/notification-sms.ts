@@ -4,7 +4,7 @@
 // sends (lib/scheduled-notifications.ts).
 import { env } from "../config/env";
 import { isSmsAvailable, sendSmsTo } from "./sms-gate";
-import { smsPhone, smsText, type SmsLang, type SmsSource } from "./sms-text";
+import { smsPhone, smsSegments, smsText, type SmsLang, type SmsSource } from "./sms-text";
 import { supabaseAdmin } from "./supabase";
 
 /** Numbers per SMS Gate request (the phone still sends one SMS per number). */
@@ -13,7 +13,7 @@ const BATCH = 50;
 const PAGE = 1000;
 const ID_CHUNK = 200;
 
-export type SmsErrorCode = "sms_not_configured" | "sms_over_limit" | "not_found";
+export type SmsErrorCode = "sms_not_configured" | "sms_over_limit" | "not_found" | "audience_changed";
 
 export class SmsError extends Error {
   constructor(
@@ -63,9 +63,24 @@ export async function phonesFor(userIds: string[]): Promise<{ phones: string[]; 
  * configured or the audience is over SMS_BROADCAST_MAX numbers. A refused batch
  * is counted in `failed` and the rest still go out.
  */
-export async function smsUsers(userIds: string[], text: string): Promise<SmsResult> {
+export async function smsUsers(
+  userIds: string[],
+  text: string,
+  /** What a confirmed dry-run showed; a different audience size or text is refused before anything is sent. */
+  expect?: { phones?: number; text?: string }
+): Promise<SmsResult> {
   if (!(await isSmsAvailable())) throw new SmsError("sms_not_configured", "The SMS gateway is not configured on the server.");
+  if (expect?.text !== undefined && expect.text !== text) {
+    throw new SmsError("audience_changed", "The notification text changed since the dry-run. Dry-run again.");
+  }
+  // The phone list is computed once and is exactly what gets texted.
   const { phones, noPhone } = await phonesFor(userIds);
+  if (expect?.phones !== undefined && expect.phones !== phones.length) {
+    throw new SmsError(
+      "audience_changed",
+      `The audience changed since the dry-run (${expect.phones} numbers then, ${phones.length} now). Nothing was sent; dry-run again.`
+    );
+  }
   if (phones.length > env.SMS_BROADCAST_MAX) {
     throw new SmsError(
       "sms_over_limit",
@@ -105,8 +120,21 @@ async function recipientIds(notificationId: string): Promise<string[]> {
   return [...ids];
 }
 
-/** Text the recipients of an existing notification, in one language. */
-export async function smsNotification(notificationId: string, lang: SmsLang): Promise<SmsResult> {
+export interface SmsPlan {
+  /** The exact text that would be sent. */
+  text: string;
+  recipients: number;
+  /** Distinct numbers that would be texted. */
+  phones: number;
+  no_phone: number;
+  /** SMS parts per number. */
+  segments: number;
+  max: number;
+  over_limit: boolean;
+  configured: boolean;
+}
+
+async function loadNotification(notificationId: string) {
   const { data: notif, error } = await supabaseAdmin
     .from("notifications")
     .select("title, description, content_eng, content_fr, content_ar")
@@ -114,5 +142,33 @@ export async function smsNotification(notificationId: string, lang: SmsLang): Pr
     .maybeSingle();
   if (error) throw new Error(`[sms] notification lookup failed: ${error.message}`);
   if (!notif) throw new SmsError("not_found", "Notification not found.");
-  return smsUsers(await recipientIds(notificationId), smsText(notif as SmsSource, lang));
+  return notif as SmsSource;
+}
+
+/** What texting a notification would do (rendered text, recipient and number counts), without sending. */
+export async function planSmsNotification(notificationId: string, lang: SmsLang): Promise<SmsPlan> {
+  const notif = await loadNotification(notificationId);
+  const text = smsText(notif, lang);
+  const ids = await recipientIds(notificationId);
+  const { phones, noPhone } = await phonesFor(ids);
+  return {
+    text,
+    recipients: ids.length,
+    phones: phones.length,
+    no_phone: noPhone,
+    segments: smsSegments(text),
+    max: env.SMS_BROADCAST_MAX,
+    over_limit: phones.length > env.SMS_BROADCAST_MAX,
+    configured: await isSmsAvailable(),
+  };
+}
+
+/** Text the recipients of an existing notification, in one language. */
+export async function smsNotification(
+  notificationId: string,
+  lang: SmsLang,
+  expect?: { phones?: number; text?: string }
+): Promise<SmsResult> {
+  const notif = await loadNotification(notificationId);
+  return smsUsers(await recipientIds(notificationId), smsText(notif, lang), expect);
 }

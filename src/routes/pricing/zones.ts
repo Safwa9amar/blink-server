@@ -8,6 +8,7 @@ import { isWilayaCode, PRICING_KEYS, PRICING_SCOPES, type PricingKey } from "../
 import { fareBreakdown } from "../../lib/pricing/fare";
 import { priceStoreDelivery } from "../../lib/pricing/store-delivery";
 import { getClassLegs, getPrice, getPrices, invalidatePricingCache, placeContext, pricingPlace } from "../../lib/pricing";
+import { archiveZone, liveTier, saveZonePatch, wilayaFor, ZONE_COLS, zoneRow, type ZoneRow } from "../../lib/pricing/admin-writes";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireStaffRole } from "../../middleware/staff-roles";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
@@ -36,21 +37,8 @@ const app = router();
 const readStaff = requireStaffRole("finance_admin", "ops_admin", "commerce_admin");
 const writeStaff = requireStaffRole("finance_admin");
 
-const ZONE_COLS = "id, name, tier, wilaya_code, geometry, priority, note, archived_at, created_at, updated_at";
 const TIER_COLS = "code, names, color, sort_order, note, archived_at, updated_at";
 
-type ZoneRow = {
-  id: string;
-  name: string;
-  tier: string;
-  wilaya_code: string | null;
-  geometry: ZoneGeometry;
-  priority: number;
-  note: string | null;
-  archived_at: string | null;
-  created_at: string;
-  updated_at: string;
-};
 type TierRow = {
   code: string;
   names: { en: string; fr: string; ar: string };
@@ -103,28 +91,6 @@ async function overrideCounts() {
     if (o.tier) byTier.set(o.tier, (byTier.get(o.tier) ?? 0) + 1);
   }
   return { byZone, byTier };
-}
-
-async function zoneRow(id: string): Promise<ZoneRow | null> {
-  const { data, error } = await supabaseAdmin.from("pricing_zones").select(ZONE_COLS).eq("id", id).maybeSingle();
-  if (error) throw new Error(`[pricing] zone read failed: ${error.message}`);
-  return (data as ZoneRow | null) ?? null;
-}
-
-/** A live tier with this code exists? */
-async function liveTier(code: string): Promise<boolean> {
-  const { data, error } = await supabaseAdmin.from("pricing_tiers").select("code").eq("code", code).is("archived_at", null).maybeSingle();
-  if (error) throw new Error(`[pricing] tier read failed: ${error.message}`);
-  return !!data;
-}
-
-/** Resolve the wilaya to store: an explicit valid code, else derived from the geometry. */
-function wilayaFor(explicit: string | null | undefined, geometry: ZoneGeometry): { wilaya: string | null } | { error: string } {
-  if (explicit != null && explicit !== "") {
-    if (!isWilayaCode(explicit)) return { error: "wilaya_code must be one of 1 to 58" };
-    return { wilaya: explicit };
-  }
-  return { wilaya: geometryWilaya(geometry) };
 }
 
 // ─── GET /pricing/admin/zones ────────────────────────────────────────
@@ -402,39 +368,10 @@ app.openapi(
     const staff = c.get("user");
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
-    const current = await zoneRow(id);
-    if (!current) return c.json({ error: "Zone not found" }, 404);
-    if (current.archived_at) return c.json({ error: "This zone is archived" }, 400);
-    if (body.expected_updated_at && Date.parse(body.expected_updated_at) !== Date.parse(current.updated_at)) {
-      return c.json({ error: "stale" as const, updated_at: current.updated_at }, 409);
-    }
+    const r = await saveZonePatch(id, body, staff.id);
+    if (!r.ok) return c.json(r.body as any, r.status as any);
+    const data = r.row;
 
-    const patch: Record<string, unknown> = { updated_by: staff.id };
-    let geometry = current.geometry;
-    if (body.name !== undefined) patch.name = body.name;
-    if (body.priority !== undefined) patch.priority = body.priority;
-    if (body.note !== undefined) patch.note = body.note;
-    if (body.tier !== undefined) {
-      if (!(await liveTier(body.tier))) return c.json({ error: "tier doesn't match a live tier", code: "tier" }, 400);
-      patch.tier = body.tier;
-    }
-    if (body.geometry !== undefined) {
-      const geo = normalizeGeometry(body.geometry);
-      if (!geo.ok) return c.json({ error: geo.error, code: "geometry" }, 400);
-      geometry = geo.geometry;
-      patch.geometry = geometry;
-    }
-    // An explicit wilaya wins; a redrawn zone without one is re-derived.
-    if (body.wilaya_code !== undefined || body.geometry !== undefined) {
-      const w = wilayaFor(body.wilaya_code, geometry);
-      if ("error" in w) return c.json({ error: w.error, code: "wilaya" }, 400);
-      patch.wilaya_code = w.wilaya;
-    }
-
-    const { data, error } = await supabaseAdmin.from("pricing_zones").update(patch).eq("id", id).select(ZONE_COLS).single();
-    if (error || !data) throw new Error(`[pricing] zone update failed: ${error?.message}`);
-
-    invalidatePricingCache();
     const counts = await overrideCounts();
     return c.json({ zone: zoneView(data as ZoneRow, counts.byZone.get(id) ?? 0) }, 200);
   }
@@ -461,26 +398,10 @@ app.openapi(
   async (c) => {
     const staff = c.get("user");
     const { id } = c.req.valid("param");
-    const current = await zoneRow(id);
-    if (!current) return c.json({ error: "Zone not found" }, 404);
-    const counts = await overrideCounts();
-    const overrides = counts.byZone.get(id) ?? 0;
-    if (current.archived_at) return c.json({ zone: zoneView(current, overrides) }, 200);
-    if (overrides > 0) {
-      return c.json(
-        { error: "Archive or move the overrides targeting this zone first", code: "zone_in_use" as const, override_count: overrides },
-        409
-      );
-    }
-    const { data, error } = await supabaseAdmin
-      .from("pricing_zones")
-      .update({ archived_at: new Date().toISOString(), updated_by: staff.id })
-      .eq("id", id)
-      .select(ZONE_COLS)
-      .single();
-    if (error || !data) throw new Error(`[pricing] zone archive failed: ${error?.message}`);
-    invalidatePricingCache();
-    return c.json({ zone: zoneView(data as ZoneRow, 0) }, 200);
+    const r = await archiveZone(id, staff.id);
+    if (!r.ok) return c.json(r.body as any, r.status as any);
+    const n = r.already ? ((await overrideCounts()).byZone.get(id) ?? 0) : 0;
+    return c.json({ zone: zoneView(r.row, n) }, 200);
   }
 );
 

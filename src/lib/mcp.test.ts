@@ -97,12 +97,13 @@ async function connect(role: StaffRole) {
   return client;
 }
 
-test("MCP handshake: tools/list is role-filtered, tools are read-only", async () => {
+test("MCP handshake: tools/list is role-filtered, read tools are read-only, write tools are not", async () => {
   const sa = await connect("super_admin");
   const all = await sa.listTools();
   assert.equal(all.tools.length, ALL_TOOLS.length);
-  assert.ok(all.tools.every((t) => t.annotations?.readOnlyHint === true));
-  assert.match(sa.getInstructions() ?? "", /READ-ONLY/);
+  const writeNames = new Set(ALL_TOOLS.filter((t) => t.write).map((t) => t.name));
+  for (const t of all.tools) assert.equal(t.annotations?.readOnlyHint, !writeNames.has(t.name), t.name);
+  assert.match(sa.getInstructions() ?? "", /DRY RUN unless confirm=true/);
   await sa.close();
 
   const hr = await connect("hr_admin");

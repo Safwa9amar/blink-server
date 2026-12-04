@@ -182,6 +182,44 @@ export async function runBotTurn(
   await insertMessage(conversation.id, "bot", null, clean);
 }
 
+/** A staff member claims the thread: status `assigned`, unread cleared, a "joined" event line. Errors with the DB message. */
+export async function assignConversation(
+  conversationId: string,
+  staff: { id: string; name?: string | null }
+): Promise<{ error: string | null }> {
+  const { error } = await supabaseAdmin
+    .from("support_conversations")
+    .update({ status: "assigned", assigned_agent_id: staff.id, unread_for_staff: 0 })
+    .eq("id", conversationId);
+  if (error) return { error: error.message };
+  await insertMessage(conversationId, "system", staff.id, "joined", { type: "assigned", agentName: staff.name ?? "Support" });
+  return { error: null };
+}
+
+/** A staff member closes the thread: status `resolved`, a "resolved" event line. */
+export async function resolveConversation(conversationId: string, staffId: string): Promise<{ error: string | null }> {
+  const { error } = await supabaseAdmin.from("support_conversations").update({ status: "resolved" }).eq("id", conversationId);
+  if (error) return { error: error.message };
+  await insertMessage(conversationId, "system", staffId, "resolved", { type: "resolved" });
+  return { error: null };
+}
+
+/**
+ * A staff reply, posted as the staff member (sender `agent`), plus a best-effort
+ * push to the conversation owner. Null when the insert failed.
+ */
+export async function postStaffReply(
+  conversation: SupportConversationRow,
+  staffId: string,
+  text: string,
+  meta?: Record<string, unknown>
+): Promise<SupportMessageRow | null> {
+  const message = await insertMessage(conversation.id, "agent", staffId, text, meta);
+  if (!message) return null;
+  await pushAgentReplyToUser(conversation, text);
+  return message;
+}
+
 /** Best-effort push to the conversation owner when an agent replies. */
 export async function pushAgentReplyToUser(
   conversation: SupportConversationRow,

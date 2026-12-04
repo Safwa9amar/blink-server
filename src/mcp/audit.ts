@@ -4,12 +4,16 @@ import type { McpContext } from "./registry";
 
 let warned = false;
 
+type AuditEvent = { tool: string; args: unknown; ok: boolean; error?: string; rowCount?: number; durationMs: number; source?: "mcp" | "assistant" };
+
 /** Fire-and-forget: an audit failure must never fail (or delay) the tool call. */
-export function auditToolCall(
-  ctx: McpContext,
-  e: { tool: string; args: unknown; ok: boolean; error?: string; rowCount?: number; durationMs: number; source?: "mcp" | "assistant" }
-): void {
-  void (async () => {
+export function auditToolCall(ctx: McpContext, e: AuditEvent): void {
+  void auditToolCallAwait(ctx, e);
+}
+
+/** Awaited variant for applied writes: the row is in before the response goes out. Never throws. */
+export function auditToolCallAwait(ctx: McpContext, e: AuditEvent): Promise<void> {
+  return (async () => {
     try {
       const { error } = await supabaseAdmin.from("staff_mcp_audit").insert({
         token_id: ctx.tokenId,

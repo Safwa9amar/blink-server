@@ -5,14 +5,28 @@ import {
   APP_TEXT_LANGS,
   isMissing,
   pendingChanges,
-  textProblem,
   type AppTextEntry,
-  type AppTextLang,
   type CatalogRow,
   type OverrideRow,
 } from "../../lib/app-text";
 import { searchTexts } from "../../lib/app-text-search";
-import { invalidateLiveText, readLiveRelease } from "../../lib/app-text-live";
+import { readLiveRelease } from "../../lib/app-text-live";
+import {
+  byId,
+  findRow,
+  liveById,
+  loadPending,
+  namesById,
+  publishAppText,
+  readCatalog,
+  readOverrides,
+  resetAppTextDraft,
+  restoreAppTextRelease,
+  rowView,
+  saveAppTextDraft,
+  OVERRIDE_COLS,
+  textId as id,
+} from "../../lib/app-text-admin";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireStaffRole } from "../../middleware/staff-roles";
 import { bearer, createRoute, ErrorSchema, errorResponses, json, router } from "../../openapi";
@@ -40,24 +54,6 @@ const staffOnly = requireStaffRole(); // super_admin
 
 const common = { tags: ["admin-app-preferences"], security: bearer, middleware: staffOnly };
 
-const CATALOG_COLS = "key, en, ar, fr, ch, removed_at";
-const OVERRIDE_COLS = "key, lang, value, base_value, updated_at, updated_by";
-const PAGE = 1000; // PostgREST caps a response at 1000 rows
-
-async function readAll<T>(table: string, cols: string, order: string[]): Promise<T[]> {
-  const out: T[] = [];
-  for (let from = 0; ; from += PAGE) {
-    let q = supabaseAdmin.from(table).select(cols);
-    for (const o of order) q = q.order(o);
-    const { data, error } = await q.range(from, from + PAGE - 1);
-    if (error) throw new Error(`[app-text] ${table} read failed: ${error.message}`);
-    out.push(...((data ?? []) as T[]));
-    if ((data ?? []).length < PAGE) return out;
-  }
-}
-
-const readCatalog = () => readAll<CatalogRow>("app_text_catalog", CATALOG_COLS, ["key"]);
-
 /** The list is read page by page while scrolling and on every search; the catalog
  *  only changes when i18n:catalog runs, so the list may serve a copy up to a minute
  *  old. Saves and publishes always read it fresh. */
@@ -72,59 +68,6 @@ function listCatalog(): Promise<CatalogRow[]> {
   });
   return entry.value;
 }
-const readOverrides = () => readAll<OverrideRow>("app_text_overrides", OVERRIDE_COLS, ["key", "lang"]);
-
-async function namesById(ids: (string | null)[]) {
-  const unique = [...new Set(ids.filter((i): i is string => !!i))];
-  const map = new Map<string, string | null>();
-  if (!unique.length) return map;
-  const { data } = await supabaseAdmin.from("users").select("id, first_name, last_name").in("id", unique);
-  for (const u of data ?? []) {
-    map.set(u.id as string, [u.first_name, u.last_name].filter(Boolean).join(" ").trim() || null);
-  }
-  return map;
-}
-
-const id = (key: string, lang: string) => `${lang}\n${key}`;
-
-function rowView(
-  row: CatalogRow,
-  drafts: Map<string, OverrideRow>,
-  live: Map<string, string>,
-  names: Map<string, string | null>
-) {
-  const cellFor = (lang: AppTextLang) => {
-    const draft = drafts.get(id(row.key, lang)) ?? null;
-    const liveValue = live.get(id(row.key, lang)) ?? null;
-    return {
-      built_in: row[lang],
-      draft: draft && {
-        value: draft.value,
-        base_value: draft.base_value,
-        updated_at: draft.updated_at,
-        updated_by: draft.updated_by ? names.get(draft.updated_by) ?? null : null,
-      },
-      live: liveValue,
-      unpublished: !row.removed_at && (draft?.value ?? null) !== liveValue,
-      built_in_changed: !!draft && draft.base_value !== row[lang],
-    };
-  };
-  return {
-    key: row.key,
-    removed: !!row.removed_at,
-    langs: { en: cellFor("en"), ar: cellFor("ar"), fr: cellFor("fr"), ch: cellFor("ch") },
-  };
-}
-
-const byId = (rows: OverrideRow[]) => new Map(rows.map((o) => [id(o.key, o.lang), o]));
-const liveById = (entries: AppTextEntry[]) => new Map(entries.map((e) => [id(e.key, e.lang), e.value]));
-
-async function findRow(key: string): Promise<CatalogRow | undefined> {
-  const { data, error } = await supabaseAdmin.from("app_text_catalog").select(CATALOG_COLS).eq("key", key).maybeSingle();
-  if (error) throw new Error(`[app-text] catalog read failed: ${error.message}`);
-  return (data as CatalogRow | null) ?? undefined;
-}
-
 async function currentRow(row: CatalogRow) {
   const { data, error } = await supabaseAdmin.from("app_text_overrides").select(OVERRIDE_COLS).eq("key", row.key);
   if (error) throw new Error(`[app-text] overrides read failed: ${error.message}`);
@@ -216,50 +159,18 @@ app.openapi(
   }),
   async (c) => {
     const { key, lang, value, expected_updated_at } = c.req.valid("json");
-    const staff = c.get("user");
-    const row = await findRow(key);
-    if (!row) return c.json({ error: "Unknown text" }, 404);
-    const problem = textProblem(row, lang, value);
-    if (problem) return c.json({ error: "Invalid text", code: "invalid" as const, problem }, 422);
-    const builtIn = row[lang] as string;
-    const stale = async () =>
-      c.json({ error: "Changed by someone else", code: "stale" as const, row: await currentRow(row) }, 409);
-
-    if (value === builtIn) {
-      // Back to the built-in text: no override needed.
-      if (expected_updated_at === null) {
-        const now = await currentRow(row);
-        return now.langs[lang].draft ? stale() : c.json({ row: now }, 200);
-      }
-      const { data, error } = await supabaseAdmin
-        .from("app_text_overrides")
-        .delete()
-        .eq("key", key)
-        .eq("lang", lang)
-        .eq("updated_at", expected_updated_at)
-        .select("key");
-      if (error) throw new Error(`[app-text] reset failed: ${error.message}`);
-      return data?.length ? c.json({ row: await currentRow(row) }, 200) : stale();
-    }
-
-    if (expected_updated_at === null) {
-      const { error } = await supabaseAdmin
-        .from("app_text_overrides")
-        .insert({ key, lang, value, base_value: builtIn, updated_by: staff.id });
-      if (error?.code === "23505") return stale();
-      if (error) throw new Error(`[app-text] save failed: ${error.message}`);
-      return c.json({ row: await currentRow(row) }, 200);
-    }
-
-    const { data, error } = await supabaseAdmin
-      .from("app_text_overrides")
-      .update({ value, base_value: builtIn, updated_by: staff.id })
-      .eq("key", key)
-      .eq("lang", lang)
-      .eq("updated_at", expected_updated_at)
-      .select("key");
-    if (error) throw new Error(`[app-text] save failed: ${error.message}`);
-    return data?.length ? c.json({ row: await currentRow(row) }, 200) : stale();
+    const out = await saveAppTextDraft({
+      key,
+      lang,
+      value,
+      expectedUpdatedAt: expected_updated_at,
+      actorId: c.get("user").id,
+    });
+    if (out.kind === "not_found") return c.json({ error: "Unknown text" }, 404);
+    if (out.kind === "invalid") return c.json({ error: "Invalid text", code: "invalid" as const, problem: out.problem }, 422);
+    const row = await currentRow(out.row);
+    if (out.kind === "stale") return c.json({ error: "Changed by someone else", code: "stale" as const, row }, 409);
+    return c.json({ row }, 200);
   }
 );
 
@@ -282,28 +193,15 @@ app.openapi(
   }),
   async (c) => {
     const { key, lang, expected_updated_at } = c.req.valid("json");
-    const row = await findRow(key);
-    if (!row) return c.json({ error: "Unknown text" }, 404);
-    const { data, error } = await supabaseAdmin
-      .from("app_text_overrides")
-      .delete()
-      .eq("key", key)
-      .eq("lang", lang)
-      .eq("updated_at", expected_updated_at)
-      .select("key");
-    if (error) throw new Error(`[app-text] reset failed: ${error.message}`);
-    const now = await currentRow(row);
-    if (!data?.length) return c.json({ error: "Changed by someone else", code: "stale" as const, row: now }, 409);
+    const out = await resetAppTextDraft({ key, lang, expectedUpdatedAt: expected_updated_at });
+    if (out.kind === "not_found") return c.json({ error: "Unknown text" }, 404);
+    const now = await currentRow(out.row);
+    if (out.kind === "stale") return c.json({ error: "Changed by someone else", code: "stale" as const, row: now }, 409);
     return c.json({ row: now }, 200);
   }
 );
 
 // ─── GET /app-preferences/admin/changes ──────────────────────────────
-async function loadPending() {
-  const [catalog, overrides, live] = await Promise.all([readCatalog(), readOverrides(), readLiveRelease()]);
-  return { live, changes: pendingChanges(new Map(catalog.map((r) => [r.key, r])), overrides, live.entries), catalog, overrides };
-}
-
 app.openapi(
   createRoute({
     ...common,
@@ -365,28 +263,11 @@ app.openapi(
   }),
   async (c) => {
     const { expected_version, note } = c.req.valid("json");
-    const { live, changes, catalog, overrides } = await loadPending();
-    if (live.version !== expected_version) return c.json(STALE, 409);
-
-    // Every draft is re-checked, not only the new ones: the built-in text may
-    // have gained a placeholder since a text went live.
-    const rows = new Map(catalog.map((r) => [r.key, r]));
-    const problems = overrides
-      .filter((o) => !rows.get(o.key)?.removed_at)
-      .map((o) => ({ key: o.key, lang: o.lang, problem: textProblem(rows.get(o.key), o.lang, o.value) }))
-      .filter((p): p is typeof p & { problem: NonNullable<typeof p.problem> } => p.problem !== null);
-    if (problems.length) return c.json({ error: "Some texts need fixing", code: "invalid" as const, problems }, 422);
-    if (!changes.length) return c.json({ error: "Nothing to publish", code: "nothing_to_publish" }, 400);
-
-    const { data, error } = await supabaseAdmin.rpc("app_text_publish", {
-      p_expected_version: expected_version,
-      p_note: note || null,
-      p_actor: c.get("user").id,
-    });
-    if (error?.message.includes("app_text_stale")) return c.json(STALE, 409);
-    if (error) throw new Error(`[app-text] publish failed: ${error.message}`);
-    invalidateLiveText();
-    return c.json({ release: await releaseByVersion(data as number) }, 200);
+    const out = await publishAppText({ expectedVersion: expected_version, note, actorId: c.get("user").id });
+    if (out.kind === "stale") return c.json(STALE, 409);
+    if (out.kind === "invalid") return c.json({ error: "Some texts need fixing", code: "invalid" as const, problems: out.problems }, 422);
+    if (out.kind === "nothing") return c.json({ error: "Nothing to publish", code: "nothing_to_publish" }, 400);
+    return c.json({ release: await releaseByVersion(out.version) }, 200);
   }
 );
 
@@ -447,16 +328,14 @@ app.openapi(
   }),
   async (c) => {
     const { version } = c.req.valid("param");
-    const { data, error } = await supabaseAdmin.rpc("app_text_restore", {
-      p_version: version,
-      p_expected_version: c.req.valid("json").expected_version,
-      p_actor: c.get("user").id,
+    const out = await restoreAppTextRelease({
+      version,
+      expectedVersion: c.req.valid("json").expected_version,
+      actorId: c.get("user").id,
     });
-    if (error?.message.includes("app_text_stale")) return c.json(STALE, 409);
-    if (error?.message.includes("app_text_release_not_found")) return c.json({ error: "Release not found" }, 404);
-    if (error) throw new Error(`[app-text] restore failed: ${error.message}`);
-    invalidateLiveText();
-    return c.json({ release: await releaseByVersion(data as number) }, 200);
+    if (out.kind === "stale") return c.json(STALE, 409);
+    if (out.kind === "not_found") return c.json({ error: "Release not found" }, 404);
+    return c.json({ release: await releaseByVersion(out.version) }, 200);
   }
 );
 

@@ -3,7 +3,6 @@
 // finance / ops / commerce admins; writes: finance_admin (super_admin always).
 // Every write drops the pricing cache; the pricing_changes log is written by DB
 // triggers (same transaction as the write), keyed on updated_by / created_by.
-import { isPartnerDealKey, pricingDealCopy, PARTNER_DEAL_KEYS } from "../../lib/pricing/copy";
 import {
   fieldsFor,
   isLegKey,
@@ -41,8 +40,20 @@ import {
   type PricingPlace,
 } from "../../lib/pricing";
 import { isActive, overlaps, type OverrideLike } from "../../lib/pricing/resolve";
-import { createNotification } from "../../lib/notifications";
 import { canActivate } from "../../lib/roles";
+import {
+  archiveOverride,
+  findConflict,
+  liveClassesFresh,
+  liveTierCodes,
+  notifyPartner,
+  OVERRIDE_COLS,
+  saveDefault,
+  saveOverridePatch,
+  statusOf,
+  tierValueError,
+  type OverrideRow,
+} from "../../lib/pricing/admin-writes";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireStaffRole } from "../../middleware/staff-roles";
 import { bearer, createRoute, ErrorSchema, errorResponses, json, router } from "../../openapi";
@@ -69,19 +80,11 @@ import {
 
 const app = router();
 
+const isExclusionViolation = (e: { code?: string } | null | undefined) => e?.code === "23P01";
+const NIL_UUID = "00000000-0000-0000-0000-000000000000";
+
 const readStaff = requireStaffRole("finance_admin", "ops_admin", "commerce_admin");
 const writeStaff = requireStaffRole("finance_admin");
-
-type OverrideRow = OverrideLike & {
-  note: string | null;
-  created_by: string | null;
-  updated_by: string | null;
-  updated_at: string;
-  created_at: string;
-};
-
-const OVERRIDE_COLS =
-  "id, key, service, wilaya_code, merchant_id, agent_id, zone_id, tier, value, starts_at, ends_at, note, created_by, updated_by, archived_at, created_at, updated_at";
 
 const nameOf = (u?: { first_name: string | null; last_name: string | null }) =>
   u ? [u.first_name, u.last_name].filter(Boolean).join(" ").trim() || null : null;
@@ -140,13 +143,6 @@ const placeView = (p: PricingPlace) => ({
   unzoned: p.unzoned,
 });
 
-function statusOf(o: OverrideLike, now = new Date()): "active" | "scheduled" | "ended" | "archived" {
-  if (o.archived_at) return "archived";
-  if (o.ends_at && Date.parse(o.ends_at) <= now.getTime()) return "ended";
-  if (o.starts_at && Date.parse(o.starts_at) > now.getTime()) return "scheduled";
-  return "active";
-}
-
 /** Partner names + zone names for a page of overrides. */
 async function viewMaps(rows: OverrideRow[]) {
   const [names, zones] = await Promise.all([
@@ -190,11 +186,6 @@ function overrideView(o: OverrideRow, maps: { names: Map<string, string | null>;
   };
 }
 
-/** Postgres exclusion_violation: the DB's overlap guard (a race the app-level check can't see). */
-const isExclusionViolation = (e: { code?: string } | null | undefined) => e?.code === "23P01";
-
-const NIL_UUID = "00000000-0000-0000-0000-000000000000";
-
 /** Scope ids must be real accounts holding the matching partner role. */
 async function partnerScopeError(scope: { merchant_id: string | null; agent_id: string | null }): Promise<string | null> {
   for (const [role, id] of [
@@ -227,91 +218,6 @@ async function placeScopeError(scope: { zone_id: string | null; tier: string | n
     if (data.archived_at) return "That tier is archived";
   }
   return null;
-}
-
-/** Live tier codes (the options of `tier` fields; what a tier-valued fee may name). */
-async function liveTierCodes(): Promise<string[]> {
-  const { data, error } = await supabaseAdmin
-    .from("pricing_tiers")
-    .select("code")
-    .is("archived_at", null)
-    .order("sort_order", { ascending: true });
-  if (error) throw new Error(`[pricing] tiers read failed: ${error.message}`);
-  return (data ?? []).map((t) => t.code as string);
-}
-
-/** A value whose `tier` fields name a tier that isn't live → the error to return, else null. */
-async function tierValueError(key: PricingKey, value: unknown): Promise<{ error: string; code: "tier"; details: { path: string; message: string }[] } | null> {
-  const fields = PRICING_FIELDS[key].filter((f) => f.unit === "tier");
-  if (!fields.length) return null;
-  const live = await liveTierCodes();
-  const details = fields
-    .map((f) => ({ path: f.path, tier: f.path.split(".").reduce<any>((o, p) => o?.[p], value) }))
-    .filter((x) => !live.includes(x.tier))
-    .map((x) => ({ path: x.path, message: `"${x.tier}" isn't a live tier` }));
-  return details.length ? { error: "Unknown or archived tier", code: "tier", details } : null;
-}
-
-/** Live (non-archived) classes read from the table, not the 15 s cache: a save right after creating a class must see it. */
-async function liveClassesFresh(): Promise<VehicleClass[]> {
-  invalidatePricingCache();
-  return (await getVehicleClasses()).filter((c) => !c.archived);
-}
-
-/** The first live override with the same key + scope + overlapping window, if any. */
-async function findConflict(candidate: OverrideLike, exceptId?: string) {
-  const { data, error } = await supabaseAdmin
-    .from("pricing_overrides")
-    .select(OVERRIDE_COLS)
-    .eq("key", candidate.key)
-    .is("archived_at", null);
-  if (error) throw new Error(`[pricing] overlap check failed: ${error.message}`);
-  return ((data ?? []) as OverrideRow[]).find((o) => o.id !== exceptId && overlaps(candidate, o)) ?? null;
-}
-
-/** Tell the merchant / agent a deal targeting them changed. Best-effort. */
-async function notifyPartner(
-  kind: "created" | "updated" | "archived",
-  o: OverrideRow,
-  staffId: string
-) {
-  const partnerId = o.merchant_id ?? o.agent_id;
-  if (!partnerId || !isPartnerDealKey(o.key)) return;
-  try {
-    invalidatePricingCache();
-    const rate = (o.value as { rate?: number })?.rate;
-    if (typeof rate !== "number") return;
-    // What they fall back to (default, or a looser deal) — the archived one is already excluded.
-    const fallback = await getPrice(o.key, {
-      wilaya: o.wilaya_code,
-      zoneId: o.zone_id ?? null,
-      tier: o.tier ?? null,
-      merchantId: o.merchant_id,
-      agentId: o.agent_id,
-    });
-    const copy = pricingDealCopy({
-      kind,
-      key: o.key,
-      rate,
-      defaultRate: fallback.value.rate,
-      startsAt: o.starts_at,
-      endsAt: o.ends_at,
-    });
-    await createNotification({
-      userId: partnerId,
-      role: PARTNER_DEAL_KEYS[o.key],
-      type: "alert",
-      title: copy.en.title,
-      description: copy.en.description,
-      contentEng: copy.en,
-      contentFr: copy.fr,
-      contentAr: copy.ar,
-      payload: { kind: `pricing_deal_${kind}`, key: o.key, override_id: o.id, rate },
-      createdBy: staffId,
-    });
-  } catch (err) {
-    console.error("[pricing] partner notification failed", err instanceof Error ? err.message : err);
-  }
 }
 
 function feeView(
@@ -406,42 +312,10 @@ app.openapi(
     const body = c.req.valid("json");
     if (!isPricingKey(key)) return c.json({ error: "Unknown pricing key" }, 404);
 
-    const parsed = PRICING_SCHEMAS[key].safeParse(body.value);
-    if (!parsed.success) {
-      return c.json(
-        {
-          error: "Invalid value",
-          details: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
-        },
-        400
-      );
-    }
+    const r = await saveDefault(key, body.value, staff.id, body.expected_updated_at);
+    if (!r.ok) return c.json(r.body as any, r.status as any);
+    const saved = r.saved;
 
-    const tierProblem = await tierValueError(key, parsed.data);
-    if (tierProblem) return c.json(tierProblem, 400);
-    const classProblem = legClassError(key, parsed.data, await liveClassesFresh());
-    if (classProblem) return c.json({ error: classProblem, code: "class" }, 400);
-
-    const { data: current } = await supabaseAdmin
-      .from("pricing_settings")
-      .select("key, value, updated_at, updated_by")
-      .eq("key", key)
-      .maybeSingle();
-    if (
-      body.expected_updated_at &&
-      Date.parse(body.expected_updated_at) !== Date.parse(current?.updated_at ?? "")
-    ) {
-      return c.json({ error: "stale" as const, updated_at: current?.updated_at ?? null }, 409);
-    }
-
-    const { data: saved, error } = await supabaseAdmin
-      .from("pricing_settings")
-      .upsert({ key, value: parsed.data, updated_by: staff.id }, { onConflict: "key" })
-      .select("key, value, updated_at, updated_by")
-      .single();
-    if (error || !saved) throw new Error(`[pricing] default write failed: ${error?.message}`);
-
-    invalidatePricingCache();
     const counts = await activeCounts();
     return c.json({ fee: feeView(key, saved, counts.get(key) ?? 0, PRICING_SEEDS, await liveTierCodes(), await liveClassesFresh()) }, 200);
   }
@@ -592,69 +466,9 @@ app.openapi(
     const { id } = c.req.valid("param");
     const body = c.req.valid("json");
 
-    const { data: current } = await supabaseAdmin
-      .from("pricing_overrides")
-      .select(OVERRIDE_COLS)
-      .eq("id", id)
-      .maybeSingle();
-    if (!current) return c.json({ error: "Override not found" }, 404);
-    const before = current as OverrideRow;
-    if (before.archived_at) return c.json({ error: "This deal is archived" }, 400);
-    if (!isPricingKey(before.key)) return c.json({ error: "Unknown pricing key" }, 400);
-
-    const patch: Record<string, unknown> = { updated_by: staff.id };
-    let value = before.value;
-    if (body.value !== undefined) {
-      const parsed = PRICING_SCHEMAS[before.key].safeParse(body.value);
-      if (!parsed.success) {
-        return c.json(
-          {
-            error: "Invalid value",
-            details: parsed.error.issues.map((i) => ({ path: i.path.join("."), message: i.message })),
-          },
-          400
-        );
-      }
-      const tierProblem = await tierValueError(before.key, parsed.data);
-      if (tierProblem) return c.json(tierProblem, 400);
-      const classProblem = legClassError(before.key, parsed.data, await liveClassesFresh());
-      if (classProblem) return c.json({ error: classProblem, code: "class" }, 400);
-      value = parsed.data;
-      patch.value = value;
-    }
-    const starts_at = body.starts_at !== undefined ? body.starts_at : before.starts_at;
-    const ends_at = body.ends_at !== undefined ? body.ends_at : before.ends_at;
-    if (body.starts_at !== undefined) patch.starts_at = starts_at;
-    if (body.ends_at !== undefined) patch.ends_at = ends_at;
-    if (body.note !== undefined) patch.note = body.note;
-    if (starts_at && ends_at && Date.parse(ends_at) <= Date.parse(starts_at)) {
-      return c.json({ error: "ends_at must be after starts_at" }, 400);
-    }
-
-    const conflict = await findConflict({ ...before, value, starts_at, ends_at }, id);
-    if (conflict) return c.json({ error: "overlap" as const, conflict_id: conflict.id }, 409);
-
-    const { data, error } = await supabaseAdmin
-      .from("pricing_overrides")
-      .update(patch)
-      .eq("id", id)
-      .select(OVERRIDE_COLS)
-      .single();
-    if (isExclusionViolation(error)) {
-      const raced = await findConflict({ ...before, value, starts_at, ends_at }, id);
-      return c.json({ error: "overlap" as const, conflict_id: raced?.id ?? NIL_UUID }, 409);
-    }
-    if (error || !data) throw new Error(`[pricing] override update failed: ${error?.message}`);
-    const row = data as OverrideRow;
-
-    invalidatePricingCache();
-    // A note-only edit changes nothing the partner pays: no notification.
-    const sameTime = (a: string | null, b: string | null) => (a ? Date.parse(a) : null) === (b ? Date.parse(b) : null);
-    const material =
-      JSON.stringify(row.value) !== JSON.stringify(before.value) ||
-      !sameTime(row.starts_at, before.starts_at) ||
-      !sameTime(row.ends_at, before.ends_at);
-    if (material) await notifyPartner("updated", row, staff.id);
+    const r = await saveOverridePatch(id, body, staff.id);
+    if (!r.ok) return c.json(r.body as any, r.status as any);
+    const row = r.row;
     const maps = await viewMaps([row]);
     return c.json({ override: overrideView(row, maps) }, 200);
   }
@@ -680,28 +494,9 @@ app.openapi(
   async (c) => {
     const staff = c.get("user");
     const { id } = c.req.valid("param");
-    const { data: current } = await supabaseAdmin
-      .from("pricing_overrides")
-      .select(OVERRIDE_COLS)
-      .eq("id", id)
-      .maybeSingle();
-    if (!current) return c.json({ error: "Override not found" }, 404);
-    const before = current as OverrideRow;
-
-    let row = before;
-    if (!before.archived_at) {
-      const { data, error } = await supabaseAdmin
-        .from("pricing_overrides")
-        .update({ archived_at: new Date().toISOString(), updated_by: staff.id })
-        .eq("id", id)
-        .select(OVERRIDE_COLS)
-        .single();
-      if (error || !data) throw new Error(`[pricing] override archive failed: ${error?.message}`);
-      row = data as OverrideRow;
-      invalidatePricingCache();
-      // "Returns to default" only makes sense for a deal that was in force.
-      if (statusOf(before) === "active") await notifyPartner("archived", row, staff.id);
-    }
+    const r = await archiveOverride(id, staff.id);
+    if (!r.ok) return c.json(r.body as any, r.status as any);
+    const row = r.row;
     const maps = await viewMaps([row]);
     return c.json({ override: overrideView(row, maps) }, 200);
   }
