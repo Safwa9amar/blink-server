@@ -1,5 +1,6 @@
 // Pure decision logic of the people write tools (no I/O): what a dry-run reports
 // and when an action is refused. Unit-tested in lib/mcp-people-actions.test.ts.
+import { createHash } from "node:crypto";
 import type { SupportConversationRow } from "../../db";
 import { applyAgentDocumentDecision, type AgentDocumentKey, type ShopReviewStatus } from "../../lib/agent-review";
 import type { SmsPlan } from "../../lib/notification-sms";
@@ -12,6 +13,9 @@ const fail = (m: string): never => {
 };
 
 export const NOTE_MAX = 200;
+
+/** Opaque short hash of a stored file path: binds a confirm to one file without showing the path. */
+export const fileRef = (path: string) => createHash("sha256").update(path).digest("hex").slice(0, 16);
 
 // ---------- rider documents ----------
 
@@ -46,7 +50,7 @@ export function previewRiderDocumentReview(current: RiderVerificationRow, a: Rid
     side_effects.push("the rider stays not approved");
   }
   return {
-    current: { document: a.document, status: doc.status, note: doc.note ?? null, uploaded_at: doc.uploaded_at, verification_status: current.verification_status },
+    current: { document: a.document, status: doc.status, note: doc.note ?? null, uploaded_at: doc.uploaded_at, file_ref: fileRef(doc.path), verification_status: current.verification_status },
     would: { document: a.document, status: a.status, note: a.status === "rejected" ? note : null, verification_status: plan.next.verification_status },
     side_effects,
   };
@@ -167,6 +171,17 @@ export function checkCancelDeletion(req: { status: string; scope: string; role: 
 }
 
 // ---------- SMS ----------
+
+export const SMS_REPLAY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Refuse a second send of the same notification: `prior` is the newest applied send found in the audit log. */
+export function checkSmsReplay(prior: { created_at: string; staff_name: string | null } | null) {
+  if (prior) {
+    return fail(
+      `This notification was already texted at ${prior.created_at} by ${prior.staff_name ?? "another staff member"} (within the last 24h). Not sending again.`
+    );
+  }
+}
 
 export function checkSmsSend(plan: SmsPlan) {
   if (!plan.configured) return fail("The SMS gateway is not configured on the server");

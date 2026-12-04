@@ -78,8 +78,9 @@ export async function tierValueError(
 }
 
 /** Live (non-archived) classes read from the table, not the 15 s cache: a save right after creating a class must see it. */
-export async function liveClassesFresh(): Promise<VehicleClass[]> {
-  invalidatePricingCache();
+export async function liveClassesFresh(opts: { readOnly?: boolean } = {}): Promise<VehicleClass[]> {
+  // readOnly (MCP previews): read through the cache without dropping it, so a dry run has no side effect.
+  if (!opts.readOnly) invalidatePricingCache();
   return (await getVehicleClasses()).filter((c) => !c.archived);
 }
 
@@ -138,7 +139,11 @@ export async function notifyPartner(kind: "created" | "updated" | "archived", o:
 // ─── Defaults (PUT /pricing/admin/defaults/{key}) ────────────────────
 
 /** Schema + tier + class checks of a value for a key. `data` is the parsed value. */
-export async function validatePricingValue(key: PricingKey, value: unknown): Promise<{ ok: true; data: any } | Fail> {
+export async function validatePricingValue(
+  key: PricingKey,
+  value: unknown,
+  opts: { readOnly?: boolean } = {}
+): Promise<{ ok: true; data: any } | Fail> {
   const parsed = PRICING_SCHEMAS[key].safeParse(value);
   if (!parsed.success) {
     return fail(400, {
@@ -148,7 +153,7 @@ export async function validatePricingValue(key: PricingKey, value: unknown): Pro
   }
   const tierProblem = await tierValueError(key, parsed.data);
   if (tierProblem) return fail(400, tierProblem);
-  const classProblem = legClassError(key, parsed.data, await liveClassesFresh());
+  const classProblem = legClassError(key, parsed.data, await liveClassesFresh(opts));
   if (classProblem) return fail(400, { error: classProblem, code: "class" });
   return { ok: true, data: parsed.data };
 }
@@ -194,14 +199,15 @@ export type OverridePatch = { value?: unknown; starts_at?: string | null; ends_a
 /** Validate an override edit without writing: the merged value/window the write would store. */
 export async function checkOverridePatch(
   before: OverrideRow,
-  body: OverridePatch
+  body: OverridePatch,
+  opts: { readOnly?: boolean } = {}
 ): Promise<{ ok: true; patch: Record<string, unknown>; value: unknown; starts_at: string | null; ends_at: string | null } | Fail> {
   if (before.archived_at) return fail(400, { error: "This deal is archived" });
   if (!isPricingKey(before.key)) return fail(400, { error: "Unknown pricing key" });
   const patch: Record<string, unknown> = {};
   let value = before.value;
   if (body.value !== undefined) {
-    const v = await validatePricingValue(before.key, body.value);
+    const v = await validatePricingValue(before.key, body.value, opts);
     if (!v.ok) return v;
     value = v.data;
     patch.value = value;

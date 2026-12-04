@@ -13,7 +13,7 @@ const BATCH = 50;
 const PAGE = 1000;
 const ID_CHUNK = 200;
 
-export type SmsErrorCode = "sms_not_configured" | "sms_over_limit" | "not_found";
+export type SmsErrorCode = "sms_not_configured" | "sms_over_limit" | "not_found" | "audience_changed";
 
 export class SmsError extends Error {
   constructor(
@@ -63,9 +63,24 @@ export async function phonesFor(userIds: string[]): Promise<{ phones: string[]; 
  * configured or the audience is over SMS_BROADCAST_MAX numbers. A refused batch
  * is counted in `failed` and the rest still go out.
  */
-export async function smsUsers(userIds: string[], text: string): Promise<SmsResult> {
+export async function smsUsers(
+  userIds: string[],
+  text: string,
+  /** What a confirmed dry-run showed; a different audience size or text is refused before anything is sent. */
+  expect?: { phones?: number; text?: string }
+): Promise<SmsResult> {
   if (!(await isSmsAvailable())) throw new SmsError("sms_not_configured", "The SMS gateway is not configured on the server.");
+  if (expect?.text !== undefined && expect.text !== text) {
+    throw new SmsError("audience_changed", "The notification text changed since the dry-run. Dry-run again.");
+  }
+  // The phone list is computed once and is exactly what gets texted.
   const { phones, noPhone } = await phonesFor(userIds);
+  if (expect?.phones !== undefined && expect.phones !== phones.length) {
+    throw new SmsError(
+      "audience_changed",
+      `The audience changed since the dry-run (${expect.phones} numbers then, ${phones.length} now). Nothing was sent; dry-run again.`
+    );
+  }
   if (phones.length > env.SMS_BROADCAST_MAX) {
     throw new SmsError(
       "sms_over_limit",
@@ -149,7 +164,11 @@ export async function planSmsNotification(notificationId: string, lang: SmsLang)
 }
 
 /** Text the recipients of an existing notification, in one language. */
-export async function smsNotification(notificationId: string, lang: SmsLang): Promise<SmsResult> {
+export async function smsNotification(
+  notificationId: string,
+  lang: SmsLang,
+  expect?: { phones?: number; text?: string }
+): Promise<SmsResult> {
   const notif = await loadNotification(notificationId);
-  return smsUsers(await recipientIds(notificationId), smsText(notif, lang));
+  return smsUsers(await recipientIds(notificationId), smsText(notif, lang), expect);
 }

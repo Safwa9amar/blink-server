@@ -7,6 +7,7 @@ import type { CatalogRow, OverrideRow } from "./app-text";
 import {
   assertCanRevokeToken,
   changeCounts,
+  changesDigest,
   diffEntries,
   foldAuthState,
   problemMessage,
@@ -78,7 +79,18 @@ test("redactAiLogEntry: allowlisted fields only, no user id", () => {
   assert.ok(!("userId" in r) && !("user_id" in r));
   assert.equal(r.feature, "support-bot");
   assert.ok((r.error ?? "").length <= 301);
-  assert.equal(r.prompt, "hi [email]");
+  assert.ok(!("prompt" in r), "prompt is off by default");
+  const withPrompt = redactAiLogEntry(entry({ userMessage: "hi a@b.co" }), true);
+  assert.equal(withPrompt.prompt, "hi [email]");
+});
+
+test("changesDigest: stable, order-independent, changes when any draft changes", () => {
+  const a = { key: "a.x", lang: "en", updated_at: "2026-12-01T00:00:00Z" };
+  const b = { key: "b.y", lang: "fr", updated_at: "2026-12-02T00:00:00Z" };
+  assert.deepEqual(changesDigest([a, b]), changesDigest([b, a]));
+  assert.equal(changesDigest([a, b]).total, 2);
+  assert.notEqual(changesDigest([a, b]).changes_digest, changesDigest([a, { ...b, updated_at: "2026-12-03T00:00:00Z" }]).changes_digest);
+  assert.notEqual(changesDigest([a, b]).changes_digest, changesDigest([a]).changes_digest);
 });
 
 test("summarizeAiLogs: by day, feature; error rate and latency over replies", () => {

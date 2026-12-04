@@ -6,7 +6,7 @@ import { toolsForRole, isWriteTool, type McpContext, type StaffRole } from "../m
 import { buildMcpServer } from "../mcp/server";
 import { ALL_TOOLS } from "../mcp/tools";
 import { POS_TOOLS } from "../mcp/tools/pos";
-import { aggregatePosStores, flexyOrderView, flexySummary, posSalesSummary, posSaleView } from "../mcp/tools/pos-helpers";
+import { MAX_ADJUST_AMOUNT, adjustAmountSchema, frozenAdjustRefusal, aggregatePosStores, flexyOrderView, flexySummary, posSalesSummary, posSaleView } from "../mcp/tools/pos-helpers";
 import { isOpenFlexyStatus } from "./flexy-admin";
 import { adjustDecisionMessage } from "./merchant-wallet-admin";
 
@@ -135,4 +135,12 @@ test("flexy refresh + wallet adjust guards", () => {
   assert.match(adjustDecisionMessage("adjust_limit_exceeded"), /above your limit/);
   assert.match(adjustDecisionMessage("insufficient_funds"), /below 0/);
   assert.equal(adjustDecisionMessage("invalid_amount"), "Invalid amount");
+});
+
+test("adjust amount bounds + frozen refusal", () => {
+  assert.ok(adjustAmountSchema.safeParse(500).success && adjustAmountSchema.safeParse(-500.5).success);
+  assert.ok(adjustAmountSchema.safeParse(MAX_ADJUST_AMOUNT).success);
+  for (const bad of [0, NaN, Infinity, -Infinity, MAX_ADJUST_AMOUNT + 1, -MAX_ADJUST_AMOUNT - 1]) assert.ok(!adjustAmountSchema.safeParse(bad).success, String(bad));
+  assert.match(frozenAdjustRefusal(true)!, /frozen/);
+  assert.equal(frozenAdjustRefusal(false), null);
 });

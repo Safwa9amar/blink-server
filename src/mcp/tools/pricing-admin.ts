@@ -419,7 +419,7 @@ export const updatePricingDefault = defineWriteTool({
   },
   preview: async (a) => {
     const key = a.key as PricingKey;
-    const v = await validatePricingValue(key, a.value);
+    const v = await validatePricingValue(key, a.value, { readOnly: true });
     orThrow(v);
     const row = await readDefaultRow(key);
     const current = row?.value ?? PRICING_SEEDS[key];
@@ -475,7 +475,7 @@ export const updatePricingOverride = defineWriteTool({
     const before = await readOverride(a.override_id);
     if (!before) throw new Error("Override not found");
     const body = { value: a.value, starts_at: a.starts_at, ends_at: a.ends_at, note: a.note };
-    const checked = await checkOverridePatch(before, body);
+    const checked = await checkOverridePatch(before, body, { readOnly: true });
     orThrow(checked);
     const c = checked as Extract<typeof checked, { ok: true }>;
     const cur = { value: before.value, starts_at: before.starts_at, ends_at: before.ends_at, note: before.note };

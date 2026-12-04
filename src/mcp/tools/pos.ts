@@ -10,7 +10,9 @@ import { defineTool, defineWriteTool, type ToolDef } from "../registry";
 import { createdFrom, createdTo, limitField, listResult, must, offsetField, page, uuidField } from "./_shared";
 import {
   FLEXY_STATUSES,
+  adjustAmountSchema,
   aggregatePosStores,
+  frozenAdjustRefusal,
   flexyOrderView,
   flexySummary,
   posSalesSummary,
@@ -70,10 +72,11 @@ export const listPosStores = defineTool({
   handler: async (a) => {
     const { offset, limit } = page(a);
     const [staffRes, sessRes] = await Promise.all([
-      supabaseAdmin.from("pos_staff").select("store_id, role, is_active").limit(5000),
-      supabaseAdmin.from("pos_sessions").select("store_id, last_used_at, created_at").order("created_at", { ascending: false }).limit(5000),
+      scan<Row>((f, t) => supabaseAdmin.from("pos_staff").select("store_id, role, is_active").order("id").range(f, t)),
+      scan<Row>((f, t) => supabaseAdmin.from("pos_sessions").select("store_id, last_used_at, created_at").order("created_at", { ascending: false }).order("id").range(f, t)),
     ]);
-    const agg = aggregatePosStores(must(staffRes).data as any, must(sessRes).data as any);
+    let truncated = staffRes.truncated || sessRes.truncated;
+    const agg = aggregatePosStores(staffRes.rows as any, sessRes.rows as any);
     let ids = agg.map((s) => s.store_id);
     const term = cleanSearch(a.search ?? "");
     const nameById = new Map<string, Row>();
@@ -86,12 +89,14 @@ export const listPosStores = defineTool({
     }
     const total = ids.length;
     const slice = ids.slice(offset, offset + limit);
-    if (!slice.length) return { data: listResult([], total, offset), rowCount: 0 };
+    if (!slice.length) return { data: { ...listResult([], total, offset), truncated }, rowCount: 0 };
     const since = new Date(Date.now() - 30 * 86400_000).toISOString();
-    const [{ data: stores }, { data: sales }] = await Promise.all([
+    const [{ data: stores }, salesScan] = await Promise.all([
       supabaseAdmin.from("stores").select("id, name, status, owner_id, wilaya").in("id", slice).then(must),
-      supabaseAdmin.from("pos_sales").select("store_id, total_amount").in("store_id", slice).is("cancelled_at", null).gte("sale_date", since).limit(5000).then(must),
+      scan<Row>((f, t) => supabaseAdmin.from("pos_sales").select("store_id, total_amount").in("store_id", slice).is("cancelled_at", null).gte("sale_date", since).order("sale_date", { ascending: false }).order("id").range(f, t)),
     ]);
+    const sales = salesScan.rows;
+    truncated = truncated || salesScan.truncated;
     const owners = await names((stores as unknown as Row[]).map((s) => s.owner_id));
     const byStore = new Map((stores as unknown as Row[]).map((s) => [s.id, s]));
     const salesBy = sumBy(sales as unknown as Row[], (r) => r.store_id, (r) => Number(r.total_amount));
@@ -113,7 +118,7 @@ export const listPosStores = defineTool({
         sales_30d_amount: salesBy[id]?.amount ?? 0,
       };
     });
-    return { data: { currency: "DZD", ...listResult(items, total, offset) }, rowCount: items.length };
+    return { data: { currency: "DZD", ...listResult(items, total, offset), truncated }, rowCount: items.length };
   },
 });
 
@@ -145,8 +150,8 @@ export const listPosSales = defineTool({
       if (r.lt) q = q.lt("sale_date", r.lt);
       return q;
     };
-    const { data, count } = must(await apply(supabaseAdmin.from("pos_sales").select(SALE_COLS, { count: "exact" })).order("sale_date", { ascending: false }).range(from, to));
-    const { rows, truncated } = await scan<PosSaleRow>((f, t) => apply(supabaseAdmin.from("pos_sales").select("store_id, total_amount, discount, payment_type, cancelled_at, refund_cash, refund_credit")).order("sale_date", { ascending: false }).range(f, t));
+    const { data, count } = must(await apply(supabaseAdmin.from("pos_sales").select(SALE_COLS, { count: "exact" })).order("sale_date", { ascending: false }).order("id").range(from, to));
+    const { rows, truncated } = await scan<PosSaleRow>((f, t) => apply(supabaseAdmin.from("pos_sales").select("store_id, total_amount, discount, payment_type, cancelled_at, refund_cash, refund_credit")).order("sale_date", { ascending: false }).order("id").range(f, t));
     const sn = await storeNames((data as unknown as Row[]).map((s) => s.store_id));
     const items = (data as unknown as Row[]).map((s) => ({ ...posSaleView(s), store_name: sn.get(s.store_id) ?? null }));
     return { data: { currency: "DZD", totals: { ...posSalesSummary(rows), truncated }, ...listResult(items, count, offset) }, rowCount: items.length };
@@ -227,10 +232,10 @@ export const listFlexyOrders = defineTool({
       if (r.lt) q = q.lt("created_at", r.lt);
       return q;
     };
-    const { data, count } = must(await apply(supabaseAdmin.from("flexy_orders").select(FLEXY_COLS, { count: "exact" })).order("created_at", { ascending: false }).range(from, to));
+    const { data, count } = must(await apply(supabaseAdmin.from("flexy_orders").select(FLEXY_COLS, { count: "exact" })).order("created_at", { ascending: false }).order("id").range(from, to));
     const rows = data as unknown as FlexyRow[];
     const [mn, sn] = await Promise.all([names(rows.map((x) => x.merchant_id)), storeNames(rows.map((x) => x.store_id))]);
-    const { rows: all, truncated } = await scan<FlexyRow>((f, t) => apply(supabaseAdmin.from("flexy_orders").select("status, kind, operator, face_value, price, provider_amount")).order("created_at", { ascending: false }).range(f, t));
+    const { rows: all, truncated } = await scan<FlexyRow>((f, t) => apply(supabaseAdmin.from("flexy_orders").select("status, kind, operator, face_value, price, provider_amount")).order("created_at", { ascending: false }).order("id").range(f, t));
     const items = rows.map((x) => ({ ...flexyOrderView(x), merchant_name: mn.get(x.merchant_id) ?? null, store_name: sn.get(x.store_id) ?? null }));
     return { data: { currency: "DZD", totals: { ...flexySummary(all), truncated }, ...listResult(items, count, offset) }, rowCount: items.length };
   },
@@ -276,30 +281,47 @@ export const listMerchantWallets = defineTool({
   },
   handler: async (a) => {
     const { offset, from, to } = page(a);
-    let ownerIds: string[] | null = null;
     const term = cleanSearch(a.search ?? "");
+    let truncated = false;
+    const applyWallet = (q: any) => {
+      if (a.status) q = q.eq("status", a.status);
+      if (a.min_balance != null) q = q.gte("balance", a.min_balance);
+      return q;
+    };
+    let rows: Row[];
+    let count: number | null;
     if (term) {
+      // Name match restricted to merchant wallet owners: collect candidate owners, keep those with a merchant wallet.
       const [us, ss] = await Promise.all([
-        supabaseAdmin.from("users").select("id").or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%`).limit(200).then(must),
-        supabaseAdmin.from("stores").select("owner_id").ilike("name", `%${term}%`).not("owner_id", "is", null).limit(200).then(must),
+        scan<Row>((f, t) => supabaseAdmin.from("users").select("id").or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%`).order("id").range(f, t)),
+        scan<Row>((f, t) => supabaseAdmin.from("stores").select("owner_id").ilike("name", `%${term}%`).not("owner_id", "is", null).order("id").range(f, t)),
       ]);
-      ownerIds = [...new Set([...(us.data as unknown as Row[]).map((u) => u.id), ...(ss.data as unknown as Row[]).map((s) => s.owner_id)])].slice(0, 100);
-      if (!ownerIds.length) return { data: listResult([], 0, offset), rowCount: 0 };
+      truncated = us.truncated || ss.truncated;
+      const cand = [...new Set([...us.rows.map((u) => u.id as string), ...ss.rows.map((s) => s.owner_id as string)])];
+      const found: Row[] = [];
+      for (let i = 0; i < cand.length; i += 100) {
+        const { data: ws } = must(await applyWallet(supabaseAdmin.from("blink_wallets").select("id, user_id, balance, held, status, updated_at").eq("role", "merchant").in("user_id", cand.slice(i, i + 100))));
+        found.push(...(ws as unknown as Row[]));
+      }
+      found.sort((x, y) => Number(y.balance) - Number(x.balance) || String(x.id).localeCompare(String(y.id)));
+      count = found.length;
+      rows = found.slice(from, to + 1);
+    } else {
+      const res = must(await applyWallet(supabaseAdmin.from("blink_wallets").select("id, user_id, balance, held, status, updated_at", { count: "exact" }).eq("role", "merchant")).order("balance", { ascending: false }).order("id").range(from, to));
+      rows = res.data as unknown as Row[];
+      count = res.count;
     }
-    let q = supabaseAdmin.from("blink_wallets").select("id, user_id, balance, held, status, updated_at", { count: "exact" }).eq("role", "merchant");
-    if (ownerIds) q = q.in("user_id", ownerIds);
-    if (a.status) q = q.eq("status", a.status);
-    if (a.min_balance != null) q = q.gte("balance", a.min_balance);
-    const { data, count } = must(await q.order("balance", { ascending: false }).range(from, to));
-    const rows = data as unknown as Row[];
     const uids = rows.map((w) => w.user_id);
     const since = new Date(Date.now() - 30 * 86400_000).toISOString();
     const [mn, st, sent] = await Promise.all([
       names(uids),
       uids.length ? supabaseAdmin.from("stores").select("id, name, owner_id").in("owner_id", uids).then(must) : Promise.resolve({ data: [] as any[] }),
-      uids.length ? supabaseAdmin.from("flexy_orders").select("merchant_id, price").in("merchant_id", uids).eq("status", "sent").gte("created_at", since).limit(5000).then(must) : Promise.resolve({ data: [] as any[] }),
+      uids.length
+        ? scan<Row>((f, t) => supabaseAdmin.from("flexy_orders").select("merchant_id, price").in("merchant_id", uids).eq("status", "sent").gte("created_at", since).order("created_at", { ascending: false }).order("id").range(f, t))
+        : Promise.resolve({ rows: [] as Row[], truncated: false }),
     ]);
-    const spent = sumBy(sent.data as Row[], (r) => r.merchant_id, (r) => Number(r.price));
+    truncated = truncated || sent.truncated;
+    const spent = sumBy(sent.rows, (r) => r.merchant_id, (r) => Number(r.price));
     const items = rows.map((w) => ({
       user_id: w.user_id,
       merchant_name: mn.get(w.user_id) ?? null,
@@ -308,7 +330,7 @@ export const listMerchantWallets = defineTool({
       updated_at: w.updated_at,
       flexy_spent_30d: spent[w.user_id]?.amount ?? 0,
     }));
-    return { data: { currency: "DZD", ...listResult(items, count, offset) }, rowCount: items.length };
+    return { data: { currency: "DZD", ...listResult(items, count, offset), truncated }, rowCount: items.length };
   },
 });
 
@@ -402,15 +424,15 @@ export const posFlexySummary = defineTool({
       return q;
     };
     const [sales, flexy, topups] = await Promise.all([
-      scan<PosSaleRow>((f, t) => win(supabaseAdmin.from("pos_sales").select("store_id, total_amount, discount, payment_type, cancelled_at, refund_cash, refund_credit"), "sale_date").order("sale_date").range(f, t)),
-      scan<FlexyRow>((f, t) => win(supabaseAdmin.from("flexy_orders").select("status, kind, operator, face_value, price, provider_amount"), "created_at").order("created_at").range(f, t)),
+      scan<PosSaleRow>((f, t) => win(supabaseAdmin.from("pos_sales").select("store_id, total_amount, discount, payment_type, cancelled_at, refund_cash, refund_credit"), "sale_date").order("sale_date").order("id").range(f, t)),
+      scan<FlexyRow>((f, t) => win(supabaseAdmin.from("flexy_orders").select("status, kind, operator, face_value, price, provider_amount"), "created_at").order("created_at").order("id").range(f, t)),
       a.store_id
         ? Promise.resolve({ rows: [] as Row[], truncated: false })
         : scan<Row>((f, t) => {
             let q = supabaseAdmin.from("payments").select("amount, metadata").eq("purpose", "merchant_wallet_topup").eq("status", "paid");
             if (r.gte) q = q.gte("created_at", r.gte);
             if (r.lt) q = q.lt("created_at", r.lt);
-            return q.order("created_at").range(f, t) as any;
+            return q.order("created_at").order("id").range(f, t) as any;
           }),
     ]);
     return {
@@ -448,6 +470,9 @@ export const refreshFlexyOrderTool = defineWriteTool({
     };
   },
   apply: async (a) => {
+    const current = await loadFlexyOrderForStaff(a.order_id);
+    if (!current) throw new Error("Flexy order not found");
+    if (!isOpenFlexyStatus(current.status)) throw new Error(`Order is already ${current.status}; nothing to refresh`);
     const res = await staffRefreshFlexyOrder(a.order_id);
     if (!res.ok) throw new Error(res.status === 404 ? "Flexy order not found" : "Flexy is not configured on this server");
     if (!isOpenFlexyStatus(res.before.status)) throw new Error(`Order is already ${res.before.status}; nothing to refresh`);
@@ -461,10 +486,12 @@ export const adjustMerchantWalletTool = defineWriteTool({
   description: "Credit (+) or debit (-) a merchant's Flexy wallet by a signed DZD amount, e.g. cash/transfer received. Ledger kind adjustment + finance audit; finance_admin limited by the adjust limit and cannot go below 0.",
   roles: ["finance_admin"],
   destructive: true,
-  input: { user_id: uuidField("Merchant user id"), amount: z.number().describe("Signed DZD, non-zero: + credit, - debit") },
+  input: { user_id: uuidField("Merchant user id"), amount: adjustAmountSchema.describe("Signed DZD, non-zero: + credit, - debit") },
   preview: async (a, ctx) => {
     const c = await checkMerchantAdjust({ actor: ctx.user, userId: a.user_id, amount: a.amount, reason: a.reason });
     if (!c.ok) throw new Error(c.body.error);
+    const frozen = frozenAdjustRefusal(c.frozen);
+    if (frozen) throw new Error(frozen);
     return {
       current: { balance: c.balance, frozen: c.frozen },
       would: { amount: a.amount, balance_after: Math.round((c.balance + a.amount) * 100) / 100, kind: "adjustment" },

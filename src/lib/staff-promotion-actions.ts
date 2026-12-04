@@ -115,11 +115,14 @@ export async function applyCouponRevoke(id: string, note: string, staffId: strin
   const b = couponRevokeBlocker(c);
   if (!b.ok) throw new Error(b.error);
   if (b.noop) return { coupon: c, changed: false };
-  const { error } = await supabaseAdmin
+  const { data: updated, error } = await supabaseAdmin
     .from("customer_coupons")
     .update({ revoked_at: new Date().toISOString(), note: note.trim(), issued_by: staffId })
     .eq("id", id)
-    .is("used_at", null);
+    .is("used_at", null)
+    .select("id")
+    .maybeSingle();
   if (error) throw new Error(`Database error: ${error.message}`);
+  if (!updated) throw new Error("The coupon was already used: it cannot be revoked");
   return { coupon: await loadCoupon(id), changed: true };
 }

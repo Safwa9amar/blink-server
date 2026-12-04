@@ -1,7 +1,19 @@
 // Pure helpers for the POS / Flexy MCP tools (no I/O) — unit-tested in src/lib/mcp-pos.test.ts.
+import { z } from "zod";
 import { FLEXY_STATUSES } from "../../db/schema/flexy";
 
 export { FLEXY_STATUSES };
+
+/** Same bound as the rider adjust tool (finance-actions.ts MAX_AMOUNT). */
+export const MAX_ADJUST_AMOUNT = 10_000_000;
+export const adjustAmountSchema = z
+  .number()
+  .finite()
+  .refine((n) => n !== 0, "Amount must not be 0")
+  .refine((n) => Math.abs(n) <= MAX_ADJUST_AMOUNT, "Amount too large");
+
+/** Why a wallet adjustment must be refused up front (null = fine). */
+export const frozenAdjustRefusal = (frozen: boolean): string | null => (frozen ? "The merchant wallet is frozen; unfreeze it before adjusting" : null);
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 const num = (v: unknown) => Number(v ?? 0);

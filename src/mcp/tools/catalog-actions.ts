@@ -39,7 +39,6 @@ type Row = Record<string, any>;
 
 const COMMERCE = ["commerce_admin"] as const;
 const READ_ROLES = ["commerce_admin", "ops_admin"] as const;
-/** requireStaffRole("ops_admin", "hr_admin") on the store review routes; hr_admin is left out of MCP. */
 // Mirrors routes/merchant/admin-review.ts (requireStaffRole("ops_admin", "hr_admin")).
 const STORE_REVIEW_ROLES = ["ops_admin", "hr_admin"] as const;
 
@@ -92,6 +91,21 @@ export function storeDecisionMismatch(status: string, decision: StoreDecision): 
   return null;
 }
 
+const ACCESS_STATUSES = ["member", "pending", "declined", "blocked"] as const;
+
+/** Exact per-status + unclaimed-phone counts for one store (head count queries: immune to the 1000-row cap). */
+export async function storeAccessCounts(storeId: string): Promise<PrivateAccessCounts> {
+  const base = () => supabaseAdmin.from("store_customers").select("id", { count: "exact", head: true }).eq("store_id", storeId);
+  const [byStatus, unclaimed] = await Promise.all([
+    Promise.all(ACCESS_STATUSES.map((st) => base().eq("status", st))),
+    base().is("user_id", null),
+  ]);
+  const out: PrivateAccessCounts = { member: 0, pending: 0, declined: 0, blocked: 0, unclaimed_phone: 0 };
+  ACCESS_STATUSES.forEach((st, i) => (out[st] = must(byStatus[i]).count ?? 0));
+  out.unclaimed_phone = must(unclaimed).count ?? 0;
+  return out;
+}
+
 export type PrivateAccessCounts = { member: number; pending: number; declined: number; blocked: number; unclaimed_phone: number };
 
 /** Count store_customers rows by status; rows with no user yet are phone entries not claimed by an account. */
@@ -129,18 +143,17 @@ const listPrivateStores = defineTool({
     const { data, count } = must(await q.order("created_at", { ascending: false }).range(from, to));
     const stores = data as unknown as Row[];
     const ids = stores.map((s) => s.id as string);
-    const [cust, inv] = ids.length
+    const [counts, inv] = ids.length
       ? await Promise.all([
-          supabaseAdmin.from("store_customers").select("store_id, status, user_id").in("store_id", ids),
+          Promise.all(ids.map((id) => storeAccessCounts(id))),
           supabaseAdmin.from("store_invites").select("store_id, created_at").in("store_id", ids),
         ])
-      : [{ data: [] }, { data: [] }];
-    const byStore = new Map<string, { status: string; user_id: string | null }[]>();
-    for (const r of (cust.data ?? []) as Row[]) byStore.set(r.store_id, [...(byStore.get(r.store_id) ?? []), r as any]);
+      : [[] as PrivateAccessCounts[], { data: [] }];
+    const byStore = new Map(ids.map((id, i) => [id, counts[i]]));
     const invites = new Map(((inv.data ?? []) as Row[]).map((r) => [r.store_id as string, r.created_at as string]));
     const items = stores.map((s) => ({
       ...s,
-      access: countStoreCustomers(byStore.get(s.id) ?? []),
+      access: byStore.get(s.id),
       invite: invites.has(s.id) ? { exists: true, created_at: invites.get(s.id) } : { exists: false },
     }));
     return { data: listResult(items, count, offset), rowCount: items.length };
@@ -170,9 +183,9 @@ const getStoreAccess = defineTool({
       .select("id, user_id, status, source, added_by, decided_at, created_at", { count: "exact" })
       .eq("store_id", a.store_id);
     if (a.status) q = q.eq("status", a.status);
-    const [list, all, invite] = await Promise.all([
+    const [list, counts, invite] = await Promise.all([
       q.order("created_at", { ascending: false }).range(from, to),
-      supabaseAdmin.from("store_customers").select("status, user_id").eq("store_id", a.store_id),
+      storeAccessCounts(a.store_id),
       supabaseAdmin.from("store_invites").select("created_at").eq("store_id", a.store_id).maybeSingle(),
     ]);
     const { data, count } = must(list);
@@ -191,7 +204,7 @@ const getStoreAccess = defineTool({
     return {
       data: {
         store,
-        counts: countStoreCustomers((all.data ?? []) as any),
+        counts,
         invite: invite.data ? { exists: true, created_at: (invite.data as Row).created_at } : { exists: false },
         ...listResult(items, count, offset),
       },
@@ -461,13 +474,15 @@ const deletePack = defineWriteTool({
     const row = await loadPackForDelete(a.pack_id);
     if (!row) throw new Error("Pack not found");
     return {
-      current: { pack: row.name, status: row.status, store: row.store?.name ?? null },
+      current: { pack: row.name, status: row.status, store: row.store?.name ?? null, updated_at: row.updated_at },
       would: { delete: true },
       side_effects: [row.store?.owner_id ? "notifies the store owner (pack_deleted_by_staff)" : "no owner to notify"],
     };
   },
-  apply: async (a, ctx) => {
-    const r = await applyPackDelete(ctx.user.id, a.pack_id, undefined);
+  apply: async (a, ctx, preview) => {
+    // Delete only the row the fresh preview saw: a pack edited since then is refused as stale.
+    const seen = (preview.current as { updated_at?: string } | undefined)?.updated_at;
+    const r = await applyPackDelete(ctx.user.id, a.pack_id, seen);
     if (!r.ok) refuse(r);
     return { data: { deleted: a.pack_id }, rowCount: 1 };
   },

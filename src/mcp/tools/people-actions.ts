@@ -10,6 +10,7 @@ import { AGENT_DOCUMENT_KEYS, reviewAgentDocument, reviewAgentShop } from "../..
 import { planSmsNotification, SmsError, smsNotification } from "../../lib/notification-sms";
 import { requestRiderVerification, reviewRiderDocument } from "../../lib/rider-review";
 import { RIDER_DOCUMENT_KEYS } from "../../lib/rider-verification";
+import { redactAiText } from "../../lib/mcp-platform-admin";
 import { SMS_LANGS } from "../../lib/sms-text";
 import { supabaseAdmin } from "../../lib/supabase";
 import { assignConversation, postStaffReply, resolveConversation } from "../../lib/support-chat";
@@ -22,7 +23,10 @@ import {
   checkCancelDeletion,
   checkReply,
   checkResolve,
+  checkSmsReplay,
   checkSmsSend,
+  fileRef,
+  SMS_REPLAY_WINDOW_MS,
   NOTE_MAX,
   previewAgentDocumentReview,
   previewAgentShopReview,
@@ -72,7 +76,7 @@ export const reviewRiderDocumentTool = defineWriteTool({
     "Verify or reject one rider document (same as the dashboard). A rejection needs a note, notifies the rider and, if they were approved, takes them offline and releases their booked jobs. Pass expected_uploaded_at from the dry-run.",
   roles: [...PEOPLE],
   destructive: true,
-  idempotent: true,
+  idempotent: false,
   input: {
     user_id: uuidField("The rider's user id"),
     document: z.enum(RIDER_DOCUMENT_KEYS),
@@ -84,10 +88,12 @@ export const reviewRiderDocumentTool = defineWriteTool({
     const current = await loadRider(a.user_id);
     return { rider: { user_id: a.user_id, name: await nameOf(a.user_id) }, ...previewRiderDocumentReview(current, a, ctx.user.id, new Date().toISOString()) };
   },
-  apply: async (a, ctx) => {
-    const current = await loadRider(a.user_id);
-    previewRiderDocumentReview(current, a, ctx.user.id, new Date().toISOString()); // re-validate
-    const path = current.documents[a.document]!.path;
+  apply: async (a, ctx, pv) => {
+    // Review exactly the file the confirmed preview showed (path hash + uploaded_at), not a re-read.
+    const shown = pv.current as { file_ref: string; uploaded_at: string };
+    const doc = (await loadRider(a.user_id)).documents[a.document];
+    if (!doc || fileRef(doc.path) !== shown.file_ref || doc.uploaded_at !== shown.uploaded_at) throw new Error(outcomeMessage.stale);
+    const path = doc.path;
     const res = await reviewRiderDocument(a.user_id, { document: a.document, status: a.status, note: a.note?.trim(), path }, ctx.user.id);
     if (!res.ok) throw new Error(outcomeMessage[res.error] ?? res.error);
     return {
@@ -140,7 +146,7 @@ export const reviewAgentDocumentTool = defineWriteTool({
     "Verify or reject an agent's commercial-register scan (front/back), same as the dashboard. A rejection needs a reason and notifies the agent to re-upload.",
   roles: [...PEOPLE],
   destructive: true,
-  idempotent: true,
+  idempotent: false,
   input: {
     user_id: uuidField("The agent's user id"),
     document: z.enum(AGENT_DOCUMENT_KEYS),
@@ -172,7 +178,7 @@ export const reviewAgentShopTool = defineWriteTool({
     "Approve (active) or reject an agent shop, same as the dashboard. Notifies the agent (push + in-app); an approved shop becomes findable by riders.",
   roles: [...PEOPLE],
   destructive: true,
-  idempotent: true,
+  idempotent: false,
   input: { shop_id: uuidField("Agent shop id (from list_agents)"), decision: z.enum(["approve", "reject"]) },
   preview: async (a) => {
     const shop = await loadShop(a.shop_id);
@@ -288,11 +294,30 @@ async function smsPlanFor(notificationId: string, lang: (typeof SMS_LANGS)[numbe
   }
 }
 
+/** Replay guard: the audit log (applied writes are audited before the response) shows a successful send in the last 24h. */
+async function assertNotRecentlySent(notificationId: string) {
+  const since = new Date(Date.now() - SMS_REPLAY_WINDOW_MS).toISOString();
+  const { data } = must(
+    await supabaseAdmin
+      .from("staff_mcp_audit")
+      .select("user_id, created_at")
+      .eq("tool", "send_notification_sms")
+      .eq("ok", true)
+      .eq("args->>notification_id", notificationId)
+      .eq("args->>confirm", "true")
+      .gte("created_at", since)
+      .order("created_at", { ascending: false })
+      .limit(1)
+  );
+  const row = (data as unknown as { user_id: string | null; created_at: string }[] | null)?.[0];
+  checkSmsReplay(row ? { created_at: row.created_at, staff_name: row.user_id ? await nameOf(row.user_id) : null } : null);
+}
+
 export const sendNotificationSmsTool = defineWriteTool({
   name: "send_notification_sms",
   title: "Text a notification's recipients",
   description:
-    "Send an existing notification as an SMS to all its recipients (dashboard 'Send now' SMS). The dry-run shows the exact text, recipient and number counts. Cannot be recalled; capped per send by the server.",
+    "Text an existing notification to all its recipients. Dry-run shows the exact text and counts. Cannot be recalled; capped per send. Refused if already texted via this tool in the last 24h.",
   roles: ["ops_admin"],
   destructive: true,
   input: {
@@ -300,14 +325,16 @@ export const sendNotificationSmsTool = defineWriteTool({
     lang: z.enum(SMS_LANGS).default("en").describe("SMS text language"),
   },
   preview: async (a) => {
+    await assertNotRecentlySent(a.notification_id);
     const plan = await smsPlanFor(a.notification_id, a.lang ?? "en");
     return { notification_id: a.notification_id, lang: a.lang ?? "en", ...checkSmsSend(plan) };
   },
-  apply: async (a) => {
+  apply: async (a, _ctx, pv) => {
     const lang = a.lang ?? "en";
-    checkSmsSend(await smsPlanFor(a.notification_id, lang));
+    const would = pv.would as { numbers_texted: number; text: string };
     try {
-      const res = await smsNotification(a.notification_id, lang);
+      // One recipient lookup: the list is computed inside and must match the confirmed preview.
+      const res = await smsNotification(a.notification_id, lang, { phones: would.numbers_texted, text: would.text });
       return { data: { notification_id: a.notification_id, ...res, reason: a.reason }, rowCount: res.queued };
     } catch (e) {
       if (e instanceof SmsError) throw new Error(e.message);
@@ -318,13 +345,12 @@ export const sendNotificationSmsTool = defineWriteTool({
 
 // ───────────────────────── read gap: email inbox ─────────────────────────
 
-const cut = (s: unknown, n: number) => (typeof s === "string" ? (s.length > n ? `${s.slice(0, n)}…` : s) : null);
 
 export const listEmailThreads = defineTool({
   name: "list_email_threads",
   title: "List email support threads",
   description:
-    "Support email inbox threads (read-only), newest activity first: status open|assigned|closed, subject, last direction (inbound = waiting on us), unread, message count, assignee. No email addresses or bodies. Filters: status, awaiting_reply.",
+    "Support email inbox threads (read-only), newest activity first: status open|assigned|closed, masked subject (best-effort), last direction (inbound = waiting on us), unread, message count, assignee. No addresses or message text. Filters: status, awaiting_reply.",
   roles: [...DESK],
   input: {
     status: z.enum(["open", "assigned", "closed"]).optional(),
@@ -337,15 +363,14 @@ export const listEmailThreads = defineTool({
     const { offset, from, to } = page(a);
     let q = supabaseAdmin
       .from("email_threads")
-      .select("id, status, subject, assigned_agent_id, last_message_at, last_message_preview, last_direction, unread_for_staff, message_count, user_id, created_at", { count: "exact" });
+      .select("id, status, subject, assigned_agent_id, last_message_at, last_direction, unread_for_staff, message_count, user_id, created_at", { count: "exact" });
     if (a.status) q = q.eq("status", a.status);
     if (a.assigned_agent_id) q = q.eq("assigned_agent_id", a.assigned_agent_id);
     if (a.awaiting_reply) q = q.eq("last_direction", "inbound").neq("status", "closed");
     const { data, count } = must(await q.order("last_message_at", { ascending: false }).range(from, to));
-    const items = (data as unknown as Record<string, unknown>[]).map(({ user_id, subject, last_message_preview, ...x }) => ({
+    const items = (data as unknown as Record<string, unknown>[]).map(({ user_id, subject, ...x }) => ({
       ...x,
-      subject: cut(subject, 120),
-      last_message_preview: cut(last_message_preview, 140),
+      subject: redactAiText(subject, 80),
       has_blink_account: Boolean(user_id),
     }));
     return { data: listResult(items, count, offset), rowCount: items.length };

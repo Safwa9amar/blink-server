@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { supabaseAdmin } from "../../lib/supabase";
 import { toolsForRole } from "../../mcp/registry";
-import { ALL_TOOLS } from "../../mcp/tools";
+import { ALL_TOOLS, READ_TOOLS } from "../../mcp/tools";
 import type { AuthEnv } from "../../middleware/auth";
 import { getAssistantSettings } from "./settings";
 
@@ -34,7 +34,7 @@ app.get("/config", async (c) => {
     enabled: s.enabled,
     provider: s.provider,
     model: s.model,
-    tools: toolsForRole(ALL_TOOLS, role).map((t) => ({ name: t.name, title: t.title })),
+    tools: toolsForRole(READ_TOOLS, role).map((t) => ({ name: t.name, title: t.title })),
   });
 });
 

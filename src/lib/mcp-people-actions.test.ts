@@ -4,7 +4,7 @@ import { toolsForRole, type StaffRole } from "../mcp/registry";
 import { ALL_TOOLS, READ_TOOLS } from "../mcp/tools";
 import { PEOPLE_ACTION_TOOLS } from "../mcp/tools/people-actions";
 import {
-  checkAssign, checkCancelDeletion, checkReply, checkResolve, checkSmsSend,
+  checkAssign, checkCancelDeletion, checkReply, checkResolve, checkSmsReplay, checkSmsSend, fileRef,
   previewAgentDocumentReview, previewAgentShopReview, previewRiderDocumentReview, previewRiderVerificationRequest,
 } from "../mcp/tools/people-actions-rules";
 import { applyAgentDocumentDecision } from "./agent-review";
@@ -138,4 +138,22 @@ test("account deletion cancel + sms checks", () => {
   assert.throws(() => checkSmsSend({ ...plan, configured: false }), /not configured/);
   assert.throws(() => checkSmsSend({ ...plan, phones: 0 }), /usable phone/);
   assert.throws(() => checkSmsSend({ ...plan, over_limit: true, phones: 900 }), /limited to 500/);
+});
+
+test("sms replay guard: refuses with when/who, passes with no prior send", () => {
+  assert.doesNotThrow(() => checkSmsReplay(null));
+  assert.throws(() => checkSmsReplay({ created_at: "2026-12-04T10:00:00Z", staff_name: "Sara" }), /already texted at 2026-12-04T10:00:00Z by Sara/);
+});
+
+test("rider document review preview binds a file ref, never the path", () => {
+  const p: any = previewRiderDocumentReview(rider(), { document: "id_front", status: "verified" }, "s1", NOW);
+  assert.equal(p.current.file_ref, fileRef(rider().documents.id_front!.path));
+  assert.notEqual(fileRef("a.jpg"), fileRef("b.jpg"));
+  assert.ok(!JSON.stringify(p).includes(rider().documents.id_front!.path));
+});
+
+test("review tools that throw on a repeat are not idempotent", () => {
+  for (const n of ["review_rider_document", "review_agent_document", "review_agent_shop"]) {
+    assert.equal(PEOPLE_ACTION_TOOLS.find((t) => t.name === n)!.write!.idempotent, false, n);
+  }
 });

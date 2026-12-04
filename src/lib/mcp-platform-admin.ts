@@ -1,6 +1,7 @@
 // Pure helpers (and the few small DB writes) behind src/mcp/tools/platform-admin.ts:
 // AI-log redaction + rollups, MCP-token status/revoke rules, staff MFA state, app-text
 // publish previews. No secrets or contact details ever leave through these.
+import { createHash } from "node:crypto";
 import type { AiLogEntry } from "./ai-log";
 import { algiersDate } from "./blink-cash-summary";
 import type { TextChange, TextProblem } from "./app-text";
@@ -27,7 +28,8 @@ export function redactAiText(s: unknown, max = AI_TEXT_MAX): string | null {
   return cutText(scrubbed, max);
 }
 
-export function redactAiLogEntry(e: AiLogEntry) {
+/** Best-effort scrub only: the prompt is end-user text, so it is left out unless `includePrompt` is set. */
+export function redactAiLogEntry(e: AiLogEntry, includePrompt = false) {
   return {
     id: e.id,
     ts: e.ts,
@@ -43,7 +45,7 @@ export function redactAiLogEntry(e: AiLogEntry) {
     latency_ms: e.latencyMs ?? null,
     conversation_id: e.conversationId ?? null,
     error: redactAiText(e.message),
-    prompt: redactAiText(e.userMessage),
+    ...(includePrompt ? { prompt: redactAiText(e.userMessage) } : {}),
   };
 }
 
@@ -171,6 +173,13 @@ export function sampleChanges(changes: TextChange[], n = 8) {
     after: cutText(c.after, 200),
     reset_to_built_in: c.reset,
   }));
+}
+
+/** Short sha256 over every draft's key + lang + updated_at (sorted) plus the total, so an edit to ANY draft changes the dry-run. */
+export function changesDigest(drafts: { key: string; lang: string; updated_at: string }[]) {
+  const lines = drafts.map((d) => `${d.lang}\n${d.key}\n${d.updated_at}`).sort();
+  const hash = createHash("sha256").update(lines.join("\n\n")).digest("hex").slice(0, 16);
+  return { total: drafts.length, changes_digest: hash };
 }
 
 export function changeCounts(changes: TextChange[]) {

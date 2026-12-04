@@ -29,6 +29,7 @@ import {
   AUTH_ACTIONS,
   assertCanRevokeToken,
   changeCounts,
+  changesDigest,
   cutText,
   diffEntries,
   foldAuthState,
@@ -207,21 +208,22 @@ export const setAppTextDraft = defineWriteTool({
     const draft = await findDraft(a.key, a.lang);
     const builtIn = row![a.lang] as string;
     return {
-      current: { built_in: cutText(builtIn, TEXT_MAX), draft: draft ? cutText(draft.value, TEXT_MAX) : null },
+      current: { built_in: cutText(builtIn, TEXT_MAX), draft: draft ? cutText(draft.value, TEXT_MAX) : null, draft_updated_at: draft?.updated_at ?? null },
       would: a.value === builtIn ? { draft: null, note: "Same as the built-in text: the draft is cleared." } : { draft: cutText(a.value, TEXT_MAX) },
       side_effects: ["Draft only: users see nothing until a release is published."],
     };
   },
-  apply: async (a, ctx) => {
+  apply: async (a, ctx, pv) => {
     const row = await findRow(a.key);
     const problem = textProblem(row, a.lang, a.value);
     if (problem) throw new Error(problemMessage(problem));
-    const draft = await findDraft(a.key, a.lang);
+    // Compare-and-set against the draft version the confirmed preview showed.
+    const expected = (pv.current as { draft_updated_at: string | null }).draft_updated_at;
     const out = await saveAppTextDraft({
       key: a.key,
       lang: a.lang,
       value: a.value,
-      expectedUpdatedAt: draft?.updated_at ?? null,
+      expectedUpdatedAt: expected,
       actorId: ctx.user.id,
     });
     if (out.kind === "not_found") throw new Error("No such text key.");
@@ -251,10 +253,9 @@ export const discardAppTextDraft = defineWriteTool({
       side_effects: ["Draft only: users see nothing until a release is published."],
     };
   },
-  apply: async (a) => {
-    const draft = await findDraft(a.key, a.lang);
-    if (!draft) throw new Error("There is no draft for this key and language.");
-    const out = await resetAppTextDraft({ key: a.key, lang: a.lang, expectedUpdatedAt: draft.updated_at });
+  apply: async (a, _ctx, pv) => {
+    const expected = (pv.current as { updated_at: string }).updated_at;
+    const out = await resetAppTextDraft({ key: a.key, lang: a.lang, expectedUpdatedAt: expected });
     if (out.kind === "not_found") throw new Error("No such text key.");
     if (out.kind === "stale") throw new Error(staleMsg);
     return { data: { key: a.key, lang: a.lang, discarded: true }, rowCount: 1 };
@@ -292,7 +293,12 @@ export const publishAppTextTool = defineWriteTool({
     if (!changes.length) throw new Error("Nothing to publish.");
     return {
       current: { live_version: live.version },
-      would: { new_version: live.version + 1, changes: changeCounts(changes), sample: sampleChanges(changes) },
+      would: {
+        new_version: live.version + 1,
+        changes: changeCounts(changes),
+        pending_drafts: changesDigest(overrides),
+        sample: sampleChanges(changes),
+      },
       side_effects: [
         "Every app user receives the new text on their next sync.",
         "All pending drafts are published together; drafts reset to match the release.",
@@ -300,17 +306,17 @@ export const publishAppTextTool = defineWriteTool({
       ],
     };
   },
-  apply: async (a, ctx) => {
-    const live = await readLiveRelease();
+  apply: async (a, ctx, pv) => {
+    const liveVersion = (pv.current as { live_version: number }).live_version;
     const out = await publishAppText({
-      expectedVersion: a.expected_version ?? live.version,
+      expectedVersion: liveVersion,
       note: `${a.note ?? a.reason} (via MCP)`.slice(0, 500),
       actorId: ctx.user.id,
     });
     if (out.kind === "stale") throw new Error("Another release was published meanwhile. Run the dry-run again.");
     if (out.kind === "nothing") throw new Error("Nothing to publish.");
     if (out.kind === "invalid") throw new Error(`${out.problems.length} draft(s) break a rule, e.g. ${out.problems[0].key}: ${problemMessage(out.problems[0].problem)}`);
-    return { data: { version: out.version, previous_version: live.version }, rowCount: 1 };
+    return { data: { version: out.version, previous_version: liveVersion }, rowCount: 1 };
   },
 });
 
@@ -337,7 +343,7 @@ export const restoreAppTextReleaseTool = defineWriteTool({
     const diff = diffEntries(live.entries, data.entries as AppTextEntry[]);
     const drafts = await readOverrides();
     return {
-      current: { live_version: live.version, unpublished_drafts: drafts.length },
+      current: { live_version: live.version, unpublished_drafts: drafts.length, discarded_drafts: changesDigest(drafts) },
       would: { new_version: live.version + 1, restores: a.version, changes: changeCounts(diff), sample: sampleChanges(diff) },
       side_effects: [
         "Every app user receives the older wording on their next sync.",
@@ -345,12 +351,12 @@ export const restoreAppTextReleaseTool = defineWriteTool({
       ],
     };
   },
-  apply: async (a, ctx) => {
-    const live = await readLiveRelease();
-    const out = await restoreAppTextRelease({ version: a.version, expectedVersion: a.expected_version ?? live.version, actorId: ctx.user.id });
+  apply: async (a, ctx, pv) => {
+    const liveVersion = (pv.current as { live_version: number }).live_version;
+    const out = await restoreAppTextRelease({ version: a.version, expectedVersion: liveVersion, actorId: ctx.user.id });
     if (out.kind === "stale") throw new Error("Another release was published meanwhile. Run the dry-run again.");
     if (out.kind === "not_found") throw new Error("Release not found.");
-    return { data: { version: out.version, restored_from: a.version, previous_version: live.version }, rowCount: 1 };
+    return { data: { version: out.version, restored_from: a.version, previous_version: liveVersion }, rowCount: 1 };
   },
 });
 
@@ -387,12 +393,13 @@ export const listAiLogEvents = defineTool({
   name: "list_ai_log_events",
   title: "AI call log",
   description:
-    "Recent AI provider calls, newest first: kind (reply/rate_limit/quota/timeout/error), feature, provider, model, status, tokens, latency. Error and prompt text redacted and cut to 300 chars. Live buffer, this instance only.",
+    "Recent AI provider calls, newest first: kind (reply/rate_limit/quota/timeout/error), feature, provider, model, status, tokens, latency. Error text redacted (best-effort), cut to 300 chars. No prompts unless include_prompt (best-effort redacted, may still hold personal data). This instance only.",
   roles: SUPER,
   input: {
     errors_only: z.boolean().optional().describe("Only failed calls"),
     feature: z.string().trim().max(60).optional().describe("Call-site tag, e.g. support-bot"),
     model: z.string().trim().max(120).optional(),
+    include_prompt: z.boolean().default(false).describe("Include the end-user prompt (best-effort redacted, cut to 300 chars). Default false."),
     limit: limitField,
     offset: offsetField,
   },
@@ -401,7 +408,7 @@ export const listAiLogEvents = defineTool({
     const all = getAiLogs(0, 500)
       .filter((e) => (a.errors_only ? e.kind !== "reply" : true) && (!a.feature || e.source === a.feature) && (!a.model || e.model === a.model))
       .reverse();
-    const items = all.slice(offset, offset + limit).map(redactAiLogEntry);
+    const items = all.slice(offset, offset + limit).map((e) => redactAiLogEntry(e, a.include_prompt));
     return { data: { ...listResult(items, all.length, offset), note: AI_NOTE }, rowCount: items.length };
   },
 });
