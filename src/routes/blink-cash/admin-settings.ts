@@ -1,5 +1,6 @@
 // Staff Blink Cash settings (the single blink_cash_settings row) and deposit
 // offers. Tagged admin-* so orval skips it; every write is audited.
+import { updateOffer } from "../../lib/blink-cash-staff-actions";
 import { recordFinanceAudit } from "../../lib/finance-audit";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
@@ -174,39 +175,10 @@ app.openapi(
     },
   }),
   async (c) => {
-    const actor = c.get("user");
     const { id } = c.req.valid("param");
-    const patch = c.req.valid("json");
-
-    const { data: current, error: readError } = await supabaseAdmin.from("blink_cash_offers").select("*").eq("id", id).maybeSingle();
-    if (readError) throw new Error(`[blink-cash-admin] offer read failed: ${readError.message}`);
-    if (!current) return c.json({ error: "Offer not found" }, 404);
-
-    const issues = offerRuleIssues({ ...current, ...patch });
-    if (issues.length) return c.json({ error: issues.join("; "), code: "invalid_offer" }, 400);
-
-    const { data, error } = await supabaseAdmin
-      .from("blink_cash_offers")
-      .update({ ...patch, updated_at: new Date().toISOString() })
-      .eq("id", id)
-      .select("*")
-      .single();
-    if (error || !data) throw new Error(`[blink-cash-admin] offer update failed: ${error?.message}`);
-
-    const changed = Object.keys(patch);
-    await recordFinanceAudit({
-      actorId: actor.id,
-      // Archiving is `active: false`.
-      action: patch.active === false && current.active ? "offer.archive" : "offer.update",
-      targetType: "offer",
-      targetId: id,
-      details: {
-        changed,
-        before: Object.fromEntries(changed.map((k) => [k, current[k] ?? null])),
-        after: patch,
-      },
-    });
-    return c.json({ offer: data as Record<string, unknown> }, 200);
+    const r = await updateOffer(c.get("user").id, id, c.req.valid("json"));
+    if (r.ok) return c.json({ offer: r.offer }, 200);
+    return r.status === 404 ? c.json(r.body, 404) : c.json(r.body, 400);
   }
 );
 
