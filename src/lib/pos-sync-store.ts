@@ -27,7 +27,7 @@ export async function registerDevice(storeId: string, deviceId: string, userAgen
   return { ok: true, device: data as PosDevice };
 }
 
-export function opStore(storeId: string, deviceId: string, actorUserId: string) {
+export function opStore(storeId: string, deviceId: string, actorUserId: string, rescuedByDeviceId: string | null = null) {
   return {
     async claim(op: SyncOp, occurredAt: string, staffId: string | null): Promise<ClaimResult> {
       const ins = await supabaseAdmin.from("pos_sync_ops").insert({
@@ -40,6 +40,7 @@ export function opStore(storeId: string, deviceId: string, actorUserId: string) 
         status: "processing",
         staff_id: staffId,
         actor_user_id: actorUserId,
+        rescued_by_device_id: rescuedByDeviceId,
       });
       if (!ins.error) return { state: "new" };
       if (ins.error.code !== "23505") throw new Error(ins.error.message);

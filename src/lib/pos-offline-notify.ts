@@ -310,3 +310,19 @@ export async function loadPrevDevice(deviceId: string): Promise<PrevDevice> {
     sms_sent: Number(data?.sms_sent ?? 0),
   };
 }
+
+/** Flagged records from a rescue upload: tell the owner (same one-an-hour limit as live pushes). Never throws. */
+export async function afterRescueReview(deps: SyncDeps, device: DeviceRef, since: Date): Promise<void> {
+  try {
+    const { data } = await supabaseAdmin.from("pos_devices").select("review_notified_at").eq("id", device.id).maybeSingle();
+    const now = deps.now();
+    if (!reviewDue((data?.review_notified_at as string | null | undefined) ?? null, now)) return;
+    const issues = await deps.countIssues(device.id, since.toISOString());
+    const owner = issues > 0 ? await deps.ownerOf(device.store_id) : null;
+    if (!owner) return;
+    await deps.updateDevice(device.id, { review_notified_at: now.toISOString() });
+    await deps.notify({ userId: owner, storeId: device.store_id, push: true, text: reviewText({ till: device.name, count: issues, synced: issues }), payload: { kind: "pos_sync_review", event: "review", device_id: device.id, till: device.name, review: issues } });
+  } catch (e) {
+    console.error("[pos offline] after rescue", e instanceof Error ? e.message : e);
+  }
+}
