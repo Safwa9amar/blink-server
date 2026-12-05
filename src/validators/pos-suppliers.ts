@@ -40,15 +40,21 @@ export const posSupplierCreditBody = z
 
 // ─── Purchase orders ────────────────────────────────────────────────
 const poLine = z.object({ product_id: z.string().uuid(), quantity: qty, cost_price: z.number().min(0).max(999_999_999) });
-export const posPurchaseOrderBody = z
-  .object({
-    supplier_id: z.string().uuid(),
-    expected_delivery_date: optDate,
-    notes: z.string().max(2000).nullish(),
-    items: z.array(poLine).min(1, "Order must have at least one item.").max(500),
+const poBase = z.object({
+  supplier_id: z.string().uuid(),
+  expected_delivery_date: optDate,
+  notes: z.string().max(2000).nullish(),
+  items: z.array(poLine).min(1, "Order must have at least one item.").max(500),
+});
+// `receive_now` books the whole order as delivered in the same transaction; `payment` (only with
+// receive_now) settles part/all of it. partial needs 0 < amount <= total (checked in the route + SQL).
+export const posPurchaseOrderBody = poBase
+  .extend({
+    receive_now: z.boolean().optional(),
+    payment: z.object({ mode: z.enum(["full", "partial", "credit"]), amount: positive.optional() }).optional(),
   })
   .openapi("PosPurchaseOrderBody");
-export const posPurchaseOrderUpdateBody = posPurchaseOrderBody
+export const posPurchaseOrderUpdateBody = poBase
   .omit({ supplier_id: true })
   .openapi("PosPurchaseOrderUpdateBody");
 export const posReceiveBody = z
@@ -126,3 +132,54 @@ export const PosProductOption = z
   })
   .openapi("PosProductOption");
 export const PosProductOptionsResponse = z.object({ products: z.array(PosProductOption) }).openapi("PosProductOptions");
+
+// ─── Purchase screen: scan / search / usual products ────────────────
+export const PosPurchaseProduct = z
+  .object({
+    id: z.string(),
+    title: z.string(),
+    image_url: z.string().nullable(),
+    barcode: z.string(),
+    stock: z.number(),
+    min_stock: z.number().nullable(),
+    sale_unit: z.string(),
+    cost_price: z.number().nullable(),
+    pos_price: z.number().nullable(),
+    last_cost_from_supplier: z.number().nullable(),
+    last_bought_at: z.string().nullable(),
+  })
+  .openapi("PosPurchaseProduct");
+export const PosPurchaseLibraryHit = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    name_ar: z.string(),
+    name_fr: z.string(),
+    barcode: z.string(),
+    brand: z.string(),
+    category: z.string(),
+    unit: z.string(),
+    image_url: z.string().nullable(),
+  })
+  .openapi("PosPurchaseLibraryHit");
+export const PosPurchaseLookupResponse = z
+  .union([
+    z.object({ kind: z.literal("product"), product: PosPurchaseProduct }),
+    z.object({ kind: z.literal("library"), library: PosPurchaseLibraryHit }),
+    z.object({ kind: z.literal("none"), code: z.string() }),
+  ])
+  .openapi("PosPurchaseLookup");
+export const posPurchaseLookupQuery = z.object({ supplier_id: z.string().uuid().optional() });
+export const posPurchaseProductsQuery = z.object({
+  q: z.string().max(100).optional(),
+  supplier_id: z.string().uuid().optional(),
+  source: z.enum(["all", "mine", "library", "low"]).default("all"),
+  limit: z.coerce.number().int().min(1).max(100).default(30),
+});
+export const PosPurchaseProductsResponse = z
+  .object({ products: z.array(PosPurchaseProduct), library: z.array(PosPurchaseLibraryHit) })
+  .openapi("PosPurchaseProducts");
+export const posUsualProductsQuery = z.object({ limit: z.coerce.number().int().min(1).max(100).default(30) });
+export const PosUsualProductsResponse = z
+  .object({ products: z.array(PosPurchaseProduct.extend({ times: z.number(), last_qty: z.number() })) })
+  .openapi("PosUsualProducts");

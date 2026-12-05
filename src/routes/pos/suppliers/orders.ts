@@ -6,7 +6,8 @@ import {
   posPurchaseOrderUpdateBody,
   posReceiveBody,
 } from "../../../validators/pos-suppliers";
-import { aggregateReceipts } from "../../../lib/pos-purchases";
+import { paymentArg, paymentProblem } from "../../../lib/pos-purchase-lookup";
+import { aggregateReceipts, orderTotal } from "../../../lib/pos-purchases";
 import { actor, callRpc, gate, loadPurchaseOrder, toTimestamp } from "./shared";
 
 // Purchase orders. The supplier is charged only for what is received (not at creation);
@@ -29,6 +30,22 @@ app.openapi(createRoute_, async (c) => {
   const b = c.req.valid("json");
   const storeId = getPos(c).storeId;
   const a = actor(c);
+  if (b.payment && !b.receive_now) return c.json({ error: "A payment can only be recorded when the order is received now.", code: "payment_requires_receive_now" }, 400);
+  if (b.receive_now) {
+    if (paymentProblem(b.payment, orderTotal(b.items))) return c.json({ error: "Amount must be positive and not more than the order total.", code: "invalid_amount" }, 400);
+    const rr = await callRpc<string>("pos_purchase_order_create_received", {
+      p_store_id: storeId,
+      p_supplier_id: b.supplier_id,
+      p_expected: toTimestamp(b.expected_delivery_date),
+      p_notes: b.notes ?? null,
+      p_items: b.items,
+      p_payment: paymentArg(b.payment),
+      p_staff_id: a.staff_id,
+      p_actor: a.actor_user_id,
+    });
+    if ("fail" in rr) return c.json({ error: rr.fail.error, code: rr.fail.code }, rr.fail.status);
+    return c.json({ purchase_order: await loadPurchaseOrder(storeId, rr.data) }, 201);
+  }
   const r = await callRpc<string>("pos_purchase_order_create", {
     p_store_id: storeId,
     p_supplier_id: b.supplier_id,
