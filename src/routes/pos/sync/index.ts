@@ -2,8 +2,8 @@
 // push: a till's queued operations, applied once each, in its order (lib/pos-sync.ts).
 // pull: rows changed since the cursor + deleted ids. heartbeat: "this till is alive".
 // devices: the owner/manager names or retires tills.
-import { env } from "../../../config/env";
-import { offlineLimits, pullCursor, runOps } from "../../../lib/pos-sync";
+import { pullCursor, runOps } from "../../../lib/pos-sync";
+import { loadStoreOfflineLimits } from "../../../lib/pos-sync-handlers";
 import { SYNC_HANDLERS } from "../../../lib/pos-sync-handlers";
 import { keepMineProduct, keepMineSupplier, mineFromIssue } from "../../../lib/pos-sync-conflicts";
 import { ISSUE_SELECT, toSyncIssue } from "../../../lib/pos-sync-issues";
@@ -85,7 +85,7 @@ app.openapi(
     await updateDevice(device.id, heartbeatPatch(body, at));
     // The end of an outage ("Till 2 synced 143 records") is announced after the answer is built; never throws.
     void afterHeartbeat(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.pending);
-    return c.json({ server_now: now, limits: offlineLimits(env), device }, 200);
+    return c.json({ server_now: now, limits: await loadStoreOfflineLimits(storeId), device }, 200);
   }
 );
 

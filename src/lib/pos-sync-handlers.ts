@@ -2,13 +2,19 @@
 import { env } from "../config/env";
 import { notifyLowStock } from "./low-stock";
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
-import { offlineLimits, type OpHandler } from "./pos-sync";
+import { storeOfflineLimits, type OfflineLimits, type OpHandler } from "./pos-sync";
 import { CATALOG_SYNC_HANDLERS } from "./pos-sync-catalog-handlers";
 import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 import { mapSaleProductIds, resolveAlias, resolveAliases } from "./pos-sync-aliases";
 import { MONEY_HANDLERS } from "./pos-sync-money-handlers";
 import { SUPPLIER_SYNC_HANDLERS } from "./pos-sync-supplier-handlers";
 import { supabaseAdmin } from "./supabase";
+
+/** The offline limits of one store (its own, else the global default). A failed read falls back to the default. */
+export async function loadStoreOfflineLimits(storeId: string): Promise<OfflineLimits> {
+  const { data } = await supabaseAdmin.from("stores").select("pos_settings").eq("id", storeId).maybeSingle();
+  return storeOfflineLimits(data?.pos_settings, env);
+}
 
 export const SYNC_HANDLERS: Record<string, OpHandler> = {
   // Stage 3A: product.*, category.*, stock.adjust
@@ -60,7 +66,7 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       // Same low-stock alert as the online till; it never throws.
       await notifyLowStock(ctx.storeId, (result.stock_before ?? []).map((s) => ({ productId: s.product_id, before: Number(s.before) })));
     }
-    return saleOutcome(result, { occurredAt: ctx.occurredAt, serverNow: new Date(), blockHours: offlineLimits(env).block_h });
+    return saleOutcome(result, { occurredAt: ctx.occurredAt, serverNow: new Date(), blockHours: (await loadStoreOfflineLimits(ctx.storeId)).block_h });
   },
 
   /** Cancel / refund a sale. Queued after its sale.create on the same till, so the sale is always there first. */

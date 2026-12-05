@@ -25,7 +25,7 @@ import {
   type AlertText,
   type FiredLevel,
 } from "./pos-offline-alerts";
-import { offlineLimits, type OfflineLimits } from "./pos-sync";
+import { OFFLINE_LIMIT_BOUNDS, offlineLimits, storeOfflineLimits, type OfflineLimits } from "./pos-sync";
 import { createNotification } from "./notifications";
 import { isSmsAvailable, sendSmsTo } from "./sms-gate";
 import { phonesFor } from "./notification-sms";
@@ -39,7 +39,7 @@ export interface Candidate extends AlertDevice {
   name: string;
   lang: string;
   outage_started_at: string | null;
-  store: { owner_id: string | null; name: string; hours: unknown; is_open: boolean | null; manual_override: boolean | null } | null;
+  store: { owner_id: string | null; name: string; hours: unknown; is_open: boolean | null; manual_override: boolean | null; pos_settings?: unknown } | null;
 }
 
 export interface OutNotification {
@@ -76,11 +76,14 @@ const openNow = (c: Candidate, now: Date): boolean | null => {
 export async function runOfflineCheck(deps: AlertDeps): Promise<{ checked: number; skipped: number; fired: { device_id: string; level: FiredLevel }[] }> {
   const now = deps.now();
   const loaded = await deps.loadCandidates(new Date(now.getTime() - 20 * 60_000).toISOString(), MAX_CHECKED_PER_RUN);
-  const rows = loaded.rows.filter((r) => !isIgnored(r, now, deps.limits));
+  // Each till is judged with its own store's limits; a store without its own pair uses deps.limits.
+  const limitsOf = (r: Candidate): OfflineLimits => (r.store ? storeOfflineLimits(r.store.pos_settings, { POS_OFFLINE_WARN_H: deps.limits.warn_h, POS_OFFLINE_BLOCK_H: deps.limits.block_h }) : deps.limits);
+  const rows = loaded.rows.filter((r) => !isIgnored(r, now, limitsOf(r)));
   const fired: { device_id: string; level: FiredLevel }[] = [];
 
   for (const row of rows) {
-    const dec = decideOfflineAlert(row, now, deps.limits, openNow(row, now));
+    const limits = limitsOf(row);
+    const dec = decideOfflineAlert(row, now, limits, openNow(row, now));
     const owner = row.store?.owner_id ?? null;
     const announce = dec.fire !== null && owner !== null;
     const patch = checkPatch(row, dec, announce, now);
@@ -95,8 +98,8 @@ export async function runOfflineCheck(deps: AlertDeps): Promise<{ checked: numbe
       till: row.name,
       hours: Math.floor(dec.silent_h),
       waiting: row.pending_count,
-      blockInH: Math.max(0, Math.ceil(deps.limits.block_h - dec.silent_h)),
-      blockH: deps.limits.block_h,
+      blockInH: Math.max(0, Math.ceil(limits.block_h - dec.silent_h)),
+      blockH: limits.block_h,
       store: row.store?.name ?? null,
     });
     const saved = await deps.notify({ userId: owner, storeId: row.store_id, push: true, text, payload: { kind: "pos_offline", event: level, device_id: row.id, till: row.name } });
@@ -114,7 +117,7 @@ export async function runOfflineCheck(deps: AlertDeps): Promise<{ checked: numbe
 // ─── Live dependencies ──────────────────────────────────────────────
 
 const CANDIDATE_COLS =
-  "id, store_id, name, lang, last_seen_at, closed_cleanly, pending_count, alert_state, quiet_open_min, last_check_at, sms_sent, outage_started_at, retired_at, store:stores(owner_id, name, hours, is_open, manual_override)";
+  "id, store_id, name, lang, last_seen_at, closed_cleanly, pending_count, alert_state, quiet_open_min, last_check_at, sms_sent, outage_started_at, retired_at, store:stores(owner_id, name, hours, is_open, manual_override, pos_settings)";
 
 export async function notifyOwner(n: OutNotification): Promise<boolean> {
   const row = await createNotification({
@@ -157,7 +160,7 @@ export function liveAlertDeps(): AlertDeps {
       // Went quiet without a clean close, OR carries an outage that must be reset. Retired tills only while they still
       // carry an alert; tills abandoned for 14 days past the last level are left out. Oldest check first.
       // PostgREST answers at most 1000 rows, so read in pages (stable order) until `limit` or a short page.
-      const stale = new Date(Date.now() - (offlineLimits(env).block_h + ABANDONED_AFTER_LAST_LEVEL_H) * 3_600_000).toISOString();
+      const stale = new Date(Date.now() - (OFFLINE_LIMIT_BOUNDS.block_max + ABANDONED_AFTER_LAST_LEVEL_H) * 3_600_000).toISOString();
       const filter =
         `and(retired_at.is.null,last_seen_at.gt.${stale},last_seen_at.lt.${cutoffIso},closed_cleanly.eq.false),` +
         `and(retired_at.is.null,last_seen_at.gt.${stale},alert_state.neq.none),` +

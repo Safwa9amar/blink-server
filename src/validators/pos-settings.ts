@@ -38,3 +38,21 @@ export const posSettingsBody = z
   })
   .partial()
   .openapi("PosSettingsBody");
+
+const OfflinePair = z.object({ warn_h: z.number(), block_h: z.number() });
+
+/** GET/PUT /pos/settings/offline — the hours a till of this store may stay offline. */
+export const PosOfflineSettingsResponse = z
+  .object({
+    warn_h: z.number().int(),
+    block_h: z.number().int(),
+    custom: z.boolean(),
+    defaults: OfflinePair,
+    bounds: z.object({ warn_min: z.number().int(), block_max: z.number().int() }),
+  })
+  .openapi("PosOfflineSettingsResponse");
+
+/** Either the two limits, or `{ reset: true }` to go back to the defaults. Range checks answer 400 `invalid_offline_limits`. */
+export const posOfflineSettingsBody = z
+  .union([z.object({ warn_h: z.number(), block_h: z.number() }), z.object({ reset: z.literal(true) })])
+  .openapi("PosOfflineSettingsBody");

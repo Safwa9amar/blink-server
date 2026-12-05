@@ -168,6 +168,42 @@ export function offlineLimits(e: { POS_OFFLINE_WARN_H?: string | number; POS_OFF
   return ok ? { warn_h: warn, block_h: block } : { ...DEFAULT_LIMITS };
 }
 
+/** Bounds of the per-store offline limits (`stores.pos_settings.offline_warn_h` / `offline_block_h`), in whole hours. */
+export const OFFLINE_LIMIT_BOUNDS = { warn_min: 1, block_max: 168 } as const;
+
+/** Why a (warn, block) pair is not acceptable, or null when it is. Pure. */
+export function offlineLimitsError(warn: unknown, block: unknown): string | null {
+  if (!Number.isInteger(warn) || !Number.isInteger(block)) return "Warning and block hours must be whole numbers.";
+  const w = warn as number;
+  const b = block as number;
+  if (w < OFFLINE_LIMIT_BOUNDS.warn_min || w > OFFLINE_LIMIT_BOUNDS.block_max - 1) {
+    return `Warning hours must be between ${OFFLINE_LIMIT_BOUNDS.warn_min} and ${OFFLINE_LIMIT_BOUNDS.block_max - 1}.`;
+  }
+  if (b < OFFLINE_LIMIT_BOUNDS.warn_min + 1 || b > OFFLINE_LIMIT_BOUNDS.block_max) {
+    return `Block hours must be between ${OFFLINE_LIMIT_BOUNDS.warn_min + 1} and ${OFFLINE_LIMIT_BOUNDS.block_max}.`;
+  }
+  if (b <= w) return "Block hours must be greater than warning hours.";
+  return null;
+}
+
+/** The limits of one store: its own when `pos_settings` holds a valid pair, else the global default. Never throws. */
+export function storeOfflineLimits(
+  posSettings: unknown,
+  e: { POS_OFFLINE_WARN_H?: string | number; POS_OFFLINE_BLOCK_H?: string | number }
+): OfflineLimits {
+  const own = ownOfflineLimits(posSettings);
+  return own ?? offlineLimits(e);
+}
+
+/** The store's own valid pair, or null. */
+export function ownOfflineLimits(posSettings: unknown): OfflineLimits | null {
+  if (!posSettings || typeof posSettings !== "object" || Array.isArray(posSettings)) return null;
+  const o = posSettings as Record<string, unknown>;
+  const warn = o.offline_warn_h;
+  const block = o.offline_block_h;
+  return offlineLimitsError(warn, block) === null ? { warn_h: warn as number, block_h: block as number } : null;
+}
+
 const toResult = (op: SyncOp, o: OpOutcome, duplicate: boolean): OpResult => ({
   op_id: op.op_id,
   status: o.status,
