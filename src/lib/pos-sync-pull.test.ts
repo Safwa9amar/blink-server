@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { SUPPLIER_PULL_PAGE, toLocalDirectPurchase, toLocalPurchaseOrder, toLocalSupplier } from "./pos-sync-supplier-pull";
 import { CATALOG_PULL_PAGE, costAccess, toCostRow, toLocalBatch, toLocalMovement } from "./pos-sync-catalog-pull";
 import {
   PULL_PAGE,
@@ -140,5 +141,40 @@ describe("pull registry", () => {
     assert.equal(row.refund_cash, 10);
     assert.equal(row.items[0].unit, "each");
     assert.equal(JSON.stringify(row).includes("unit_cost"), false);
+  });
+
+  it("copies the supplier tables to every role, each with its deletes", () => {
+    const wanted: Record<string, string> = {
+      suppliers: "pos_suppliers",
+      supplier_payments: "pos_supplier_payments",
+      supplier_credits: "pos_supplier_credits",
+      purchase_orders: "pos_purchase_orders",
+      direct_purchases: "pos_direct_purchases",
+    };
+    for (const [name, tomb] of Object.entries(wanted)) {
+      const t = PULL_TABLES.find((x) => x.name === name);
+      assert.ok(t, name);
+      assert.equal(t!.tombstones, tomb);
+      assert.equal(t!.restricted, undefined, `${name} is what the online endpoints give every role`);
+      assert.equal(t!.replace, undefined);
+    }
+    assert.equal(SUPPLIER_PULL_PAGE, PULL_PAGE);
+  });
+
+  it("sends numbers as numbers and an order's lines in the order they were added", () => {
+    const s = toLocalSupplier({ id: "s", name: "Acme", phone: "1", balance: "70.50", status: "active", monthly_supply_quota: "100", quality_rating: null, created_at: "c", updated_at: "u" });
+    assert.equal(s.balance, 70.5);
+    assert.equal(s.monthly_supply_quota, 100);
+    assert.equal(s.quality_rating, null);
+    const po = toLocalPurchaseOrder({
+      id: "p", supplier_id: "s", order_date: "d", status: "pending", total_cost: "800", created_at: "c", updated_at: "u",
+      items: [{ id: "b", product_id: "x", product_title: "B", quantity: "2", received_quantity: "0", cost_price: "5", created_at: "2" }, { id: "a", product_id: "y", product_title: "A", quantity: "1", received_quantity: "1", cost_price: "3", created_at: "1" }],
+    });
+    assert.deepEqual(po.items.map((i) => i.id), ["a", "b"]);
+    assert.equal(po.items[1].quantity, 2);
+    assert.equal(po.total_cost, 800);
+    const dp = toLocalDirectPurchase({ id: "d", total_cost: "9", purchase_date: "p", created_at: "c", updated_at: "u", items: [] });
+    assert.deepEqual(dp.items, []);
+    assert.equal(dp.vendor_name, null);
   });
 });

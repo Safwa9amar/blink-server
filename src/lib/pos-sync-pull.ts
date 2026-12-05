@@ -4,6 +4,7 @@
 // The till copy never holds cost fields: the local database is shared by everyone who uses the PC.
 import { dateOnly, normalizeSaleUnit, productBarcodes, tillPrice } from "./pos-catalog";
 import { CATALOG_PULL_TABLES, costAccess } from "./pos-sync-catalog-pull";
+import { SUPPLIER_PULL_TABLES } from "./pos-sync-supplier-pull";
 import { sellablePacks } from "./pos-sellable-packs";
 import type { PosStaffRole } from "./pos-auth";
 import { resolveNames } from "../routes/pos/customers/shared";
@@ -330,6 +331,8 @@ export const PULL_TABLES: PullTable[] = [
   },
   // Stage 3A: categories, id_aliases and the owner/manager-only cost tables (pos-sync-catalog-pull.ts).
   ...CATALOG_PULL_TABLES,
+  // Stage 3B: suppliers, payments, credits, purchase orders, direct purchases (pos-sync-supplier-pull.ts).
+  ...SUPPLIER_PULL_TABLES,
 ];
 
 /**
