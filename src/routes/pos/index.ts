@@ -18,6 +18,7 @@ import repairs from "./repairs";
 import reports from "./reports";
 import sales from "./sales";
 import search from "./search";
+import zakat from "./zakat";
 import settings from "./settings";
 import staff from "./staff";
 import suppliers from "./suppliers";
@@ -61,5 +62,6 @@ app.route("/settings", settings);
 app.route("/orders", orders);
 app.route("/search", search);
 app.route("/backup", backup);
+app.route("/zakat", zakat);
 
 export default app;

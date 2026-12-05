@@ -9,6 +9,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  date,
   index,
   integer,
   jsonb,
@@ -688,6 +689,75 @@ export const posReports = pgTable(
     ...timestamps,
   },
   (t) => [index("idx_pos_reports_store").on(t.storeId, t.createdAt.desc())]
+);
+
+// ─── Zakat (20261205120000_pos_zakat.sql, rules in src/lib/pos-zakat.ts) ─
+const bigMoney = (name: string) => numeric(name, { precision: 14, scale: 2 }).$type<number>();
+const day = (name: string) => date(name, { mode: "string" }); // YYYY-MM-DD
+
+export const posZakatSettings = pgTable("pos_zakat_settings", {
+  storeId: uuid("store_id")
+    .primaryKey()
+    .references(() => stores.id, { onDelete: "cascade" }),
+  hawlDate: day("hawl_date"),
+  calendar: text("calendar").$type<"hijri" | "gregorian">().notNull().default("hijri"),
+  valuation: text("valuation").$type<"cost" | "retail">().notNull().default("cost"),
+  goldPrice: money("gold_price"),
+  includeReceivables: boolean("include_receivables").notNull().default(true),
+  deductSupplierDebts: boolean("deduct_supplier_debts").notNull().default(true),
+  ...timestamps,
+});
+
+export const posZakatAssessments = pgTable(
+  "pos_zakat_assessments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: storeId(),
+    hawlDate: day("hawl_date").notNull(),
+    calendar: text("calendar").$type<"hijri" | "gregorian">().notNull(),
+    valuation: text("valuation").$type<"cost" | "retail">().notNull(),
+    inventoryValue: bigMoney("inventory_value").notNull().default(0),
+    cash: bigMoney("cash").notNull().default(0),
+    wallet: bigMoney("wallet").notNull().default(0),
+    receivables: bigMoney("receivables").notNull().default(0),
+    otherAssets: bigMoney("other_assets").notNull().default(0),
+    debts: bigMoney("debts").notNull().default(0),
+    goldPrice: money("gold_price").notNull(),
+    nisab: bigMoney("nisab").notNull(),
+    zakatableAssets: bigMoney("zakatable_assets").notNull(),
+    netWealth: bigMoney("net_wealth").notNull(),
+    rate: numeric("rate", { precision: 7, scale: 5 }).$type<number>().notNull(),
+    zakatDue: bigMoney("zakat_due").notNull(),
+    note: text("note"),
+    staffId: staffRef(),
+    actorUserId: actorRef(),
+    ...timestamps,
+  },
+  (t) => [
+    unique("pos_zakat_assessments_store_hawl_key").on(t.storeId, t.hawlDate),
+    index("idx_pos_zakat_assessments_store").on(t.storeId, t.hawlDate.desc()),
+  ]
+);
+
+export const posZakatPayments = pgTable(
+  "pos_zakat_payments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: storeId(),
+    assessmentId: uuid("assessment_id").references(() => posZakatAssessments.id, { onDelete: "set null" }),
+    amount: bigMoney("amount").notNull(),
+    paidAt: ts("paid_at").notNull(),
+    channel: text("channel").$type<"zakat_fund" | "mosque" | "direct" | "charity" | "other">().notNull(),
+    recipient: text("recipient"),
+    note: text("note"),
+    staffId: staffRef(),
+    actorUserId: actorRef(),
+    ...timestamps,
+  },
+  (t) => [
+    index("idx_pos_zakat_payments_store").on(t.storeId, t.paidAt.desc()),
+    index("idx_pos_zakat_payments_assessment").on(t.assessmentId),
+  ]
 );
 
 export type PosStaffRow = typeof posStaff.$inferSelect;
