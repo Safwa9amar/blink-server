@@ -86,6 +86,16 @@ it("a locked till only reaches the lock-screen endpoints", async () => {
   }
 });
 
+it("a locked till keeps syncing, but cannot manage tills", async () => {
+  const { allowedWhileLocked } = await import("./pos-auth");
+  for (const p of ["/pos/sync/push", "/pos/sync/pull", "/pos/sync/heartbeat", "/blink/pos/sync/push"]) {
+    assert.equal(allowedWhileLocked(p, p.startsWith("/blink") ? "/blink" : ""), true, p);
+  }
+  for (const p of ["/pos/sync/devices", "/pos/sync/devices/x", "/pos/sync", "/pos/sync/push/x"]) {
+    assert.equal(allowedWhileLocked(p), false, p);
+  }
+});
+
 it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
   const { posMerchantAccess, isOwnerWideRead } = await import("./pos-auth");
   const cases: [string, string, string | null][] = [

@@ -298,8 +298,8 @@ export function notificationFeedRole(user: { role: UserRole }, pos: PosContext |
   return pos ? "merchant" : user.role;
 }
 
-/** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out. */
-const LOCKED_ALLOWED = /^\/pos\/(staff\/(pick|unlock|lock)|me|auth\/logout)\/?$/;
+/** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out, and background sync. */
+const LOCKED_ALLOWED = /^\/pos\/(staff\/(pick|unlock|lock)|me|auth\/logout|sync\/(push|pull|heartbeat))\/?$/;
 export function allowedWhileLocked(path: string, basePath = ""): boolean {
   return LOCKED_ALLOWED.test(stripBasePath(path, basePath));
 }
