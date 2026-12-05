@@ -195,4 +195,122 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
     }
     return { status: "applied", result: { deleted: parsed.data.payment_id } };
   },
+
+  /** A purchase order made on a till; optionally received now and paid, in one transaction (the online "received now"). */
+  "po.create": async (ctx, payload) => {
+    const parsed = poCreatePayload.safeParse(payload);
+    if (!parsed.success) return rejectWithIssue(ctx.opId, "po.create", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid order.");
+    const p = parsed.data;
+    if (p.receive_now && paymentProblem(p.payment, orderTotal(p.items))) {
+      return rejectWithIssue(ctx.opId, "po.create", "invalid_amount", "Amount must be positive and not more than the order total.", { entity_id: p.po_id });
+    }
+    let expected: string | null;
+    try {
+      expected = toTimestamp(p.expected_delivery_date);
+    } catch {
+      return rejectWithIssue(ctx.opId, "po.create", "invalid_payload", "The expected delivery date is not a date.", { entity_id: p.po_id });
+    }
+    const supplierId = await resolveAlias(ctx.storeId, "supplier", p.supplier_id);
+    const items = await Promise.all(p.items.map(async (i) => ({ ...i, product_id: await resolveAlias(ctx.storeId, "product", i.product_id) })));
+    const { data, error } = await supabaseAdmin.rpc("pos_po_create_offline", {
+      p_store: ctx.storeId,
+      p_op: ctx.opId,
+      p_po_id: p.po_id,
+      p_supplier: supplierId,
+      p_at: ctx.occurredAt,
+      p_expected: expected,
+      p_notes: p.notes ?? null,
+      p_items: items,
+      p_receive_now: !!p.receive_now,
+      p_payment: p.receive_now ? paymentArg(p.payment) : null,
+      p_staff: ctx.staffId,
+      p_actor: ctx.actorUserId,
+    });
+    if (error || !data) {
+      const refused = rpcRefusal(ctx.opId, "po.create", error?.message, { entity_id: p.po_id, supplier_id: supplierId }, error?.code);
+      if (refused) return refused;
+      throw new Error(error?.message ?? "pos_po_create_offline returned nothing");
+    }
+    const res = data as { duplicate: boolean; balance?: number };
+    if (res.duplicate) return { status: "applied", result: { duplicate: true } };
+    // Paid more than owed can only happen when the order was received now (nothing is charged before).
+    if (p.receive_now) return paidOutcome(ctx.storeId, supplierId, res.balance, { po_id: p.po_id });
+    return { status: "applied", result: { po_id: p.po_id } };
+  },
+
+  /** Stock received is a fact: a new batch dated when it arrived. Refused (and listed) only when the order cannot take it. */
+  "po.receive": async (ctx, payload) => {
+    const parsed = poReceivePayload.safeParse(payload);
+    if (!parsed.success) return rejectWithIssue(ctx.opId, "po.receive", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid receipt.");
+    const p = parsed.data;
+    const lines = await Promise.all(p.lines.map(async (l) => ({ ...l, product_id: await resolveAlias(ctx.storeId, "product", l.product_id) })));
+    const { data, error } = await supabaseAdmin.rpc("pos_po_receive_offline", { p_store: ctx.storeId, p_op: ctx.opId, p_po: p.po_id, p_lines: lines, p_at: ctx.occurredAt });
+    if (error || !data) {
+      const m = /code:([a-z_]+)(?::(.*))?/.exec(error?.message ?? "");
+      if (m && m[1] === "over_receive") {
+        // Two tills booking the same delivery is the usual cause: say so.
+        return rejectWithIssue(ctx.opId, "po.receive", "over_receive", receiveRefusalText("over_receive", m[2] ?? null), { entity_id: p.po_id, arg: m[2] ?? null });
+      }
+      const refused = rpcRefusal(ctx.opId, "po.receive", error?.message, { entity_id: p.po_id }, error?.code);
+      if (refused) return refused;
+      throw new Error(error?.message ?? "pos_po_receive_offline returned nothing");
+    }
+    const res = data as { duplicate: boolean; balance?: number };
+    return { status: "applied", result: res.duplicate ? { duplicate: true } : { balance: res.balance } };
+  },
+
+  /** Only a pending order with nothing received can be deleted (the live function checks). */
+  "po.delete": async (ctx, payload) => {
+    const parsed = poDeletePayload.safeParse(payload);
+    if (!parsed.success) return rejectWithIssue(ctx.opId, "po.delete", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid delete.");
+    const { error } = await supabaseAdmin.rpc("pos_purchase_order_delete", { p_store_id: ctx.storeId, p_po_id: parsed.data.po_id });
+    if (error) {
+      if (/code:po_not_found/.test(error.message)) return { status: "applied", result: { already_gone: true } };
+      const refused = rpcRefusal(ctx.opId, "po.delete", error.message, { entity_id: parsed.data.po_id }, error.code);
+      if (refused) return refused;
+      throw new Error(error.message);
+    }
+    return { status: "applied", result: { deleted: parsed.data.po_id } };
+  },
+
+  "directPurchase.create": async (ctx, payload) => {
+    const parsed = directCreatePayload.safeParse(payload);
+    if (!parsed.success) return rejectWithIssue(ctx.opId, "directPurchase.create", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid purchase.");
+    const p = parsed.data;
+    const items = await Promise.all(p.items.map(async (i) => ({ ...i, product_id: await resolveAlias(ctx.storeId, "product", i.product_id) })));
+    const { data, error } = await supabaseAdmin.rpc("pos_direct_purchase_offline", {
+      p_store: ctx.storeId,
+      p_op: ctx.opId,
+      p_id: p.purchase_id,
+      p_vendor: p.vendor_name ?? null,
+      p_notes: p.notes ?? null,
+      p_items: items,
+      p_at: ctx.occurredAt,
+      p_staff: ctx.staffId,
+      p_actor: ctx.actorUserId,
+    });
+    if (error || !data) {
+      const refused = rpcRefusal(ctx.opId, "directPurchase.create", error?.message, { entity_id: p.purchase_id }, error?.code);
+      if (refused) return refused;
+      throw new Error(error?.message ?? "pos_direct_purchase_offline returned nothing");
+    }
+    const res = data as { duplicate: boolean };
+    return { status: "applied", result: res.duplicate ? { duplicate: true } : { purchase_id: p.purchase_id } };
+  },
+
+  /** Undoing a purchase only works while its stock is still on the shelf (the live function checks). Otherwise refused and listed. */
+  "directPurchase.delete": async (ctx, payload) => {
+    const parsed = directDeletePayload.safeParse(payload);
+    if (!parsed.success) return rejectWithIssue(ctx.opId, "directPurchase.delete", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid delete.");
+    const { data, error } = await supabaseAdmin.rpc("pos_direct_purchase_delete", { p_store_id: ctx.storeId, p_id: parsed.data.purchase_id });
+    if (error) {
+      if (/code:purchase_not_found/.test(error.message)) return { status: "applied", result: { already_gone: true } };
+      const refused = rpcRefusal(ctx.opId, "directPurchase.delete", error.message, { entity_id: parsed.data.purchase_id }, error.code);
+      if (refused) return refused;
+      throw new Error(error.message);
+    }
+    // Reversing the stock-in lowers stock: the same alert path as a sale.
+    await notifyLowStock(ctx.storeId, ((data ?? []) as { product_id: string; before: number }[]).map((x) => ({ productId: x.product_id, before: Number(x.before) })));
+    return { status: "applied", result: { deleted: parsed.data.purchase_id } };
+  },
 };
