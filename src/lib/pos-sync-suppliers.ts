@@ -2,7 +2,7 @@
 // The handlers are in pos-sync-supplier-handlers.ts and call the same code as the online endpoints.
 import { z } from "zod";
 import { dateOnly } from "./pos-catalog";
-import type { OpIssue } from "./pos-sync";
+import type { OpIssue, OpOutcome } from "./pos-sync";
 import { posSupplierBody } from "../validators/pos-suppliers";
 
 const uuid = z.string().uuid();
@@ -57,8 +57,31 @@ export function supplierFieldValues(row: any): Record<SupplierField, unknown> {
 }
 
 const norm = (s: string) => s.trim().replace(/\s+/g, " ").toLowerCase();
-/** The existing supplier a new one duplicates (same name, ignoring case and extra spaces). */
+/** The name rule of pos_supplier_create_offline (the SQL function does the real match, under a lock): same name ignoring case and extra spaces. */
 export const findSameName = <T extends { id: string; name: string }>(existing: T[], name: string): T | undefined => existing.find((s) => norm(s.name) === norm(name));
+
+/** What pos_supplier_create_offline answers. */
+export interface SupplierCreateResult {
+  supplier_id: string;
+  supplier_name?: string;
+  created?: boolean;
+  merged?: boolean;
+  duplicate?: boolean;
+  client_id?: string;
+}
+
+/** A repeat is plain success; a merge on the first run says so (an info item for the owner). */
+export function supplierCreateOutcome(r: SupplierCreateResult, tillName: string): OpOutcome {
+  if (r.duplicate) return { status: "applied", result: { supplier_id: r.supplier_id, duplicate: true, ...(r.merged ? { merged: true } : {}) } };
+  if (r.merged) {
+    return {
+      status: "applied",
+      result: { supplier_id: r.supplier_id, merged: true },
+      issues: [{ kind: "supplier_merged", severity: "info", details: { name: tillName, existing_name: r.supplier_name ?? tillName, entity_id: r.supplier_id } }],
+    };
+  }
+  return { status: "applied", result: { supplier_id: r.supplier_id } };
+}
 
 /** Paying more than is owed leaves a negative balance: recorded, and shown to the owner. */
 export function overpaidIssue(name: string, balance: number, supplierId: string): OpIssue | null {

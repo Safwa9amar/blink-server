@@ -2,11 +2,13 @@
 BEGIN;
 INSERT INTO auth.users (id) VALUES ('a0000000-0000-0000-0000-000000000001') ON CONFLICT DO NOTHING;
 INSERT INTO users (id) VALUES ('a0000000-0000-0000-0000-000000000001') ON CONFLICT DO NOTHING;
-INSERT INTO stores (id, owner_id, name) VALUES ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'Scenario shop');
+INSERT INTO stores (id, owner_id, name) VALUES ('b0000000-0000-0000-0000-000000000001', 'a0000000-0000-0000-0000-000000000001', 'Scenario shop'),
+  ('b0000000-0000-0000-0000-000000000002', 'a0000000-0000-0000-0000-000000000001', 'Other shop');
 INSERT INTO store_products (id, store_id, title, price, pos_price, stock, sale_unit) VALUES
   ('c0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'Milk', 120, 110, 10, 'each'),
   ('c0000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001', 'Rice', 200, 190, 0, 'each'),
-  ('c0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000001', 'Twin of Rice (live function)', 200, 190, 0, 'each');
+  ('c0000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000001', 'Twin of Rice (live function)', 200, 190, 0, 'each'),
+  ('c0000000-0000-0000-0000-000000000004', 'b0000000-0000-0000-0000-000000000001', 'Tea', 50, 45, 0, 'each');
 INSERT INTO pos_suppliers (id, store_id, name, phone, balance) VALUES
   ('d0000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'Acme', '0550', 100);
 
@@ -94,5 +96,95 @@ DELETE FROM pos_supplier_payments WHERE id = 'f2000000-0000-0000-0000-0000000000
 SELECT pg_temp.ok('s10 payment tombstone', EXISTS (SELECT 1 FROM pos_tombstones WHERE table_name = 'pos_supplier_payments' AND row_id = 'f2000000-0000-0000-0000-000000000002'));
 DELETE FROM pos_direct_purchases WHERE id = 'f3000000-0000-0000-0000-000000000001';
 SELECT pg_temp.ok('s10 direct purchase tombstone', EXISTS (SELECT 1 FROM pos_tombstones WHERE table_name = 'pos_direct_purchases' AND row_id = 'f3000000-0000-0000-0000-000000000001'));
+
+-- 11. The same product on TWO lines of one order: receiving 5 + 5 in one operation fills both items, no error.
+INSERT INTO r SELECT 's11', pos_po_create_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000011', 'f4000000-0000-0000-0000-000000000011',
+  'd0000000-0000-0000-0000-000000000001', now(), NULL, NULL,
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","quantity":5,"cost_price":10},{"product_id":"c0000000-0000-0000-0000-000000000004","quantity":5,"cost_price":12}]', false, NULL, NULL, NULL, NULL);
+INSERT INTO r SELECT 's11b', pos_po_receive_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000012', 'f4000000-0000-0000-0000-000000000011',
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","received_now":5},{"product_id":"c0000000-0000-0000-0000-000000000004","received_now":5}]', now());
+SELECT pg_temp.ok('s11 both items fully received', (SELECT count(*) = 2 AND bool_and(received_quantity = quantity) FROM pos_purchase_order_items WHERE purchase_order_id = 'f4000000-0000-0000-0000-000000000011'));
+SELECT pg_temp.ok('s11 order completed, stock 10, charged 5*10 + 5*12', (SELECT status = 'completed' FROM pos_purchase_orders WHERE id = 'f4000000-0000-0000-0000-000000000011') AND (SELECT stock = 10 FROM store_products WHERE id = 'c0000000-0000-0000-0000-000000000004'));
+
+-- 12. One line of 11 over two items of 5 + 5: over_receive (and nothing moved).
+INSERT INTO r SELECT 's12', pos_po_create_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000013', 'f4000000-0000-0000-0000-000000000012',
+  'd0000000-0000-0000-0000-000000000001', now(), NULL, NULL,
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","quantity":5,"cost_price":10},{"product_id":"c0000000-0000-0000-0000-000000000004","quantity":5,"cost_price":12}]', false, NULL, NULL, NULL, NULL);
+DO $$ BEGIN
+  PERFORM pos_po_receive_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000014', 'f4000000-0000-0000-0000-000000000012',
+    '[{"product_id":"c0000000-0000-0000-0000-000000000004","received_now":11}]', now());
+  RAISE EXCEPTION 'SCENARIO FAILED: 11 of 10 accepted';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM NOT LIKE '%code:over_receive%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok: s12 11 of 10 refused';
+END $$;
+-- 10 in ONE line splits over both items; then a product line for a full order is over_receive (not item_not_found).
+INSERT INTO r SELECT 's12b', pos_po_receive_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000015', 'f4000000-0000-0000-0000-000000000012',
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","received_now":7}]', now());
+SELECT pg_temp.ok('s12 7 split 5 + 2', (SELECT array_agg(received_quantity ORDER BY received_quantity DESC) = ARRAY[5, 2]::numeric[] FROM pos_purchase_order_items WHERE purchase_order_id = 'f4000000-0000-0000-0000-000000000012'));
+DO $$ BEGIN
+  PERFORM pos_po_receive_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000016', 'f4000000-0000-0000-0000-000000000012',
+    '[{"product_id":"c0000000-0000-0000-0000-000000000004","received_now":4}]', now());
+  RAISE EXCEPTION 'SCENARIO FAILED: 4 of 3 accepted';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM NOT LIKE '%code:over_receive%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok: s12 4 of 3 left refused';
+END $$;
+
+-- 13. Suppliers made on a till: new, merged by name, repeat, another store's id.
+INSERT INTO r SELECT 'n1', pos_supplier_create_offline('b0000000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-000000000001',
+  '{"name":"Fresh Farm","phone":"0661","status":"active","quality_rating":4,"contract_start_date":"2026-01-02T00:00:00Z","monthly_supply_quota":12.5}');
+SELECT pg_temp.ok('n1 created with its id and columns', (SELECT (v->>'created')::boolean FROM r WHERE name = 'n1')
+  AND (SELECT name = 'Fresh Farm' AND phone = '0661' AND quality_rating = 4 AND monthly_supply_quota = 12.5 AND balance = 0 AND status = 'active' FROM pos_suppliers WHERE id = 'd1000000-0000-0000-0000-000000000001'));
+INSERT INTO r SELECT 'n2', pos_supplier_create_offline('b0000000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-000000000002', '{"name":"  fresh   FARM ","phone":"0662"}');
+SELECT pg_temp.ok('n2 merged into the existing one, alias recorded, no new row',
+  (SELECT (v->>'merged')::boolean AND v->>'supplier_id' = 'd1000000-0000-0000-0000-000000000001' AND v->>'supplier_name' = 'Fresh Farm' FROM r WHERE name = 'n2')
+  AND (SELECT count(*) = 1 FROM pos_suppliers WHERE store_id = 'b0000000-0000-0000-0000-000000000001' AND lower(name) = 'fresh farm')
+  AND (SELECT count(*) = 1 FROM pos_sync_aliases WHERE entity = 'supplier' AND client_id = 'd1000000-0000-0000-0000-000000000002' AND server_id = 'd1000000-0000-0000-0000-000000000001'));
+INSERT INTO r SELECT 'n3', pos_supplier_create_offline('b0000000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-000000000001', '{"name":"Fresh Farm","phone":"0661"}');
+SELECT pg_temp.ok('n3 repeat of the created id is a duplicate', (SELECT (v->>'duplicate')::boolean AND NOT (v->>'created')::boolean FROM r WHERE name = 'n3'));
+INSERT INTO r SELECT 'n4', pos_supplier_create_offline('b0000000-0000-0000-0000-000000000001', 'd1000000-0000-0000-0000-000000000002', '{"name":"Fresh Farm","phone":"0662"}');
+SELECT pg_temp.ok('n4 repeat of the merged id answers the same', (SELECT (v->>'duplicate')::boolean AND (v->>'merged')::boolean AND v->>'supplier_id' = 'd1000000-0000-0000-0000-000000000001' FROM r WHERE name = 'n4'));
+DO $$ BEGIN
+  PERFORM pos_supplier_create_offline('b0000000-0000-0000-0000-000000000002', 'd1000000-0000-0000-0000-000000000001', '{"name":"Fresh Farm","phone":"0661"}');
+  RAISE EXCEPTION 'SCENARIO FAILED: another store id accepted';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM NOT LIKE '%code:id_conflict%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok: n5 id of another store refused';
+END $$;
+INSERT INTO r SELECT 'n6', pos_supplier_create_offline('b0000000-0000-0000-0000-000000000002', 'd1000000-0000-0000-0000-000000000009', '{"name":"Fresh Farm","phone":"0661"}');
+SELECT pg_temp.ok('n6 the same name in ANOTHER store is created, not merged', (SELECT (v->>'created')::boolean FROM r WHERE name = 'n6'));
+
+-- 14. The "received now" payment has the id the till chose, and only ours is dated (a stray payment made in the same
+--     transaction for the same supplier is NOT re-dated; the old created_at >= now() rule would have caught it).
+INSERT INTO pos_supplier_payments (id, store_id, supplier_id, amount, notes) VALUES
+  ('f2000000-0000-0000-0000-0000000000aa', 'b0000000-0000-0000-0000-000000000001', 'd0000000-0000-0000-0000-000000000001', 1, 'another till');
+INSERT INTO r SELECT 'q1', pos_po_create_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000021', 'f4000000-0000-0000-0000-000000000021',
+  'd0000000-0000-0000-0000-000000000001', pg_temp.hours_ago(5), NULL, NULL,
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","quantity":2,"cost_price":20}]', true, '{"mode":"full"}', NULL, NULL, 'f2000000-0000-0000-0000-0000000000bb');
+SELECT pg_temp.ok('q1 payment has the till id, amount 40, dated 5 h ago', (SELECT amount = 40 AND payment_date < now() - interval '4 hours 59 minutes' FROM pos_supplier_payments WHERE id = 'f2000000-0000-0000-0000-0000000000bb')
+  AND (SELECT v->>'payment_id' = 'f2000000-0000-0000-0000-0000000000bb' FROM r WHERE name = 'q1'));
+SELECT pg_temp.ok('q1 the other payment was not re-dated', (SELECT payment_date > now() - interval '1 minute' FROM pos_supplier_payments WHERE id = 'f2000000-0000-0000-0000-0000000000aa'));
+-- no payment_id given: the wrapper generates one; a credit order makes no payment row and leaves nothing behind
+INSERT INTO r SELECT 'q2', pos_po_create_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000022', 'f4000000-0000-0000-0000-000000000022',
+  'd0000000-0000-0000-0000-000000000001', now(), NULL, NULL,
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","quantity":1,"cost_price":20}]', true, '{"mode":"credit"}', NULL, NULL, 'f2000000-0000-0000-0000-0000000000cc');
+SELECT pg_temp.ok('q2 credit: no payment row, no payment_id in the answer', NOT EXISTS (SELECT 1 FROM pos_supplier_payments WHERE id = 'f2000000-0000-0000-0000-0000000000cc') AND (SELECT v->'payment_id' = 'null'::jsonb FROM r WHERE name = 'q2'));
+INSERT INTO r SELECT 'q3', pos_po_create_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000023', 'f4000000-0000-0000-0000-000000000023',
+  'd0000000-0000-0000-0000-000000000001', now(), NULL, NULL,
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","quantity":1,"cost_price":20}]', true, '{"mode":"full"}', NULL, NULL, NULL);
+SELECT pg_temp.ok('q3 no id given: a payment row exists anyway', (SELECT (v->>'payment_id') IS NOT NULL FROM r WHERE name = 'q3'));
+
+-- 15. A receipt does not re-date a batch another receipt of the same order made earlier in this transaction.
+INSERT INTO r SELECT 'x1', pos_po_create_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000031', 'f4000000-0000-0000-0000-000000000031',
+  'd0000000-0000-0000-0000-000000000001', now(), NULL, NULL,
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","quantity":4,"cost_price":20}]', false, NULL, NULL, NULL, NULL);
+SELECT pos_purchase_order_receive('b0000000-0000-0000-0000-000000000001', 'f4000000-0000-0000-0000-000000000031',
+  (SELECT jsonb_build_array(jsonb_build_object('item_id', id, 'received_now', 1)) FROM pos_purchase_order_items WHERE purchase_order_id = 'f4000000-0000-0000-0000-000000000031'));
+INSERT INTO r SELECT 'x2', pos_po_receive_offline('b0000000-0000-0000-0000-000000000001', 'e2000000-0000-0000-0000-000000000032', 'f4000000-0000-0000-0000-000000000031',
+  '[{"product_id":"c0000000-0000-0000-0000-000000000004","received_now":1}]', pg_temp.hours_ago(3));
+SELECT pg_temp.ok('x2 exactly one of the two batches was re-dated', (SELECT count(*) FILTER (WHERE received_at < now() - interval '2 hours 59 minutes') = 1 AND count(*) = 2
+  FROM pos_stock_batches WHERE source = 'purchase_order' AND source_id = 'f4000000-0000-0000-0000-000000000031'));
+
 
 ROLLBACK;

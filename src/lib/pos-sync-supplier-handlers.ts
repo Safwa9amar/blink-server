@@ -9,7 +9,7 @@ import { notifyLowStock } from "./low-stock";
 import { orderTotal } from "./pos-purchases";
 import { paymentArg, paymentProblem } from "./pos-purchase-lookup";
 import type { OpHandler, OpOutcome } from "./pos-sync";
-import { recordAlias, resolveAlias } from "./pos-sync-aliases";
+import { mapLineProductIds, recordAlias, resolveAlias } from "./pos-sync-aliases";
 import { conflictOutcome, rejectWithIssue } from "./pos-sync-catalog";
 import { splitEdit, unchangedSince } from "./pos-sync-merge";
 import {
@@ -22,31 +22,19 @@ import {
   rpcRefusal,
 } from "./pos-sync-purchases";
 import {
-  findSameName,
   overpaidIssue,
   paymentCreatePayload,
   paymentDeletePayload,
   paymentUpdatePayload,
   SUPPLIER_FIELDS,
+  supplierCreateOutcome,
   supplierCreatePayload,
+  type SupplierCreateResult,
   supplierDeletePayload,
   supplierFieldValues,
   supplierUpdatePayload,
 } from "./pos-sync-suppliers";
 import { supabaseAdmin } from "./supabase";
-
-const PAGE = 1000;
-
-/** Every supplier id + name of the store (PostgREST gives 1000 rows at most per request, so it is paged). */
-async function allSupplierNames(storeId: string): Promise<{ id: string; name: string }[]> {
-  const out: { id: string; name: string }[] = [];
-  for (let from = 0; ; from += PAGE) {
-    const { data, error } = await supabaseAdmin.from("pos_suppliers").select("id, name").eq("store_id", storeId).order("id").range(from, from + PAGE - 1);
-    if (error) throw new Error(error.message);
-    out.push(...((data ?? []) as { id: string; name: string }[]));
-    if ((data?.length ?? 0) < PAGE) return out;
-  }
-}
 
 async function supplierName(storeId: string, supplierId: string): Promise<string> {
   const { data } = await supabaseAdmin.from("pos_suppliers").select("name").eq("id", supplierId).eq("store_id", storeId).maybeSingle();
@@ -67,24 +55,14 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
     const parsed = supplierCreatePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "supplier.create", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid supplier.");
     const { supplier_id, ...body } = parsed.data;
-    const all = await allSupplierNames(ctx.storeId);
-    if (all.some((s) => s.id === supplier_id)) return { status: "applied", result: { supplier_id, duplicate: true } };
-    const hit = findSameName(all, body.name);
-    if (hit) {
-      await recordAlias(ctx.storeId, "supplier", supplier_id, hit.id);
-      return {
-        status: "applied",
-        result: { supplier_id: hit.id, merged: true },
-        issues: [{ kind: "supplier_merged", severity: "info", details: { name: body.name, existing_name: hit.name, entity_id: hit.id } }],
-      };
+    // Create-or-merge by name, under a per-store lock, in ONE SQL function (two tills cannot both miss each other).
+    const { data, error } = await supabaseAdmin.rpc("pos_supplier_create_offline", { p_store_id: ctx.storeId, p_supplier_id: supplier_id, p_cols: toColumns(body) });
+    if (error || !data) {
+      const refused = rpcRefusal(ctx.opId, "supplier.create", error?.message, { name: body.name }, error?.code);
+      if (refused) return refused;
+      throw new Error(error?.message ?? "pos_supplier_create_offline returned nothing");
     }
-    const ins = await supabaseAdmin.from("pos_suppliers").insert({ ...toColumns(body), id: supplier_id, store_id: ctx.storeId }).select("id").single();
-    if (ins.error || !ins.data) {
-      if (ins.error?.code === "23505") return { status: "applied", result: { supplier_id, duplicate: true } };
-      if (ins.error?.code?.startsWith("22")) return rejectWithIssue(ctx.opId, "supplier.create", "create_failed", "The supplier could not be saved.", { name: body.name });
-      throw new Error(ins.error?.message ?? "supplier insert returned nothing");
-    }
-    return { status: "applied", result: { supplier_id } };
+    return supplierCreateOutcome(data as SupplierCreateResult, body.name);
   },
 
   /** Field-by-field edit, as for products: a field somebody else changed meanwhile keeps the server value and is listed. */
@@ -211,7 +189,7 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
       return rejectWithIssue(ctx.opId, "po.create", "invalid_payload", "The expected delivery date is not a date.", { entity_id: p.po_id });
     }
     const supplierId = await resolveAlias(ctx.storeId, "supplier", p.supplier_id);
-    const items = await Promise.all(p.items.map(async (i) => ({ ...i, product_id: await resolveAlias(ctx.storeId, "product", i.product_id) })));
+    const items = await mapLineProductIds(ctx.storeId, p.items);
     const { data, error } = await supabaseAdmin.rpc("pos_po_create_offline", {
       p_store: ctx.storeId,
       p_op: ctx.opId,
@@ -243,7 +221,7 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
     const parsed = poReceivePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "po.receive", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid receipt.");
     const p = parsed.data;
-    const lines = await Promise.all(p.lines.map(async (l) => ({ ...l, product_id: await resolveAlias(ctx.storeId, "product", l.product_id) })));
+    const lines = await mapLineProductIds(ctx.storeId, p.lines);
     const { data, error } = await supabaseAdmin.rpc("pos_po_receive_offline", { p_store: ctx.storeId, p_op: ctx.opId, p_po: p.po_id, p_lines: lines, p_at: ctx.occurredAt });
     if (error || !data) {
       const m = /code:([a-z_]+)(?::(.*))?/.exec(error?.message ?? "");
@@ -277,7 +255,7 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
     const parsed = directCreatePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "directPurchase.create", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid purchase.");
     const p = parsed.data;
-    const items = await Promise.all(p.items.map(async (i) => ({ ...i, product_id: await resolveAlias(ctx.storeId, "product", i.product_id) })));
+    const items = await mapLineProductIds(ctx.storeId, p.items);
     const { data, error } = await supabaseAdmin.rpc("pos_direct_purchase_offline", {
       p_store: ctx.storeId,
       p_op: ctx.opId,

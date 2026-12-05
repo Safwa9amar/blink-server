@@ -57,3 +57,15 @@ describe("supplier rules", () => {
     assert.equal(overpaidIssue("Acme", 0, "s1"), null);
   });
 });
+
+describe("supplierCreateOutcome", () => {
+  it("created, merged (with an info item), and repeats", async () => {
+    const { supplierCreateOutcome } = await import("./pos-sync-suppliers");
+    assert.deepEqual(supplierCreateOutcome({ supplier_id: id, created: true }, "Acme"), { status: "applied", result: { supplier_id: id } });
+    const m = supplierCreateOutcome({ supplier_id: id, merged: true, supplier_name: "Acme" }, "acme ");
+    assert.equal(m.status, "applied");
+    assert.equal(m.issues?.[0].kind, "supplier_merged");
+    assert.deepEqual(supplierCreateOutcome({ supplier_id: id, merged: true, duplicate: true }, "x"), { status: "applied", result: { supplier_id: id, duplicate: true, merged: true } });
+    assert.equal(supplierCreateOutcome({ supplier_id: id, duplicate: true }, "x").issues, undefined);
+  });
+});

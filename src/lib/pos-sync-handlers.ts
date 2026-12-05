@@ -5,7 +5,7 @@ import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { offlineLimits, type OpHandler } from "./pos-sync";
 import { CATALOG_SYNC_HANDLERS } from "./pos-sync-catalog-handlers";
 import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
-import { resolveAlias } from "./pos-sync-aliases";
+import { mapSaleProductIds, resolveAlias, resolveAliases } from "./pos-sync-aliases";
 import { MONEY_HANDLERS } from "./pos-sync-money-handlers";
 import { SUPPLIER_SYNC_HANDLERS } from "./pos-sync-supplier-handlers";
 import { supabaseAdmin } from "./supabase";
@@ -43,7 +43,8 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       p_sale_id: p.sale_id,
       p_occurred_at: ctx.occurredAt,
       p_receipt_no: p.receipt_no,
-      p_items: p.items,
+      // A product made on a till and merged into an existing one is found through its alias (else no stock would move).
+      p_items: await mapSaleProductIds(p.items, (ids) => resolveAliases(ctx.storeId, "product", ids)),
       p_payment_type: p.payment_type,
       // A customer made on a till and merged into an existing one is found through its alias.
       p_customer_id: p.payment_type === "credit" && p.customer_id ? await resolveAlias(ctx.storeId, "customer", p.customer_id) : null,
