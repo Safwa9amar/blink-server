@@ -55258,7 +55258,7 @@
         ],
         "responses": {
           "200": {
-            "description": "OK",
+            "description": "Deleted; the zakat date moves back if saving this year had moved it on",
             "content": {
               "application/json": {
                 "schema": {
