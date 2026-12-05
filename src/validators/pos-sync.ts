@@ -74,7 +74,7 @@ const isoStrict = z
 
 export const posSyncPullQuery = z.object({
   cursor: isoStrict.optional(),
-  table: z.string().regex(/^[a-z_]{1,40}$/).optional().openapi({ description: "With `after`: the next page of this table only" }),
+  table: z.string().regex(/^[a-z_]{1,40}$/).optional().openapi({ description: "Pull this one table only: its next page (with `after`) or its first page (without). Needed for the owner/manager-only cost tables (product_costs, stock_batches, stock_movements)" }),
   after: z.string().uuid().optional(),
 });
 
