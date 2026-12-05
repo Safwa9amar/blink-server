@@ -1,8 +1,56 @@
-// Blink POS offline sync — one handler per operation kind. Stage 0 has only the health check;
-// stage 1 adds "sale.create" etc. here, each calling the same code as its online endpoint.
-import type { OpHandler } from "./pos-sync";
+// Blink POS offline sync — one handler per operation kind, each calling the same code as its online endpoint.
+import { env } from "../config/env";
+import { notifyLowStock } from "./low-stock";
+import { parseDueDateInput, parsePosDbError } from "./pos-sales";
+import { offlineLimits, type OpHandler } from "./pos-sync";
+import { saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
+import { supabaseAdmin } from "./supabase";
 
 export const SYNC_HANDLERS: Record<string, OpHandler> = {
   /** "Send test record" in the sync centre: proves queue -> push -> record -> result. */
   "sync.ping": async (ctx) => ({ status: "applied", result: { received_at: new Date().toISOString(), occurred_at: ctx.occurredAt } }),
+
+  /**
+   * A sale the till already made. Never refused for a business reason (pos_complete_sale_offline);
+   * refused only when malformed or made by a role that may not sell. Safe to repeat: the sale id is the key.
+   */
+  "sale.create": async (ctx, payload) => {
+    if (ctx.staffRole === "repair") {
+      return { status: "rejected", code: "pos_role_denied", error: "Repair staff cannot record sales." };
+    }
+    const parsed = saleCreatePayload.safeParse(payload);
+    if (!parsed.success) {
+      return { status: "rejected", code: "invalid_payload", error: parsed.error.issues[0]?.message ?? "Invalid sale." };
+    }
+    const p = parsed.data;
+    // A due date in the past is fine here: it was in the future when the sale was made.
+    const due = p.payment_type === "credit" && p.due_date ? parseDueDateInput(p.due_date) : null;
+
+    const { data, error } = await supabaseAdmin.rpc("pos_complete_sale_offline", {
+      p_store_id: ctx.storeId,
+      p_staff_id: ctx.staffId,
+      p_actor_user_id: ctx.actorUserId,
+      p_device_id: ctx.deviceId,
+      p_sale_id: p.sale_id,
+      p_occurred_at: ctx.occurredAt,
+      p_receipt_no: p.receipt_no,
+      p_items: p.items,
+      p_payment_type: p.payment_type,
+      p_customer_id: p.payment_type === "credit" ? (p.customer_id ?? null) : null,
+      p_amount_paid: p.amount_paid ?? null,
+      p_discount: p.discount ?? 0,
+      p_due_date: due ? due.toISOString() : null,
+    });
+    if (error || !data) {
+      const known = parsePosDbError(error?.message);
+      if (known) return { status: "rejected", code: known.code, error: known.message };
+      throw new Error(error?.message ?? "pos_complete_sale_offline returned nothing");
+    }
+    const result = data as OfflineSaleResult;
+    if (!result.duplicate) {
+      // Same low-stock alert as the online till; it never throws.
+      await notifyLowStock(ctx.storeId, (result.stock_before ?? []).map((s) => ({ productId: s.product_id, before: Number(s.before) })));
+    }
+    return saleOutcome(result, { occurredAt: ctx.occurredAt, serverNow: new Date(), blockHours: offlineLimits(env).block_h });
+  },
 };

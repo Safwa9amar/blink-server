@@ -1,0 +1,74 @@
+// Blink POS offline sync — the "sale.create" operation: its payload and how the SQL result
+// (pos_complete_sale_offline) becomes an outcome with review items. Pure; the handler is in pos-sync-handlers.ts.
+import { z } from "zod";
+import type { OpIssue, OpOutcome } from "./pos-sync";
+
+const uuid = z.string().uuid();
+const productLine = z
+  .object({
+    product_id: uuid,
+    quantity: z.number().positive().finite(),
+    price: z.number().nonnegative().finite(),
+    title: z.string().max(300).default(""),
+  })
+  .strict();
+const packLine = z
+  .object({
+    pack_id: uuid,
+    quantity: z.number().int().positive(),
+    price: z.number().nonnegative().finite(),
+    name: z.string().max(300).default(""),
+    items: z.array(z.object({ product_id: uuid, name: z.string().max(300).default(""), quantity: z.number().nonnegative(), free_qty: z.number().nonnegative().default(0) })).max(100),
+  })
+  .strict();
+
+/** What the till sends for one sale. Prices are what it charged; titles and pack contents are what it showed. */
+export const saleCreatePayload = z.object({
+  sale_id: uuid,
+  receipt_no: z.string().regex(/^\d{1,4}-\d{6,}$/, "receipt number must be <till>-<counter>"),
+  items: z.array(z.union([productLine, packLine])).min(1).max(500),
+  payment_type: z.enum(["cash", "card", "credit"]),
+  customer_id: uuid.nullable().optional(),
+  amount_paid: z.number().nonnegative().finite().optional(),
+  discount: z.number().nonnegative().finite().optional(),
+  due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+export type SaleCreatePayload = z.infer<typeof saleCreatePayload>;
+
+/** The jsonb pos_complete_sale_offline returns. A duplicate answer carries only the first three fields. */
+export interface OfflineSaleResult {
+  sale_id: string;
+  receipt_no: string;
+  duplicate: boolean;
+  total_amount?: number;
+  discount?: number;
+  final_amount?: number;
+  amount_paid?: number;
+  debt?: number;
+  stock_before?: { product_id: string; before: number }[];
+  warnings?: { product_id: string; title: string | null; stock_after: number }[];
+  price_diffs?: { product_id: string; title: string | null; charged: number; catalog: number; quantity: number }[];
+  missing_products?: { title: string; quantity: number; price: number }[];
+  over_limit?: boolean;
+  balance_after?: number | null;
+  credit_limit?: number | null;
+  customer_missing?: boolean;
+  renumbered?: boolean;
+}
+
+export function saleOutcome(r: OfflineSaleResult, ctx: { occurredAt: string; serverNow: Date; blockHours: number }): OpOutcome {
+  const result = { sale_id: r.sale_id, receipt_no: r.receipt_no };
+  if (r.duplicate) return { status: "applied", result, issues: [] };
+
+  const about = { sale_id: r.sale_id, receipt_no: r.receipt_no, final_amount: r.final_amount ?? 0 };
+  const issues: OpIssue[] = [];
+  if (r.price_diffs?.length) issues.push({ kind: "price_differs", severity: "review", details: { ...about, lines: r.price_diffs } });
+  if (r.missing_products?.length) issues.push({ kind: "product_deleted", severity: "review", details: { ...about, lines: r.missing_products } });
+  if (r.over_limit) issues.push({ kind: "credit_limit_passed", severity: "review", details: { ...about, debt: r.debt ?? 0, balance_after: r.balance_after ?? null, credit_limit: r.credit_limit ?? null } });
+  if (r.customer_missing) issues.push({ kind: "customer_missing", severity: "review", details: { ...about, debt: r.debt ?? 0 } });
+  if (r.renumbered) issues.push({ kind: "receipt_renumbered", severity: "info", details: about });
+  const ageH = (ctx.serverNow.getTime() - Date.parse(ctx.occurredAt)) / 3_600_000;
+  if (ageH > ctx.blockHours) issues.push({ kind: "late_offline", severity: "review", details: { ...about, hours_late: Math.round(ageH) } });
+
+  return { status: issues.some((i) => i.severity === "review") ? "review" : "applied", result, issues };
+}
