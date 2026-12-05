@@ -213,6 +213,10 @@ export const posSales = pgTable(
     cancelNote: text("cancel_note"),
     refundCash: money("refund_cash"),
     refundCredit: money("refund_credit"),
+    // Offline (20261207120000): recorded by pos_complete_sale_offline from a till's queue.
+    deviceId: uuid("device_id").references((): AnyPgColumn => posDevices.id, { onDelete: "set null" }),
+    soldOffline: boolean("sold_offline").notNull().default(false),
+    syncedAt: ts("synced_at"),
     ...timestamps,
   },
   (t) => [
