@@ -5,7 +5,7 @@
 import { env } from "../../../config/env";
 import { offlineLimits, pullCursor, runOps } from "../../../lib/pos-sync";
 import { SYNC_HANDLERS } from "../../../lib/pos-sync-handlers";
-import { keepMineProduct, mineFromIssue } from "../../../lib/pos-sync-conflicts";
+import { keepMineProduct, keepMineSupplier, mineFromIssue } from "../../../lib/pos-sync-conflicts";
 import { ISSUE_SELECT, toSyncIssue } from "../../../lib/pos-sync-issues";
 import { pullChanges } from "../../../lib/pos-sync-pull";
 import { opStore, registerDevice, staffResolver } from "../../../lib/pos-sync-store";
@@ -318,8 +318,7 @@ app.openapi(
     if (!issue) return c.json({ error: "Not found" }, 404);
     const mine = mineFromIssue(issue as { kind: string; resolved_at: string | null; details: Record<string, unknown> | null });
     if (!mine.ok) return c.json({ error: mine.error }, 400);
-    // Suppliers are added in stage 3B.
-    const done = mine.entity === "product" ? await keepMineProduct(storeId, c.get("userId"), mine.entityId, mine.values) : { ok: false as const, error: "Not supported yet." };
+    const done = mine.entity === "product" ? await keepMineProduct(storeId, c.get("userId"), mine.entityId, mine.values) : await keepMineSupplier(storeId, mine.entityId, mine.values);
     if (!done.ok) return c.json({ error: done.error }, 400);
     await supabaseAdmin
       .from("pos_sync_issues")

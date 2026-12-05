@@ -14,7 +14,7 @@ import { gate, PO_SELECT, toTimestamp } from "./shared";
 const app = router();
 
 // Normalises a validated body into DB columns ("" → null, dates → timestamptz).
-function toColumns(b: Record<string, any>) {
+export function toColumns(b: Record<string, any>) {
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(b)) {
     if (v === undefined) continue;

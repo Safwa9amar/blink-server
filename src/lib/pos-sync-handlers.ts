@@ -7,11 +7,14 @@ import { CATALOG_SYNC_HANDLERS } from "./pos-sync-catalog-handlers";
 import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 import { resolveAlias } from "./pos-sync-aliases";
 import { MONEY_HANDLERS } from "./pos-sync-money-handlers";
+import { SUPPLIER_SYNC_HANDLERS } from "./pos-sync-supplier-handlers";
 import { supabaseAdmin } from "./supabase";
 
 export const SYNC_HANDLERS: Record<string, OpHandler> = {
   // Stage 3A: product.*, category.*, stock.adjust
   ...CATALOG_SYNC_HANDLERS,
+  // Stage 3B: supplier.*, supplier.payment.*, po.*, directPurchase.*
+  ...SUPPLIER_SYNC_HANDLERS,
 
   /** "Send test record" in the sync centre: proves queue -> push -> record -> result. */
   "sync.ping": async (ctx) => ({ status: "applied", result: { received_at: new Date().toISOString(), occurred_at: ctx.occurredAt } }),

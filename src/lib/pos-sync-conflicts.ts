@@ -1,7 +1,10 @@
 // Blink POS offline sync — "Keep mine" on an edit_conflict review item: write the till's values over the server's.
 import { updateProduct, type ProductInput } from "../routes/pos/catalog/product-ops";
 import { loadProduct } from "../routes/pos/catalog/shared";
+import { toColumns } from "../routes/pos/suppliers/crud";
 import { productChangesSchema } from "./pos-sync-catalog";
+import { supplierChangesSchema } from "./pos-sync-suppliers";
+import { supabaseAdmin } from "./supabase";
 
 export type MineResult = { ok: true; entity: "product" | "supplier"; entityId: string; values: Record<string, unknown> } | { ok: false; error: string };
 
@@ -31,4 +34,13 @@ export async function keepMineProduct(storeId: string, userId: string, productId
   if (!existing) return { ok: false, error: "The product no longer exists." };
   const r = await updateProduct({ storeId, userId }, existing, checked.values);
   return r.ok ? { ok: true } : { ok: false, error: r.error };
+}
+
+/** Applies the till's values to a supplier (the same column write as the online edit; the balance cannot be among them). */
+export async function keepMineSupplier(storeId: string, supplierId: string, values: Record<string, unknown>): Promise<{ ok: true } | { ok: false; error: string }> {
+  const parsed = supplierChangesSchema.safeParse(values);
+  if (!parsed.success) return { ok: false, error: parsed.error.issues[0]?.message ?? "These values cannot be applied." };
+  const { data, error } = await supabaseAdmin.from("pos_suppliers").update(toColumns(parsed.data)).eq("id", supplierId).eq("store_id", storeId).select("id").maybeSingle();
+  if (error) return { ok: false, error: "The supplier could not be saved." };
+  return data ? { ok: true } : { ok: false, error: "The supplier no longer exists." };
 }
