@@ -187,6 +187,13 @@ describe("pos-sync", () => {
       assert.deepEqual(finished[0].issues!.map((i) => i.kind), ["operation_refused"]);
       assert.deepEqual(finished[1].issues!.map((i) => i.kind), ["mine"]);
     });
+    it("stamps occurred_at on a handler's own operation_refused item", async () => {
+      const d = deps();
+      d.handlers["own"] = async () => ({ status: "rejected", code: "x", error: "y", issues: [{ kind: "operation_refused", severity: "rejected", details: { op_kind: "own", amount: 5 } }] });
+      finished.length = 0;
+      await runOps([op(1, "own")], d);
+      assert.deepEqual(finished[0].issues![0].details, { op_kind: "own", amount: 5, occurred_at: "2026-12-06T10:00:00.000Z" });
+    });
     it("does not add one to an applied operation", async () => {
       const d = deps();
       finished.length = 0;

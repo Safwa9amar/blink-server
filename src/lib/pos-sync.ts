@@ -129,7 +129,11 @@ const toResult = (op: SyncOp, o: OpOutcome, duplicate: boolean): OpResult => ({
  */
 /** A rejected outcome without a review item gets one, so the owner sees every operation the server refused. */
 function withRefusalIssue(op: SyncOp, outcome: OpOutcome, occurredAt: string): OpOutcome {
-  if (outcome.status !== "rejected" || outcome.issues?.length) return outcome;
+  if (outcome.status !== "rejected") return outcome;
+  if (outcome.issues?.length) {
+    // A handler's own operation_refused item (with extra details) still says when it happened.
+    return { ...outcome, issues: outcome.issues.map((i) => (i.kind === "operation_refused" && !("occurred_at" in i.details) ? { ...i, details: { ...i.details, occurred_at: occurredAt } } : i)) };
+  }
   const issue: OpIssue = {
     kind: "operation_refused",
     severity: "rejected",
