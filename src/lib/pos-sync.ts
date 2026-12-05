@@ -1,0 +1,156 @@
+// Blink POS offline sync — pure rules (routes/pos/sync). No I/O here: the DB side is pos-sync-store.ts.
+
+/** Operations per push request. */
+export const SYNC_MAX_OPS = 50;
+/** A "processing" row older than this was abandoned by a crashed request and may be taken over. */
+export const PROCESSING_STALE_MS = 60_000;
+/** The next pull starts this long before the previous one began, so a row committed meanwhile is not missed. */
+export const PULL_OVERLAP_MS = 5_000;
+/** A till clock within this distance of the server's is trusted as it is. */
+const CLOCK_TOLERANCE_MS = 2 * 60_000;
+
+export interface SyncOp {
+  op_id: string;
+  seq: number;
+  kind: string;
+  occurred_at: string;
+  payload?: unknown;
+}
+
+export interface OpIssue {
+  kind: string;
+  severity: "info" | "review" | "rejected";
+  details: Record<string, unknown>;
+}
+
+/** What a handler decides. `rejected` is final: the till must not send the operation again. */
+export interface OpOutcome {
+  status: "applied" | "review" | "rejected";
+  result?: unknown;
+  error?: string;
+  code?: string;
+  issues?: OpIssue[];
+}
+
+/** What the till gets back per operation. `retry` = nothing was recorded, send it again later. */
+export interface OpResult {
+  op_id: string;
+  status: OpOutcome["status"] | "retry";
+  duplicate: boolean;
+  result?: unknown;
+  error?: string;
+  code?: string;
+}
+
+export interface OpContext {
+  storeId: string;
+  deviceId: string;
+  /** The staff member unlocked on the till (null = the owner). */
+  staffId: string | null;
+  actorUserId: string;
+  opId: string;
+  /** When it happened, corrected for a wrong till clock. */
+  occurredAt: string;
+}
+
+/**
+ * Applies one operation. Return an outcome for anything decided (including `rejected`);
+ * THROW only for a failure worth retrying (database unreachable…).
+ * A handler may be called twice for the same op_id after a crash: it must be safe to repeat
+ * (stage 1 handlers key their rows on a client id).
+ */
+export type OpHandler = (ctx: OpContext, payload: unknown) => Promise<OpOutcome>;
+
+export type ClaimResult = { state: "new" } | { state: "done"; outcome: OpOutcome } | { state: "busy" };
+
+export interface RunDeps {
+  handlers: Record<string, OpHandler>;
+  ctx: Omit<OpContext, "opId" | "occurredAt">;
+  serverNow: Date;
+  deviceNow: string;
+  /** Reserve the op_id. `done` = already recorded; `busy` = another request is on it. */
+  claim(op: SyncOp, occurredAt: string): Promise<ClaimResult>;
+  finish(op: SyncOp, outcome: OpOutcome): Promise<void>;
+  /** Undo a claim after a crash, so a retry starts clean. */
+  release(op: SyncOp): Promise<void>;
+}
+
+/** The time an operation happened, shifted by how wrong the till clock is; never in the future. */
+export function correctOccurredAt(occurredAt: string, deviceNow: string, serverNow: Date): string {
+  const at = Date.parse(occurredAt);
+  if (Number.isNaN(at)) return serverNow.toISOString();
+  const device = Date.parse(deviceNow);
+  const skew = Number.isNaN(device) ? 0 : serverNow.getTime() - device;
+  const corrected = Math.abs(skew) < CLOCK_TOLERANCE_MS ? at : at + skew;
+  return new Date(Math.min(corrected, serverNow.getTime())).toISOString();
+}
+
+export function pullCursor(startedAt: Date): string {
+  return new Date(startedAt.getTime() - PULL_OVERLAP_MS).toISOString();
+}
+
+export interface OfflineLimits {
+  warn_h: number;
+  block_h: number;
+}
+const DEFAULT_LIMITS: OfflineLimits = { warn_h: 12, block_h: 72 };
+
+/** Hours a till may stay offline (spec §7). Bad or inconsistent values fall back to 12 / 72. */
+export function offlineLimits(e: { POS_OFFLINE_WARN_H?: string | number; POS_OFFLINE_BLOCK_H?: string | number }): OfflineLimits {
+  const warn = e.POS_OFFLINE_WARN_H === undefined ? DEFAULT_LIMITS.warn_h : Number(e.POS_OFFLINE_WARN_H);
+  const block = e.POS_OFFLINE_BLOCK_H === undefined ? DEFAULT_LIMITS.block_h : Number(e.POS_OFFLINE_BLOCK_H);
+  const ok = Number.isFinite(warn) && Number.isFinite(block) && warn > 0 && block > warn;
+  return ok ? { warn_h: warn, block_h: block } : { ...DEFAULT_LIMITS };
+}
+
+const toResult = (op: SyncOp, o: OpOutcome, duplicate: boolean): OpResult => ({
+  op_id: op.op_id,
+  status: o.status,
+  duplicate,
+  ...(o.result !== undefined ? { result: o.result } : {}),
+  ...(o.error ? { error: o.error } : {}),
+  ...(o.code ? { code: o.code } : {}),
+});
+
+/**
+ * Applies a till's operations strictly in its own order. Stops at the first one that cannot be
+ * decided now (crash, or another request holds it) and marks it and the rest `retry`.
+ */
+export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> {
+  const sorted = [...ops].sort((a, b) => a.seq - b.seq);
+  const results: OpResult[] = [];
+  const retryFrom = (i: number) => {
+    for (const rest of sorted.slice(i)) results.push({ op_id: rest.op_id, status: "retry", duplicate: false });
+  };
+
+  for (let i = 0; i < sorted.length; i++) {
+    const op = sorted[i];
+    const occurredAt = correctOccurredAt(op.occurred_at, deps.deviceNow, deps.serverNow);
+    const claim = await deps.claim(op, occurredAt);
+    if (claim.state === "done") {
+      results.push(toResult(op, claim.outcome, true));
+      continue;
+    }
+    if (claim.state === "busy") {
+      retryFrom(i);
+      break;
+    }
+    const handler = deps.handlers[op.kind];
+    let outcome: OpOutcome;
+    if (!handler) {
+      outcome = { status: "rejected", code: "unknown_kind", error: `This server does not know "${op.kind}".` };
+    } else {
+      try {
+        outcome = await handler({ ...deps.ctx, opId: op.op_id, occurredAt }, op.payload);
+      } catch (e) {
+        console.error("[pos sync] handler failed", op.kind, op.op_id, e instanceof Error ? e.message : e);
+        await deps.release(op);
+        retryFrom(i);
+        break;
+      }
+    }
+    await deps.finish(op, outcome);
+    results.push(toResult(op, outcome, false));
+  }
+  return results;
+}
