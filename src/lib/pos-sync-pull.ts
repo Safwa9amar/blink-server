@@ -52,6 +52,22 @@ export function tillProductRow(row: any) {
   };
 }
 
+/**
+ * A pos_staff row as the till keeps it. `pin_verifier` is the stored PIN hash (scrypt$salt$key, or a legacy
+ * sha256 hex): the till checks a PIN against it when the server cannot be reached. Never the owner's PIN
+ * (users.pin_hash also authorises payments) and never for an inactive staff member.
+ */
+export function tillStaffRow(row: any) {
+  return {
+    id: row.id as string,
+    name: row.name as string,
+    role: row.role as string,
+    is_active: !!row.is_active,
+    pin_verifier: row.is_active ? ((row.pin_hash as string | null) ?? null) : null,
+    updated_at: row.updated_at as string,
+  };
+}
+
 const PRODUCT_COLS = "id, title, image, photos, category, barcode, price, pos_price, stock, min_stock, sale_unit, updated_at, barcodes:pos_barcodes(code, created_at)";
 
 export const PULL_TABLES: PullTable[] = [
@@ -59,12 +75,12 @@ export const PULL_TABLES: PullTable[] = [
     name: "staff",
     tombstones: "pos_staff",
     async load({ storeId, since, after }) {
-      let q = supabaseAdmin.from("pos_staff").select("id, name, role, is_active, updated_at").eq("store_id", storeId);
+      let q = supabaseAdmin.from("pos_staff").select("id, name, role, is_active, pin_hash, updated_at").eq("store_id", storeId);
       if (since) q = q.gte("updated_at", since);
       if (after) q = q.gt("id", after);
       const { data, error } = await q.order("id").limit(PULL_PAGE);
       if (error) throw new Error(error.message);
-      return data ?? [];
+      return (data ?? []).map(tillStaffRow);
     },
   },
   {

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { PULL_PAGE, nextPage, tillProductRow } from "./pos-sync-pull";
+import { PULL_PAGE, nextPage, tillProductRow, tillStaffRow } from "./pos-sync-pull";
 
 describe("pos-sync-pull", () => {
   it("asks for another page only when this one is full", () => {
@@ -21,5 +21,10 @@ describe("pos-sync-pull", () => {
       stock: 8, min_stock: 2, sale_unit: "each", updated_at: "2026-12-06T10:00:00Z",
     });
     assert.equal("cost_price" in row, false);
+  });
+  it("gives the till a staff member's PIN verifier only while they are active", () => {
+    const row = { id: "s1", name: "Amine", role: "cashier", is_active: true, pin_hash: "scrypt$aa$bb", pin_failed_attempts: 3, updated_at: "u" };
+    assert.deepEqual(tillStaffRow(row), { id: "s1", name: "Amine", role: "cashier", is_active: true, pin_verifier: "scrypt$aa$bb", updated_at: "u" });
+    assert.equal(tillStaffRow({ ...row, is_active: false }).pin_verifier, null);
   });
 });
