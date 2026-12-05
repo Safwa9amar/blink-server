@@ -4,6 +4,8 @@ import { notifyLowStock } from "./low-stock";
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { offlineLimits, type OpHandler } from "./pos-sync";
 import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
+import { resolveAlias } from "./pos-sync-aliases";
+import { MONEY_HANDLERS } from "./pos-sync-money-handlers";
 import { supabaseAdmin } from "./supabase";
 
 export const SYNC_HANDLERS: Record<string, OpHandler> = {
@@ -36,7 +38,8 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       p_receipt_no: p.receipt_no,
       p_items: p.items,
       p_payment_type: p.payment_type,
-      p_customer_id: p.payment_type === "credit" ? (p.customer_id ?? null) : null,
+      // A customer made on a till and merged into an existing one is found through its alias.
+      p_customer_id: p.payment_type === "credit" && p.customer_id ? await resolveAlias(ctx.storeId, "customer", p.customer_id) : null,
       p_amount_paid: p.amount_paid ?? null,
       p_discount: p.discount ?? 0,
       p_due_date: due ? due.toISOString() : null,
@@ -73,4 +76,7 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
     }
     return { status: "applied", result: data };
   },
+
+  // Customers, payments, expenses, income and their categories (stage 2).
+  ...MONEY_HANDLERS,
 };

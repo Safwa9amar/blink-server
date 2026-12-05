@@ -1,4 +1,5 @@
-import { blankToNull, buildStatement, round2, type StatementSource } from "../../../lib/pos-customers";
+import { buildStatement, round2, type StatementSource } from "../../../lib/pos-customers";
+import { customerColumns, customerDeleteVerdict } from "../../../lib/pos-customer-write";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { toCancellation } from "../sales/shared";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
@@ -16,7 +17,6 @@ import {
 import {
   ANY_POS_ROLE,
   CUSTOMER_COLUMNS,
-  findBlinkUserId,
   NOT_FOUND,
   resolveNames,
   toCustomer,
@@ -70,18 +70,17 @@ const createCustomerRoute = createRoute({
 app.openapi(createCustomerRoute, async (c) => {
   const { storeId } = getPos(c);
   const body = c.req.valid("json");
-  const phone = blankToNull(body.phone);
   const { data, error } = await supabaseAdmin
     .from("pos_customers")
     .insert({
       store_id: storeId,
-      name: body.name,
-      phone,
-      phone_key: phone ? phone.replace(/\D/g, "").slice(-9) || null : null,
-      email: blankToNull(body.email),
-      address: blankToNull(body.address),
-      credit_limit: body.credit_limit == null ? null : round2(body.credit_limit),
-      blink_user_id: await findBlinkUserId(phone),
+      ...(await customerColumns({
+        name: body.name,
+        phone: body.phone ?? null,
+        email: body.email ?? null,
+        address: body.address ?? null,
+        credit_limit: body.credit_limit ?? null,
+      })),
     })
     .select(CUSTOMER_COLUMNS)
     .single();
@@ -112,17 +111,7 @@ app.openapi(patchRoute, async (c) => {
   const { id } = c.req.valid("param");
   const body = c.req.valid("json");
   // The balance is never writable here — only the SQL functions change it.
-  const patch: Record<string, unknown> = {};
-  if (body.name !== undefined) patch.name = body.name;
-  if (body.email !== undefined) patch.email = blankToNull(body.email);
-  if (body.address !== undefined) patch.address = blankToNull(body.address);
-  if (body.credit_limit !== undefined) patch.credit_limit = body.credit_limit === null ? null : round2(body.credit_limit);
-  if (body.phone !== undefined) {
-    const phone = blankToNull(body.phone);
-    patch.phone = phone;
-    patch.phone_key = phone ? phone.replace(/\D/g, "").slice(-9) || null : null;
-    patch.blink_user_id = await findBlinkUserId(phone);
-  }
+  const patch = await customerColumns(body);
   if (Object.keys(patch).length === 0) {
     const { data } = await supabaseAdmin.from("pos_customers").select(CUSTOMER_COLUMNS).eq("id", id).eq("store_id", storeId).maybeSingle();
     return data ? c.json({ customer: toCustomer(data as CustomerRow) }, 200) : c.json(NOT_FOUND, 404);
@@ -160,23 +149,9 @@ const deleteRoute = createRoute({
 app.openapi(deleteRoute, async (c) => {
   const { storeId } = getPos(c);
   const { id } = c.req.valid("param");
-  const { data: customer } = await supabaseAdmin
-    .from("pos_customers")
-    .select("id, balance")
-    .eq("id", id)
-    .eq("store_id", storeId)
-    .maybeSingle();
-  if (!customer) return c.json(NOT_FOUND, 404);
-  if (round2(num(customer.balance)) !== 0) {
-    return c.json({ error: "Cannot delete customer with an outstanding balance.", code: "has_balance" }, 400);
-  }
-  // Sales / repairs would be orphaned (their FK is set-null) — keep the history attached instead.
-  const [sales, repairs] = await Promise.all([
-    supabaseAdmin.from("pos_sales").select("id", { count: "exact", head: true }).eq("store_id", storeId).eq("customer_id", id),
-    supabaseAdmin.from("pos_repair_jobs").select("id", { count: "exact", head: true }).eq("store_id", storeId).eq("customer_id", id),
-  ]);
-  if ((sales.count ?? 0) > 0 || (repairs.count ?? 0) > 0) {
-    return c.json({ error: "Cannot delete customer with existing sales.", code: "has_history" }, 400);
+  const verdict = await customerDeleteVerdict(storeId, id);
+  if (!verdict.ok) {
+    return verdict.code === "not_found" ? c.json(NOT_FOUND, 404) : c.json({ error: verdict.message, code: verdict.code }, 400);
   }
   const { error } = await supabaseAdmin.from("pos_customers").delete().eq("id", id).eq("store_id", storeId);
   if (error) return c.json({ error: "Failed to delete customer." }, 400);
