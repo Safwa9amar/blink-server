@@ -18,10 +18,10 @@ import { categoryList } from "./shared";
 const app = router();
 const common = { 401: errorResponses[401], 403: errorResponses[403] } as const;
 
-const toMenu = (titles: string[]) => titles.map((title, i) => ({ id: categorySlug(title, `cat-${i}`), title }));
-const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
+export const toMenu = (titles: string[]) => titles.map((title, i) => ({ id: categorySlug(title, `cat-${i}`), title }));
+export const same = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase();
 
-async function saveMenu(storeId: string, titles: string[]) {
+export async function saveMenu(storeId: string, titles: string[]) {
   return supabaseAdmin.from("stores").update({ menu_categories: toMenu(titles) }).eq("id", storeId);
 }
 

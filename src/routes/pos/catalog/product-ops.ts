@@ -49,6 +49,8 @@ const photosFor = (image: string | undefined, current: string[]) => {
 };
 
 export interface ProductInput {
+  /** Offline tills choose the id of a new product (a client UUID). The online routes never set it. */
+  id?: string;
   title?: string;
   description?: string | null;
   image?: string;
@@ -80,6 +82,7 @@ export async function createProduct(ctx: OpCtx, body: ProductInput): Promise<OpO
   const { data, error } = await supabaseAdmin
     .from("store_products")
     .insert({
+      ...(body.id ? { id: body.id } : {}),
       store_id: ctx.storeId,
       title: body.title!,
       description: body.description ?? null,

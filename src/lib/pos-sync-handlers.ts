@@ -3,10 +3,14 @@ import { env } from "../config/env";
 import { notifyLowStock } from "./low-stock";
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { offlineLimits, type OpHandler } from "./pos-sync";
+import { CATALOG_SYNC_HANDLERS } from "./pos-sync-catalog-handlers";
 import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 import { supabaseAdmin } from "./supabase";
 
 export const SYNC_HANDLERS: Record<string, OpHandler> = {
+  // Stage 3A: product.*, category.*, stock.adjust
+  ...CATALOG_SYNC_HANDLERS,
+
   /** "Send test record" in the sync centre: proves queue -> push -> record -> result. */
   "sync.ping": async (ctx) => ({ status: "applied", result: { received_at: new Date().toISOString(), occurred_at: ctx.occurredAt } }),
 
