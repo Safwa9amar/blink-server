@@ -79,7 +79,7 @@ app.openapi(
 
     let mq = supabaseAdmin
       .from("pos_stock_movements")
-      .select("*, staff:pos_staff(name)")
+      .select("*, staff:pos_staff!staff_id(name)")
       .eq("store_id", storeId)
       .eq("product_id", id)
       .order("created_at", { ascending: false })

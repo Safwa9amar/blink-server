@@ -32,6 +32,12 @@ export const PosProductSchema = z
     blink_price: z.number().nullable().openapi({ description: "Blink's reference price (the ±20% auto-accept band centres on it); null when unset" }),
     suggestion_status: z.enum(["pending", "accepted", "declined"]).nullable(),
     library_product_id: z.string().uuid().nullable(),
+    avg_cost: z.number().nullable().openapi({ description: "Average buy price of the units on the shelf (batches); null when unknown. Hidden (null) from cashiers" }),
+    last_cost: z.number().nullable().openapi({ description: "Last / default buy price (store_products.cost_price). Hidden (null) from cashiers" }),
+    margin_pct: z.number().nullable().openapi({ description: "Till price vs avg (else last) buy price. Hidden (null) from cashiers" }),
+    owed: z.number().openapi({ description: "Units sold past zero, not yet covered by an arrival" }),
+    unknown_cost_qty: z.number().openapi({ description: "On-shelf units with no buy price" }),
+    next_expiry: z.string().nullable().openapi({ description: "Earliest expiry among the batches on the shelf (YYYY-MM-DD)" }),
     created_at: z.string(),
     updated_at: z.string(),
   })
@@ -45,7 +51,7 @@ export const PosProductResponse = z.object({ product: PosProductSchema }).openap
 export const posListProductsSchema = z.object({
   q: z.string().optional().openapi({ description: "Name, brand or barcode" }),
   category: z.string().optional(),
-  filter: z.enum(["low", "out", "expiring", "expired"]).optional(),
+  filter: z.enum(["low", "out", "expiring", "expired", "no_cost", "negative"]).optional(),
   limit: z.coerce.number().int().min(1).max(5000).default(5000),
   offset: z.coerce.number().int().min(0).default(0),
 });
@@ -80,9 +86,13 @@ export const posCreateProductSchema = z
   })
   .openapi("PosCreateProductBody");
 
+// Stock is not editable on update: it only changes through POST /products/{id}/stock/adjust
+// (a stray `stock` key from an older client is stripped, not rejected).
+const { stock: _stockOnCreateOnly, ...productUpdateFields } = productWriteFields;
+
 export const posUpdateProductSchema = z
   .object({
-    ...productWriteFields,
+    ...productUpdateFields,
     title: productWriteFields.title.optional(),
     online_price: z.number().positive().optional().openapi({
       description: "A different online price is a price suggestion (auto-accepted within ±20% of Blink's reference, else staff review)",

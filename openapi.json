@@ -16609,6 +16609,34 @@
             "nullable": true,
             "format": "uuid"
           },
+          "avg_cost": {
+            "type": "number",
+            "nullable": true,
+            "description": "Average buy price of the units on the shelf (batches); null when unknown. Hidden (null) from cashiers"
+          },
+          "last_cost": {
+            "type": "number",
+            "nullable": true,
+            "description": "Last / default buy price (store_products.cost_price). Hidden (null) from cashiers"
+          },
+          "margin_pct": {
+            "type": "number",
+            "nullable": true,
+            "description": "Till price vs avg (else last) buy price. Hidden (null) from cashiers"
+          },
+          "owed": {
+            "type": "number",
+            "description": "Units sold past zero, not yet covered by an arrival"
+          },
+          "unknown_cost_qty": {
+            "type": "number",
+            "description": "On-shelf units with no buy price"
+          },
+          "next_expiry": {
+            "type": "string",
+            "nullable": true,
+            "description": "Earliest expiry among the batches on the shelf (YYYY-MM-DD)"
+          },
           "created_at": {
             "type": "string"
           },
@@ -16641,6 +16669,12 @@
           "blink_price",
           "suggestion_status",
           "library_product_id",
+          "avg_cost",
+          "last_cost",
+          "margin_pct",
+          "owed",
+          "unknown_cost_qty",
+          "next_expiry",
           "created_at",
           "updated_at"
         ]
@@ -16856,10 +16890,6 @@
           "cost_price": {
             "type": "number",
             "nullable": true,
-            "minimum": 0
-          },
-          "stock": {
-            "type": "number",
             "minimum": 0
           },
           "min_stock": {
@@ -17270,6 +17300,317 @@
           "url"
         ]
       },
+      "PosProductStock": {
+        "type": "object",
+        "properties": {
+          "stock": {
+            "type": "number"
+          },
+          "owed": {
+            "type": "number",
+            "description": "Units sold past zero, not yet covered"
+          },
+          "avg_cost": {
+            "type": "number",
+            "nullable": true
+          },
+          "last_cost": {
+            "type": "number",
+            "nullable": true
+          },
+          "value_at_cost": {
+            "type": "number"
+          },
+          "unknown_qty": {
+            "type": "number",
+            "description": "On-shelf units whose buy price is unknown"
+          },
+          "batches": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosStockBatch"
+            }
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosStockMovement"
+            }
+          }
+        },
+        "required": [
+          "stock",
+          "owed",
+          "avg_cost",
+          "last_cost",
+          "value_at_cost",
+          "unknown_qty",
+          "batches",
+          "movements"
+        ]
+      },
+      "PosStockBatch": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "received_qty": {
+            "type": "number"
+          },
+          "remaining_qty": {
+            "type": "number"
+          },
+          "covered_qty": {
+            "type": "number"
+          },
+          "unit_cost": {
+            "type": "number",
+            "nullable": true
+          },
+          "expiry_date": {
+            "type": "string",
+            "nullable": true
+          },
+          "source": {
+            "type": "string"
+          },
+          "source_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "supplier_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "received_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "received_qty",
+          "remaining_qty",
+          "covered_qty",
+          "unit_cost",
+          "expiry_date",
+          "source",
+          "source_id",
+          "supplier_id",
+          "received_at"
+        ]
+      },
+      "PosStockMovement": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "qty_change": {
+            "type": "number"
+          },
+          "qty_before": {
+            "type": "number"
+          },
+          "qty_after": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "sub_reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "ref_type": {
+            "type": "string",
+            "nullable": true
+          },
+          "ref_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "uncosted_qty": {
+            "type": "number"
+          },
+          "unknown_cost_qty": {
+            "type": "number"
+          },
+          "cost_total": {
+            "type": "number"
+          },
+          "reversed_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "staff_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "staff_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "qty_change",
+          "qty_before",
+          "qty_after",
+          "reason",
+          "sub_reason",
+          "ref_type",
+          "ref_id",
+          "uncosted_qty",
+          "unknown_cost_qty",
+          "cost_total",
+          "reversed_at",
+          "note",
+          "staff_id",
+          "staff_name",
+          "created_at"
+        ]
+      },
+      "PosAdjustStockResponse": {
+        "type": "object",
+        "properties": {
+          "stock": {
+            "type": "number"
+          },
+          "movement": {
+            "$ref": "#/components/schemas/PosStockMovement"
+          }
+        },
+        "required": [
+          "stock",
+          "movement"
+        ]
+      },
+      "PosAdjustStockBody": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "in"
+                ]
+              },
+              "qty": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 1000000
+              },
+              "sub_reason": {
+                "type": "string",
+                "enum": [
+                  "found",
+                  "customer_return",
+                  "opening",
+                  "correction"
+                ]
+              },
+              "unit_cost": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 100000000
+              },
+              "expiry_date": {
+                "type": "string",
+                "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "direction",
+              "qty",
+              "sub_reason"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "direction": {
+                "type": "string",
+                "enum": [
+                  "out"
+                ]
+              },
+              "qty": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 1000000
+              },
+              "sub_reason": {
+                "type": "string",
+                "enum": [
+                  "damaged",
+                  "lost",
+                  "expired",
+                  "theft",
+                  "own_use",
+                  "correction"
+                ]
+              },
+              "note": {
+                "type": "string",
+                "maxLength": 300
+              }
+            },
+            "required": [
+              "direction",
+              "qty",
+              "sub_reason"
+            ]
+          }
+        ]
+      },
+      "PosBatchCostResponse": {
+        "type": "object",
+        "properties": {
+          "batch_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "unit_cost": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "batch_id",
+          "unit_cost"
+        ]
+      },
+      "PosBatchCostBody": {
+        "type": "object",
+        "properties": {
+          "unit_cost": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 100000000
+          }
+        },
+        "required": [
+          "unit_cost"
+        ]
+      },
       "PosCompleteSaleResponse": {
         "type": "object",
         "properties": {
@@ -17282,12 +17623,37 @@
           "change": {
             "type": "number",
             "description": "Cash to hand back (display only, never stored)"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "product_id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "stock_after": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "product_id",
+                "title",
+                "stock_after"
+              ]
+            },
+            "description": "Products this sale pushed below zero (oversold). The sale is saved; the till shows a warning"
           }
         },
         "required": [
           "sale",
           "store",
-          "change"
+          "change",
+          "warnings"
         ]
       },
       "PosSale": {
@@ -24088,6 +24454,14 @@
                 "total"
               ]
             }
+          },
+          "uncosted_units": {
+            "type": "number",
+            "description": "Sold units without a buy price — profit excludes them"
+          },
+          "revenue_uncosted": {
+            "type": "number",
+            "description": "Revenue of those units — profit excludes it"
           }
         },
         "required": [
@@ -24101,7 +24475,9 @@
           "total_suppliers",
           "total_purchase_orders",
           "total_po_cost",
-          "top_suppliers"
+          "top_suppliers",
+          "uncosted_units",
+          "revenue_uncosted"
         ]
       },
       "PosTodayStats": {
@@ -47280,7 +47656,9 @@
                 "low",
                 "out",
                 "expiring",
-                "expired"
+                "expired",
+                "no_cost",
+                "negative"
               ]
             },
             "required": false,
@@ -48521,6 +48899,264 @@
         }
       }
     },
+    "/pos/catalog/products/{id}/stock": {
+      "get": {
+        "operationId": "posGetProductStock",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "reason",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosProductStock"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCatalogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/catalog/products/{id}/stock/adjust": {
+      "post": {
+        "operationId": "posAdjustProductStock",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosAdjustStockBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Stock changed; the movement is logged with its reason",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosAdjustStockResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "code: invalid_quantity | adjust_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCatalogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/catalog/stock/batches/{id}": {
+      "patch": {
+        "operationId": "posSetBatchCost",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosBatchCostBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Buy price set; past sales that took units from the batch get their cost back-filled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosBatchCostResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "code: invalid_cost | cost_already_set | cost_failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCatalogError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/pos/sales": {
       "post": {
         "operationId": "posCompleteSale",
@@ -48555,7 +49191,7 @@
             }
           },
           "400": {
-            "description": "code: due_date_invalid | empty_cart | product_not_found | pack_not_found | invalid_line | insufficient_stock | customer_required | customer_not_found | credit_limit | sale_failed",
+            "description": "code: due_date_invalid | empty_cart | product_not_found | pack_not_found | invalid_line | customer_required | customer_not_found | credit_limit | sale_failed",
             "content": {
               "application/json": {
                 "schema": {

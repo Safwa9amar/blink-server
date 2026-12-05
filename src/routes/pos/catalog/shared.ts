@@ -1,7 +1,7 @@
 // Shared helpers for the POS catalog routes. The catalog is the Blink store's
 // `store_products` (+ `pos_barcodes`); see lib/pos-catalog.ts.
 import type { Context } from "hono";
-import { toPosProduct, type PosProductRow } from "../../../lib/pos-catalog";
+import { toPosProduct, type PosProductCosts, type PosProductRow } from "../../../lib/pos-catalog";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos } from "../../../middleware/pos-auth";
 import type { AuthEnv } from "../../../middleware/auth";
@@ -16,6 +16,31 @@ export const canSeeCost = (c: Context<AuthEnv>) => {
 
 export const productDto = (c: Context<AuthEnv>, row: unknown) =>
   toPosProduct(row as PosProductRow, { showCost: canSeeCost(c) });
+
+/** Product DTOs with the batch-derived cost fields (one pos_product_cost_summary call for the lot). */
+export async function productDtos(c: Context<AuthEnv>, rows: unknown[]) {
+  const showCost = canSeeCost(c);
+  const byId = new Map<string, PosProductCosts>();
+  const ids = (rows as { id: string }[]).map((r) => r.id);
+  if (ids.length) {
+    // Chunked: the id list travels in the RPC body, keep each call modest.
+    for (let i = 0; i < ids.length; i += 1000) {
+      const { data, error } = await supabaseAdmin.rpc("pos_product_cost_summary", {
+        p_store: getPos(c).storeId,
+        p_ids: ids.slice(i, i + 1000),
+      });
+      if (error) console.error("[pos cost summary]", error.message);
+      for (const r of (data ?? []) as any[]) {
+        byId.set(r.product_id, {
+          avg_cost: r.avg_cost == null ? null : Number(r.avg_cost),
+          unknown_qty: Number(r.unknown_qty ?? 0),
+          next_expiry: r.next_expiry ?? null,
+        });
+      }
+    }
+  }
+  return (rows as PosProductRow[]).map((r) => toPosProduct(r, { showCost, costs: byId.get(r.id) ?? null }));
+}
 
 /** PostgREST caps a response at 1000 rows: page through until `limit` or the end. */
 export async function fetchAll<T>(

@@ -15,7 +15,7 @@ import {
   posUpdateProductSchema,
 } from "../../../validators/pos-catalog";
 import { createProduct, updateProduct, type OpFail } from "./product-ops";
-import { loadProduct, productDto } from "./shared";
+import { loadProduct, productDtos } from "./shared";
 
 const app = router();
 const common = { 401: errorResponses[401], 403: errorResponses[403] } as const;
@@ -42,7 +42,7 @@ app.openapi(
     const { storeId } = getPos(c);
     const r = await createProduct({ storeId, userId: c.get("userId") }, c.req.valid("json"));
     if (!r.ok) return c.json(fail(r), 400);
-    return c.json({ product: productDto(c, await loadProduct(storeId, r.id)) }, 201);
+    return c.json({ product: (await productDtos(c, [await loadProduct(storeId, r.id)]))[0] }, 201);
   }
 );
 
@@ -70,7 +70,7 @@ app.openapi(
     if (!existing) return c.json({ error: "Product not found" }, 404);
     const r = await updateProduct({ storeId, userId: c.get("userId") }, existing, c.req.valid("json"));
     if (!r.ok) return c.json(fail(r), r.status === 409 ? 409 : r.status === 404 ? 404 : 400);
-    return c.json({ product: productDto(c, await loadProduct(storeId, r.id)) }, 200);
+    return c.json({ product: (await productDtos(c, [await loadProduct(storeId, r.id)]))[0] }, 200);
   }
 );
 

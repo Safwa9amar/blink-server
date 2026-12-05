@@ -26,7 +26,7 @@ app.openapi(
       201: json(PosCompleteSaleResponse, "Sale recorded"),
       400: json(
         PosSaleError,
-        "code: due_date_invalid | empty_cart | product_not_found | pack_not_found | invalid_line | insufficient_stock | customer_required | customer_not_found | credit_limit | sale_failed"
+        "code: due_date_invalid | empty_cart | product_not_found | pack_not_found | invalid_line | customer_required | customer_not_found | credit_limit | sale_failed"
       ),
       401: errorResponses[401],
       403: errorResponses[403],
@@ -81,6 +81,7 @@ app.openapi(
       sale_id: string;
       final_amount: number;
       stock_before: { product_id: string; before: number }[];
+      warnings?: { product_id: string; title: string | null; stock_after: number }[];
     };
 
     // Same low-stock alert the online order flow raises.
@@ -106,7 +107,12 @@ app.openapi(
       body.payment_type === "cash" && body.amount_paid !== undefined
         ? resolveAmountPaid("cash", body.amount_paid, Number(result.final_amount)).change
         : 0;
-    return c.json({ sale: toPosSale(row, { showCost: canSeeCost(c) }), store, change }, 201);
+    const warnings = (result.warnings ?? []).map((w) => ({
+      product_id: w.product_id,
+      title: w.title ?? null,
+      stock_after: Number(w.stock_after),
+    }));
+    return c.json({ sale: toPosSale(row, { showCost: canSeeCost(c) }), store, change, warnings }, 201);
   }
 );
 

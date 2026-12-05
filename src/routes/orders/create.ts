@@ -354,7 +354,7 @@ app.openapi(route, async (c) => {
   if (body.type === "merchant" && body.store_id) {
     const usage = new Map(packStock);
     for (const [id, qty] of productStockUsage(items)) usage.set(id, (usage.get(id) ?? 0) + qty);
-    await decrementStock(body.store_id, usage).catch(() => null);
+    await decrementStock(body.store_id, data.id, usage).catch(() => null);
   }
 
   // Tell the store's merchant a new order is waiting for them.
@@ -382,7 +382,7 @@ app.openapi(route, async (c) => {
 
 export default app;
 
-async function decrementStock(storeId: string, usage: Map<string, number>) {
+async function decrementStock(storeId: string, orderId: string, usage: Map<string, number>) {
   const ids = [...usage.keys()];
   if (!ids.length) return;
   const { data } = await supabaseAdmin
@@ -394,8 +394,19 @@ async function decrementStock(storeId: string, usage: Map<string, number>) {
   for (const p of (data ?? []) as any[]) {
     const qty = usage.get(p.id) ?? 0;
     const before = Number(p.stock ?? 0);
-    const stock = Math.max(0, before - qty);
-    await supabaseAdmin.from("store_products").update({ stock }).eq("id", p.id);
+    if (!(qty > 0)) continue;
+    // Logged + costed from the batches (inventory A). Stock may go negative when oversold;
+    // the next arrival covers it.
+    const { error } = await supabaseAdmin.rpc("pos_stock_change", {
+      p_store: storeId,
+      p_product: p.id,
+      p_delta: -qty,
+      p_ctx: { reason: "online_order", ref_type: "order", ref_id: orderId },
+    });
+    if (error) {
+      console.error("[order stock]", orderId, p.id, error.message);
+      continue;
+    }
     changes.push({ productId: p.id, before });
   }
   // Alert the merchant when an item runs low (src/lib/low-stock.ts).

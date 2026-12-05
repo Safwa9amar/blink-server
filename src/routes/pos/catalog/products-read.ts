@@ -14,7 +14,7 @@ import {
   posExportSchema,
   posListProductsSchema,
 } from "../../../validators/pos-catalog";
-import { fetchAll, loadProduct, PRODUCT_SELECT, productDto } from "./shared";
+import { fetchAll, loadProduct, PRODUCT_SELECT, productDto, productDtos } from "./shared";
 
 const app = router();
 const common = { 401: errorResponses[401], 403: errorResponses[403] } as const;
@@ -32,7 +32,7 @@ app.openapi(
   }),
   async (c) => {
     const { storeId } = getPos(c);
-    const { q, category, limit, offset } = c.req.valid("query");
+    const { q, category, filter, limit, offset } = c.req.valid("query");
     const term = q ? searchTerm(q) : "";
 
     // A scanned/typed code may be a secondary barcode: resolve it to product ids first.
@@ -46,9 +46,24 @@ app.openapi(
         .limit(200);
       codeIds = (data ?? []).map((r) => r.product_id);
     }
+    // negative = oversold; no_cost = no default buy price OR a batch on the shelf with an unknown one.
+    let noCostIds: string[] = [];
+    if (filter === "no_cost") {
+      const { data } = await supabaseAdmin
+        .from("pos_stock_batches")
+        .select("product_id")
+        .eq("store_id", storeId)
+        .gt("remaining_qty", 0)
+        .is("unit_cost", null);
+      noCostIds = [...new Set((data ?? []).map((r) => r.product_id as string))];
+    }
     const build = (select: string, opts?: { count?: "exact" }) => {
       let query = supabaseAdmin.from("store_products").select(select, opts as any).eq("store_id", storeId);
       if (category) query = query.eq("category", category);
+      if (filter === "negative") query = query.lt("stock", 0);
+      if (filter === "no_cost") {
+        query = query.or(["cost_price.is.null", "cost_price.eq.0", ...(noCostIds.length ? [`id.in.(${noCostIds.join(",")})`] : [])].join(","));
+      }
       if (term) {
         const ors = [`title.ilike.%${term}%`, `brand.ilike.%${term}%`, `barcode.ilike.%${term}%`];
         if (codeIds.length) ors.push(`id.in.(${codeIds.join(",")})`);
@@ -59,7 +74,7 @@ app.openapi(
     try {
       const rows = await fetchAll<any>((f, t) => build(PRODUCT_SELECT).order("title").order("id").range(f, t) as any, limit, offset);
       const { count } = await (build("id", { count: "exact" }) as any).limit(1);
-      return c.json({ products: rows.map((r) => productDto(c, r)), total: count ?? rows.length }, 200);
+      return c.json({ products: await productDtos(c, rows), total: count ?? rows.length }, 200);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : "Failed to fetch products" }, 400);
     }
@@ -84,7 +99,7 @@ app.openapi(
       );
       // Same rule as the inventory screen: at or below min_stock (but not out).
       const low = rows.filter((r) => stockLevel(Number(r.stock), Number(r.min_stock)) === "low");
-      return c.json({ products: low.map((r) => productDto(c, r)), total: low.length }, 200);
+      return c.json({ products: await productDtos(c, low), total: low.length }, 200);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : "Failed to fetch products" }, 400);
     }
@@ -117,7 +132,7 @@ app.openapi(
           .order("id")
           .range(f, t) as any
       );
-      return c.json({ products: rows.map((r) => productDto(c, r)), total: rows.length }, 200);
+      return c.json({ products: await productDtos(c, rows), total: rows.length }, 200);
     } catch (e) {
       return c.json({ error: e instanceof Error ? e.message : "Failed to fetch products" }, 400);
     }
@@ -201,7 +216,7 @@ app.openapi(
     }
     const product = id ? await loadProduct(storeId, id) : null;
     if (!product) return c.json({ error: "Product not found" }, 404);
-    return c.json({ product: productDto(c, product) }, 200);
+    return c.json({ product: (await productDtos(c, [product]))[0] }, 200);
   }
 );
 
@@ -219,7 +234,7 @@ app.openapi(
   async (c) => {
     const product = await loadProduct(getPos(c).storeId, c.req.valid("param").id);
     if (!product) return c.json({ error: "Product not found" }, 404);
-    return c.json({ product: productDto(c, product) }, 200);
+    return c.json({ product: (await productDtos(c, [product]))[0] }, 200);
   }
 );
 

@@ -20,6 +20,8 @@ export const PosStats = z
     total_purchase_orders: z.number(),
     total_po_cost: z.number(),
     top_suppliers: z.array(z.object({ name: z.string(), total: z.number() })),
+    uncosted_units: z.number().openapi({ description: "Sold units without a buy price — profit excludes them" }),
+    revenue_uncosted: z.number().openapi({ description: "Revenue of those units — profit excludes it" }),
   })
   .openapi("PosStats");
 

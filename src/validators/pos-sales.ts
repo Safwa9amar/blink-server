@@ -127,6 +127,9 @@ export const PosCompleteSaleResponse = z
     sale: PosSaleSchema,
     store: PosSaleStoreSchema,
     change: z.number().openapi({ description: "Cash to hand back (display only, never stored)" }),
+    warnings: z
+      .array(z.object({ product_id: z.string(), title: z.string().nullable(), stock_after: z.number() }))
+      .openapi({ description: "Products this sale pushed below zero (oversold). The sale is saved; the till shows a warning" }),
   })
   .openapi("PosCompleteSaleResponse");
 

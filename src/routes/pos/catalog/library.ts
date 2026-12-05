@@ -16,7 +16,7 @@ import {
   posLibraryAddSchema,
   posLibrarySearchSchema,
 } from "../../../validators/pos-catalog";
-import { loadProduct, productDto } from "./shared";
+import { loadProduct, productDtos } from "./shared";
 
 const app = router();
 const common = { 401: errorResponses[401], 403: errorResponses[403] } as const;
@@ -153,7 +153,7 @@ app.openapi(
       .eq("library_product_id", lib.id);
     await supabaseAdmin.from("library_products").update({ store_count: count ?? 0 }).eq("id", lib.id);
 
-    return c.json({ product: productDto(c, await loadProduct(storeId, data.id)) }, 201);
+    return c.json({ product: (await productDtos(c, [await loadProduct(storeId, data.id)]))[0] }, 201);
   }
 );
 

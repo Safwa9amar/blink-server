@@ -4,6 +4,8 @@
 // category) while the online `price` keeps going through the merchant review
 // flow (lib/product-review.ts).
 
+import { marginPct } from "./pos-inventory";
+
 export const SALE_UNITS = ["each", "kg", "g", "l", "ml", "m", "box", "pack"] as const;
 export type SaleUnit = (typeof SALE_UNITS)[number];
 
@@ -94,8 +96,17 @@ const n = (v: unknown) => Number(v ?? 0);
 const nn = (v: unknown) => (v == null ? null : Number(v));
 
 /** The API's product: till price in `price`, the online one in `online_price`. */
-export function toPosProduct(row: PosProductRow, opts: { showCost: boolean }) {
+export interface PosProductCosts {
+  avg_cost: number | null;
+  unknown_qty: number;
+  next_expiry: string | null;
+}
+
+export function toPosProduct(row: PosProductRow, opts: { showCost: boolean; costs?: PosProductCosts | null }) {
   const photos = row.photos ?? [];
+  const costs = opts.costs ?? null;
+  const lastCost = Number(row.cost_price ?? 0) > 0 ? Number(row.cost_price) : null;
+  const avgCost = costs?.avg_cost ?? null;
   const extra = [...(row.barcodes ?? [])].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))).map((b) => b.code);
   return {
     id: row.id,
@@ -122,6 +133,13 @@ export function toPosProduct(row: PosProductRow, opts: { showCost: boolean }) {
     blink_price: nn(row.blink_price),
     suggestion_status: (row.suggestion_status ?? null) as "pending" | "accepted" | "declined" | null,
     library_product_id: row.library_product_id ?? null,
+    // Inventory A: buy prices and margins are owner / manager only.
+    avg_cost: opts.showCost ? avgCost : null,
+    last_cost: opts.showCost ? lastCost : null,
+    margin_pct: opts.showCost ? marginPct(tillPrice(row.pos_price, row.price), avgCost ?? lastCost) : null,
+    owed: Math.max(0, -n(row.stock)),
+    unknown_cost_qty: costs?.unknown_qty ?? 0,
+    next_expiry: costs?.next_expiry ?? null,
     created_at: row.created_at,
     updated_at: row.updated_at,
   };

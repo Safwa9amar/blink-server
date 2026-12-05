@@ -145,7 +145,7 @@ export async function updateProduct(
   }
 
   const photos = photosFor(body.image, currentPhotos);
-  // Content (identity) + the merchant-owned columns: library products only take category/stock/availability.
+  // Content (identity) + the merchant-owned columns: library products only take category/availability.
   const content = merchantWritableFields(library, {
     title: body.title,
     description: body.description,
@@ -153,8 +153,7 @@ export async function updateProduct(
     category: body.category,
     photos,
     barcode: codes ? (codes[0] ?? "") : undefined,
-    stock: body.stock === undefined ? undefined : round3(body.stock),
-    is_available: body.is_available,
+    is_available: body.is_available, // stock is deliberately absent: it only changes via pos_stock_change
   });
 
   // The online price is only ever a suggestion (±20% of Blink's reference, else review).
