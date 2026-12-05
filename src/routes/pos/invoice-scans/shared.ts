@@ -6,7 +6,7 @@ import { getPos } from "../../../middleware/pos-auth";
 
 /** 60 scans per store per hour — the OCR + AI call is the costly part. */
 export const storeScanThrottle = createThrottle(60, 60 * 60 * 1000);
-/** Phone page: a few uploads / lookups per IP per 10 minutes. */
+/** Phone page: per link token, not per IP: the POS calls these from its server, so every phone shares Vercel's IP. */
 export const phoneThrottle = createThrottle(30, 10 * 60 * 1000);
 /** QR links minted per store per hour. */
 export const linkThrottle = createThrottle(30, 60 * 60 * 1000);

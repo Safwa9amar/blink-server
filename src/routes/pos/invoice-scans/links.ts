@@ -16,7 +16,7 @@ import {
   posPhoneScanBody,
   posScanTokenParam,
 } from "../../../validators/pos-invoice-scans";
-import { clientIp, linkThrottle, phoneThrottle, principal, scanErrorBody, storeScanThrottle } from "./shared";
+import { linkThrottle, phoneThrottle, principal, scanErrorBody, storeScanThrottle } from "./shared";
 
 const app = router();
 const gate = { 401: errorResponses[401], 403: errorResponses[403] } as const;
@@ -101,7 +101,7 @@ app.openapi(
     responses: { 200: json(PosPhoneScanInfoResponse, "Public: is this link still usable?"), 429: err("Too many requests") },
   }),
   async (c) => {
-    if (phoneThrottle.hit(clientIp(c)) > 0) return c.json({ error: "Too many requests.", code: "throttled" }, 429);
+    if (phoneThrottle.hit(hashToken(c.req.valid("param").token)) > 0) return c.json({ error: "Too many requests.", code: "throttled" }, 429);
     const link = await linkByToken(c.req.valid("param").token);
     const valid = !!link && !link.used_at && new Date(link.expires_at).getTime() > Date.now();
     if (!valid) return c.json({ valid: false, store_name: null, expires_at: null }, 200);
@@ -127,7 +127,7 @@ app.openapi(
     },
   }),
   async (c) => {
-    if (phoneThrottle.hit(clientIp(c)) > 0) return c.json({ error: "Too many requests.", code: "throttled" }, 429);
+    if (phoneThrottle.hit(hashToken(c.req.valid("param").token)) > 0) return c.json({ error: "Too many requests.", code: "throttled" }, 429);
     const { token } = c.req.valid("param");
     const { pages } = c.req.valid("json");
     const gone = () => c.json({ error: "This link has expired. Scan a new QR code.", code: "link_expired" }, 410);

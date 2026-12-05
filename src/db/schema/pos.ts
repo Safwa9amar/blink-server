@@ -334,7 +334,7 @@ export const posPurchaseOrders = pgTable(
     status: posPurchaseOrderStatus("status").notNull().default("pending"),
     totalCost: money("total_cost").notNull(),
     notes: text("notes"),
-    // Printed on the supplier's invoice (set by a scanned invoice, 20261205120000).
+    // Printed on the supplier's invoice (set by a scanned invoice, 20261205140000).
     invoiceNumber: text("invoice_number"),
     invoiceDate: date("invoice_date", { mode: "string" }),
     scanId: uuid("scan_id").references((): AnyPgColumn => posInvoiceScans.id, { onDelete: "set null" }),
@@ -774,7 +774,7 @@ export const posZakatPayments = pgTable(
 export type PosStaffRow = typeof posStaff.$inferSelect;
 export type PosStaffRoleValue = (typeof posStaffRole.enumValues)[number];
 
-// ─── Scanned supplier invoices (20261205120000_pos_invoice_scans.sql) ───
+// ─── Scanned supplier invoices (20261205140000_pos_invoice_scans.sql) ───
 export const posInvoiceScans = pgTable(
   "pos_invoice_scans",
   {
