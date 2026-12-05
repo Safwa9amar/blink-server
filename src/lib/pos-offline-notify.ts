@@ -4,10 +4,17 @@
 // Notifications go through the merchant feed (`payload.kind`), so the Blink app needs no change.
 import { env } from "../config/env";
 import {
+  countBacklog,
   decideOfflineAlert,
   isAlertLevel,
   offlineText,
   OUTAGE_RESET,
+  outageIsOver,
+  reviewDue,
+  reviewText,
+  syncedNote,
+  syncedText,
+  type PrevDevice,
   type AlertDevice,
   type AlertLevel,
   type AlertText,
@@ -177,3 +184,129 @@ export function liveAlertDeps(): AlertDeps {
   };
 }
 
+// ─── Heartbeat and push hooks ───────────────────────────────────────
+
+export interface SyncDeps {
+  now(): Date;
+  /** Open flagged operations (review / rejected) of this till created at or after `sinceIso`. */
+  countIssues(deviceId: string, sinceIso: string): Promise<number>;
+  /** `where` = columns that must still have these values (a conditional update). False = no row matched or it failed. */
+  updateDevice(deviceId: string, patch: Record<string, unknown>, where?: Record<string, unknown>): Promise<boolean>;
+  ownerOf(storeId: string): Promise<string | null>;
+  notify(n: OutNotification): Promise<boolean>;
+}
+
+interface DeviceRef {
+  id: string;
+  store_id: string;
+  name: string;
+}
+
+/**
+ * Called after a heartbeat was stored. `prev` is the row BEFORE it. When the queue is empty after an alert
+ * or a late backlog the outage is over: reset the outage columns (conditionally, so two heartbeats cannot both
+ * announce), then say what happened. Never throws.
+ */
+export async function afterHeartbeat(deps: SyncDeps, device: DeviceRef, prev: PrevDevice, pendingNow: number): Promise<void> {
+  try {
+    if (!outageIsOver(prev, pendingNow)) return;
+    const won = await deps.updateDevice(device.id, { ...OUTAGE_RESET }, { alert_state: prev.alert_state, backlog_ops: prev.backlog_ops });
+    if (!won) return;
+    const since = prev.outage_started_at ?? new Date(deps.now().getTime() - 24 * 3_600_000).toISOString();
+    const issues = await deps.countIssues(device.id, since);
+    const note = syncedNote(prev, issues);
+    if (!note) return;
+    const owner = await deps.ownerOf(device.store_id);
+    if (!owner) return;
+    const text = note.kind === "pos_sync_review" ? reviewText({ till: device.name, count: issues, synced: prev.backlog_ops }) : syncedText({ till: device.name, count: prev.backlog_ops });
+    await deps.notify({ userId: owner, storeId: device.store_id, push: note.push, text, payload: { kind: note.kind, event: note.kind === "pos_offline" ? "synced" : "review", device_id: device.id, till: device.name, records: prev.backlog_ops, review: issues } });
+  } catch (e) {
+    console.error("[pos offline] after heartbeat", e instanceof Error ? e.message : e);
+  }
+}
+
+/**
+ * Called after a push was applied. A late batch is counted as backlog (the notification waits for the end of
+ * the outage). A live batch that produced flagged records notifies the owner, at most once an hour. Never throws.
+ */
+export async function afterPush(
+  deps: SyncDeps,
+  device: DeviceRef,
+  prev: PrevDevice,
+  ops: { op_id: string; occurred_at: string }[],
+  results: { op_id: string; status: string; duplicate: boolean }[],
+  pushStartedAt: Date
+): Promise<void> {
+  try {
+    const now = deps.now();
+    const backlog = countBacklog(ops, results, now);
+    if (backlog > 0) {
+      await deps.updateDevice(device.id, { backlog_ops: prev.backlog_ops + backlog, outage_started_at: prev.outage_started_at ?? pushStartedAt.toISOString() });
+      return;
+    }
+    if (!results.some((r) => !r.duplicate && (r.status === "review" || r.status === "rejected"))) return;
+    if (!reviewDue(prev.review_notified_at, now)) return;
+    const issues = await deps.countIssues(device.id, pushStartedAt.toISOString());
+    if (issues === 0) return;
+    const owner = await deps.ownerOf(device.store_id);
+    if (!owner) return;
+    await deps.updateDevice(device.id, { review_notified_at: now.toISOString() });
+    await deps.notify({
+      userId: owner,
+      storeId: device.store_id,
+      push: true,
+      text: reviewText({ till: device.name, count: issues, synced: results.length }),
+      payload: { kind: "pos_sync_review", event: "review", device_id: device.id, till: device.name, review: issues },
+    });
+  } catch (e) {
+    console.error("[pos offline] after push", e instanceof Error ? e.message : e);
+  }
+}
+
+export function liveSyncDeps(): SyncDeps {
+  return {
+    now: () => new Date(),
+    async countIssues(deviceId, sinceIso) {
+      const { count, error } = await supabaseAdmin
+        .from("pos_sync_issues")
+        .select("id", { count: "exact", head: true })
+        .eq("device_id", deviceId)
+        .is("resolved_at", null)
+        .in("severity", ["review", "rejected"])
+        .gte("created_at", sinceIso);
+      if (error) throw new Error(error.message);
+      return count ?? 0;
+    },
+    async updateDevice(deviceId, patch, where) {
+      let q = supabaseAdmin.from("pos_devices").update(patch).eq("id", deviceId);
+      for (const [k, v] of Object.entries(where ?? {})) q = q.eq(k, v as never);
+      const { data, error } = await q.select("id");
+      if (error) {
+        console.error("[pos offline] update device", error.message);
+        return false;
+      }
+      return (data?.length ?? 0) > 0;
+    },
+    async ownerOf(storeId) {
+      const { data } = await supabaseAdmin.from("stores").select("owner_id").eq("id", storeId).maybeSingle();
+      return (data?.owner_id as string | null | undefined) ?? null;
+    },
+    notify: notifyOwner,
+  };
+}
+
+/** The outage columns of a till as the hooks need them (before this request changes them). */
+export async function loadPrevDevice(deviceId: string): Promise<PrevDevice> {
+  const { data } = await supabaseAdmin
+    .from("pos_devices")
+    .select("alert_state, backlog_ops, outage_started_at, review_notified_at, sms_sent")
+    .eq("id", deviceId)
+    .maybeSingle();
+  return {
+    alert_state: isAlertLevel(data?.alert_state) ? (data!.alert_state as AlertLevel) : "none",
+    backlog_ops: Number(data?.backlog_ops ?? 0),
+    outage_started_at: (data?.outage_started_at as string | null | undefined) ?? null,
+    review_notified_at: (data?.review_notified_at as string | null | undefined) ?? null,
+    sms_sent: Number(data?.sms_sent ?? 0),
+  };
+}

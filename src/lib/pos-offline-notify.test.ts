@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { runOfflineCheck, type AlertDeps, type Candidate } from "./pos-offline-notify";
+import { afterHeartbeat, afterPush, runOfflineCheck, type AlertDeps, type Candidate, type SyncDeps } from "./pos-offline-notify";
 
 const NOW = new Date("2026-12-10T10:00:00.000Z");
 const LIMITS = { warn_h: 12, block_h: 72 };
@@ -119,5 +119,90 @@ describe("runOfflineCheck", () => {
     await runOfflineCheck(d);
     assert.equal(log.claims[0].patch.alert_state, "none");
     assert.equal(log.notes.length, 0);
+  });
+});
+
+function syncDeps(over: Partial<SyncDeps> = {}) {
+  const log = { updates: [] as Record<string, unknown>[], notes: [] as { kind: string; event: string; push: boolean; title: string }[] };
+  const d: SyncDeps = {
+    now: () => NOW,
+    countIssues: async () => 0,
+    updateDevice: async (_id, patch, where) => {
+      log.updates.push({ ...patch, _where: where ?? null });
+      return true;
+    },
+    ownerOf: async () => "u1",
+    notify: async (n) => {
+      log.notes.push({ kind: n.payload.kind, event: n.payload.event, push: n.push, title: n.text.en.title });
+      return true;
+    },
+    ...over,
+  };
+  return { d, log };
+}
+const prev = (over: Record<string, unknown> = {}) => ({ alert_state: "warned" as const, backlog_ops: 143, outage_started_at: new Date(NOW.getTime() - 14 * 3_600_000).toISOString(), review_notified_at: null, sms_sent: 0, ...over });
+const dev = { id: "d1", store_id: "s1", name: "Till 2" };
+
+describe("afterHeartbeat", () => {
+  it("does nothing while records are still waiting", async () => {
+    const { d, log } = syncDeps();
+    await afterHeartbeat(d, dev, prev(), 5);
+    assert.equal(log.updates.length, 0);
+    assert.equal(log.notes.length, 0);
+  });
+
+  it("ends the outage when the queue is empty: resets, and says it synced (bell only)", async () => {
+    const { d, log } = syncDeps();
+    await afterHeartbeat(d, dev, prev(), 0);
+    assert.equal(log.updates[0].alert_state, "none");
+    assert.equal(log.updates[0].backlog_ops, 0);
+    assert.equal(log.notes.length, 1);
+    assert.deepEqual([log.notes[0].kind, log.notes[0].event, log.notes[0].push], ["pos_offline", "synced", false]);
+    assert.ok(log.notes[0].title.includes("143"));
+  });
+
+  it("asks for a review with a push when the outage produced flagged records", async () => {
+    const { d, log } = syncDeps({ countIssues: async () => 3 });
+    await afterHeartbeat(d, dev, prev(), 0);
+    assert.deepEqual([log.notes[0].kind, log.notes[0].push], ["pos_sync_review", true]);
+  });
+
+  it("is silent after a short blip with a few late records and no alert", async () => {
+    const { d, log } = syncDeps();
+    await afterHeartbeat(d, dev, prev({ alert_state: "none", backlog_ops: 4 }), 0);
+    assert.equal(log.updates.length, 1);
+    assert.equal(log.notes.length, 0);
+  });
+
+  it("does not notify twice when a second heartbeat arrives together (the reset is conditional)", async () => {
+    const { d, log } = syncDeps({ updateDevice: async () => false });
+    await afterHeartbeat(d, dev, prev(), 0);
+    assert.equal(log.notes.length, 0);
+  });
+});
+
+describe("afterPush", () => {
+  const ops = [{ op_id: "a", occurred_at: new Date(NOW.getTime() - 5 * 3_600_000).toISOString() }, { op_id: "b", occurred_at: new Date(NOW.getTime() - 4 * 3_600_000).toISOString() }];
+  const results = [{ op_id: "a", status: "applied", duplicate: false }, { op_id: "b", status: "review", duplicate: false }];
+
+  it("counts a late batch as backlog and starts the outage record, without notifying yet", async () => {
+    const { d, log } = syncDeps();
+    await afterPush(d, dev, prev({ alert_state: "none", backlog_ops: 0, outage_started_at: null }), ops, results, new Date(NOW.getTime() - 1000));
+    assert.equal(log.updates[0].backlog_ops, 2);
+    assert.ok(log.updates[0].outage_started_at);
+    assert.equal(log.notes.length, 0);
+  });
+
+  it("a live sale that was flagged raises a review notification, at most once an hour", async () => {
+    const live = [{ op_id: "a", occurred_at: new Date(NOW.getTime() - 2000).toISOString() }];
+    const liveRes = [{ op_id: "a", status: "review", duplicate: false }];
+    const first = syncDeps({ countIssues: async () => 1 });
+    await afterPush(first.d, dev, prev({ alert_state: "none", backlog_ops: 0, outage_started_at: null }), live, liveRes, new Date(NOW.getTime() - 1000));
+    assert.equal(first.log.notes.length, 1);
+    assert.equal(first.log.notes[0].kind, "pos_sync_review");
+
+    const again = syncDeps({ countIssues: async () => 1 });
+    await afterPush(again.d, dev, prev({ alert_state: "none", backlog_ops: 0, outage_started_at: null, review_notified_at: new Date(NOW.getTime() - 10 * 60_000).toISOString() }), live, liveRes, new Date(NOW.getTime() - 1000));
+    assert.equal(again.log.notes.length, 0);
   });
 });

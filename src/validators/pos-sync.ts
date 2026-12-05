@@ -25,6 +25,7 @@ export const posSyncHeartbeatBody = z
     oldest_pending_at: iso.nullable().optional(),
     app_version: z.string().max(60).optional(),
     closing: z.boolean().optional().openapi({ description: "true from the beacon sent when the POS window closes" }),
+    lang: z.string().max(5).optional().openapi({ description: "The POS language (en | fr | ar); the language of the owner's SMS alerts. Anything else is ignored." }),
   })
   .openapi("PosSyncHeartbeatBody");
 

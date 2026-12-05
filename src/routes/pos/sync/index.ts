@@ -24,6 +24,8 @@ import {
   posSyncPullQuery,
   posSyncPushBody,
 } from "../../../validators/pos-sync";
+import { heartbeatPatch } from "../../../lib/pos-offline-alerts";
+import { afterHeartbeat, afterPush, liveSyncDeps, loadPrevDevice } from "../../../lib/pos-offline-notify";
 
 const app = router();
 
@@ -56,18 +58,13 @@ app.openapi(
     if (!reg.ok) return reg.reason === "store_mismatch" ? c.json(MISMATCH, 403) : c.json(FAILED, 400);
     const device = reg.device;
     if (device.retired) return c.json(RETIRED, 403);
-    const now = new Date().toISOString();
-    const { error: upErr } = await supabaseAdmin
-      .from("pos_devices")
-      .update({
-        last_seen_at: now,
-        pending_count: body.pending,
-        oldest_pending_at: body.oldest_pending_at ?? null,
-        closed_cleanly: body.closing === true && body.pending === 0,
-        ...(body.app_version ? { app_version: body.app_version } : {}),
-      })
-      .eq("id", device.id);
+    const at = new Date();
+    const now = at.toISOString();
+    const prev = await loadPrevDevice(device.id);
+    const { error: upErr } = await supabaseAdmin.from("pos_devices").update(heartbeatPatch(body, at)).eq("id", device.id);
     if (upErr) console.error("[pos sync] device update", upErr.message);
+    // The end of an outage ("Till 2 synced 143 records") is announced after the answer is built; never throws.
+    void afterHeartbeat(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.pending);
     return c.json({ server_now: now, limits: offlineLimits(env), device }, 200);
   }
 );
@@ -91,6 +88,7 @@ app.openapi(
     const device = reg.device;
     if (device.retired) return c.json(RETIRED, 403);
 
+    const prev = await loadPrevDevice(device.id);
     const serverNow = new Date();
     const results = await runOps(body.ops, {
       handlers: SYNC_HANDLERS,
@@ -101,8 +99,12 @@ app.openapi(
       ...opStore(storeId, device.id, c.get("userId")),
     });
     const now = serverNow.toISOString();
-    const { error: upErr } = await supabaseAdmin.from("pos_devices").update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false }).eq("id", device.id);
+    const { error: upErr } = await supabaseAdmin
+      .from("pos_devices")
+      .update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false, quiet_open_min: 0 })
+      .eq("id", device.id);
     if (upErr) console.error("[pos sync] device update", upErr.message);
+    void afterPush(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.ops, results, serverNow);
     return c.json({ server_now: now, results }, 200);
   }
 );
