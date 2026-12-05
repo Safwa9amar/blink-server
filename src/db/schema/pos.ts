@@ -9,6 +9,8 @@
 import { sql } from "drizzle-orm";
 import {
   type AnyPgColumn,
+  bigint,
+  bigserial,
   boolean,
   date,
   index,
@@ -901,4 +903,72 @@ export const posSupplierAliases = pgTable(
     uniqueIndex("uq_pos_supplier_aliases_key").on(t.storeId, sql`(coalesce(${t.supplierId}::text, ''))`, t.vendorKey, t.rawKey),
     index("idx_pos_supplier_aliases_product").on(t.productId),
   ]
+);
+
+// ─── Offline sync (20261206120000_pos_offline_sync.sql) ─────────────
+export const posDevices = pgTable(
+  "pos_devices",
+  {
+    id: uuid("id").primaryKey(),
+    storeId: storeId(),
+    code: integer("code").notNull(),
+    name: text("name").notNull(),
+    userAgent: text("user_agent"),
+    appVersion: text("app_version"),
+    lastSeenAt: ts("last_seen_at"),
+    lastSyncAt: ts("last_sync_at"),
+    pendingCount: integer("pending_count").notNull().default(0),
+    oldestPendingAt: ts("oldest_pending_at"),
+    closedCleanly: boolean("closed_cleanly").notNull().default(false),
+    alertState: text("alert_state").notNull().default("none"),
+    retiredAt: ts("retired_at"),
+    ...timestamps,
+  },
+  (t) => [index("idx_pos_devices_store").on(t.storeId), unique("pos_devices_store_code_key").on(t.storeId, t.code)]
+);
+
+export const posSyncOps = pgTable(
+  "pos_sync_ops",
+  {
+    opId: uuid("op_id").primaryKey(),
+    storeId: storeId(),
+    deviceId: uuid("device_id")
+      .notNull()
+      .references(() => posDevices.id, { onDelete: "cascade" }),
+    seq: bigint("seq", { mode: "number" }).notNull(),
+    kind: text("kind").notNull(),
+    occurredAt: ts("occurred_at").notNull(),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+    status: text("status").notNull(),
+    result: jsonb("result"),
+    staffId: staffRef(),
+    actorUserId: actorRef(),
+  },
+  (t) => [index("idx_pos_sync_ops_device").on(t.storeId, t.deviceId, t.seq)]
+);
+
+export const posSyncIssues = pgTable("pos_sync_issues", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  storeId: storeId(),
+  deviceId: uuid("device_id").references(() => posDevices.id, { onDelete: "set null" }),
+  opId: uuid("op_id").references(() => posSyncOps.opId, { onDelete: "cascade" }),
+  kind: text("kind").notNull(),
+  severity: text("severity").notNull(),
+  details: jsonb("details").notNull().default(sql`'{}'::jsonb`),
+  resolvedAt: ts("resolved_at"),
+  resolvedByStaffId: staffRef("resolved_by_staff_id"),
+  resolvedByUserId: actorRef("resolved_by_user_id"),
+  ...timestamps,
+});
+
+export const posTombstones = pgTable(
+  "pos_tombstones",
+  {
+    id: bigserial("id", { mode: "number" }).primaryKey(),
+    storeId: uuid("store_id").notNull(),
+    tableName: text("table_name").notNull(),
+    rowId: uuid("row_id").notNull(),
+    deletedAt: ts("deleted_at").notNull().defaultNow(),
+  },
+  (t) => [index("idx_pos_tombstones_store").on(t.storeId, t.deletedAt)]
 );
