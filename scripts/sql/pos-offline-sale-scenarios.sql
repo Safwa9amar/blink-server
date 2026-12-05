@@ -91,4 +91,9 @@ EXCEPTION WHEN OTHERS THEN
   RAISE NOTICE 'ok: s11 empty cart refused';
 END $$;
 
+-- 12. An offline sale can be cancelled with the online function: stock and the debt come back.
+SELECT pos_cancel_sale('b0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000006', 'mistake', NULL, NULL, 'Owner');
+SELECT pg_temp.ok('s12 balance 400 -> 100', (SELECT balance = 100 FROM pos_customers WHERE id = 'd0000000-0000-0000-0000-000000000001'));
+SELECT pg_temp.ok('s12 cancelled', (SELECT cancelled_at IS NOT NULL FROM pos_sales WHERE id = 'f0000000-0000-0000-0000-000000000006'));
+
 ROLLBACK;

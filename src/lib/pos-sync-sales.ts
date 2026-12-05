@@ -2,6 +2,7 @@
 // (pos_complete_sale_offline) becomes an outcome with review items. Pure; the handler is in pos-sync-handlers.ts.
 import { z } from "zod";
 import type { OpIssue, OpOutcome } from "./pos-sync";
+import { POS_CANCEL_REASONS } from "../validators/pos-sales";
 
 const uuid = z.string().uuid();
 const productLine = z
@@ -71,4 +72,18 @@ export function saleOutcome(r: OfflineSaleResult, ctx: { occurredAt: string; ser
   if (ageH > ctx.blockHours) issues.push({ kind: "late_offline", severity: "review", details: { ...about, hours_late: Math.round(ageH) } });
 
   return { status: issues.some((i) => i.severity === "review") ? "review" : "applied", result, issues };
+}
+
+export const saleCancelPayload = z.object({
+  sale_id: uuid,
+  reason: z.enum(POS_CANCEL_REASONS),
+  note: z.string().trim().max(300).optional(),
+  /** Who cancelled it, as shown on the till (staff or owner name). */
+  actor_name: z.string().trim().min(1).max(120),
+});
+
+/** pos_cancel_sale refused: decide whether that is final. A repeat of a cancel already applied is success. */
+export function cancelOutcome(known: { code: string; message: string }): OpOutcome {
+  if (known.code === "already_cancelled") return { status: "applied", result: { already_cancelled: true } };
+  return { status: "rejected", code: known.code, error: known.message };
 }

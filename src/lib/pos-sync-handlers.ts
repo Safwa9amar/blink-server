@@ -3,7 +3,7 @@ import { env } from "../config/env";
 import { notifyLowStock } from "./low-stock";
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { offlineLimits, type OpHandler } from "./pos-sync";
-import { saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
+import { cancelOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 import { supabaseAdmin } from "./supabase";
 
 export const SYNC_HANDLERS: Record<string, OpHandler> = {
@@ -52,5 +52,29 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       await notifyLowStock(ctx.storeId, (result.stock_before ?? []).map((s) => ({ productId: s.product_id, before: Number(s.before) })));
     }
     return saleOutcome(result, { occurredAt: ctx.occurredAt, serverNow: new Date(), blockHours: offlineLimits(env).block_h });
+  },
+
+  /** Cancel / refund a sale. Queued after its sale.create on the same till, so the sale is always there first. */
+  "sale.cancel": async (ctx, payload) => {
+    if (ctx.staffRole !== null && ctx.staffRole !== "manager") {
+      return { status: "rejected", code: "pos_role_denied", error: "Only the owner or a manager can cancel a sale." };
+    }
+    const parsed = saleCancelPayload.safeParse(payload);
+    if (!parsed.success) return { status: "rejected", code: "invalid_payload", error: parsed.error.issues[0]?.message ?? "Invalid cancel." };
+    const p = parsed.data;
+    const { data, error } = await supabaseAdmin.rpc("pos_cancel_sale", {
+      p_store_id: ctx.storeId,
+      p_sale_id: p.sale_id,
+      p_reason: p.reason,
+      p_note: p.note ?? null,
+      p_staff_id: ctx.staffId,
+      p_actor_name: p.actor_name,
+    });
+    if (error || !data) {
+      const known = parsePosDbError(error?.message);
+      if (known) return cancelOutcome(known);
+      throw new Error(error?.message ?? "pos_cancel_sale returned nothing");
+    }
+    return { status: "applied", result: data };
   },
 };

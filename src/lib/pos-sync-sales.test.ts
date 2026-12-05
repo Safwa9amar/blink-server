@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
+import { cancelOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 
 const base: OfflineSaleResult = {
   sale_id: "f0000000-0000-4000-8000-000000000001",
@@ -80,5 +80,17 @@ describe("pos-sync-sales", () => {
     const o = saleOutcome(base, { ...at, occurredAt: "2026-12-01T10:00:00.000Z" });
     assert.equal(o.status, "review");
     assert.equal(o.issues![0].kind, "late_offline");
+  });
+});
+
+describe("sale.cancel", () => {
+  it("accepts a reason from the list and an optional note", () => {
+    assert.equal(saleCancelPayload.safeParse({ sale_id: base.sale_id, reason: "mistake", actor_name: "Amine" }).success, true);
+    assert.equal(saleCancelPayload.safeParse({ sale_id: base.sale_id, reason: "bored", actor_name: "Amine" }).success, false);
+  });
+  it("a cancel already done is fine; a sale the server never got is refused for good", () => {
+    assert.deepEqual(cancelOutcome({ code: "already_cancelled", message: "x" }), { status: "applied", result: { already_cancelled: true } });
+    assert.equal(cancelOutcome({ code: "not_found", message: "Sale not found." }).status, "rejected");
+    assert.equal(cancelOutcome({ code: "invalid_reason", message: "x" }).code, "invalid_reason");
   });
 });
