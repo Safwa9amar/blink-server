@@ -8,6 +8,7 @@
 // pos_repair_jobs.paid_amount, store_products.stock) change ONLY in SQL functions.
 import { sql } from "drizzle-orm";
 import {
+  type AnyPgColumn,
   boolean,
   date,
   index,
@@ -19,6 +20,7 @@ import {
   text,
   timestamp,
   unique,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { timestamps } from "./_shared";
@@ -332,11 +334,16 @@ export const posPurchaseOrders = pgTable(
     status: posPurchaseOrderStatus("status").notNull().default("pending"),
     totalCost: money("total_cost").notNull(),
     notes: text("notes"),
+    // Printed on the supplier's invoice (set by a scanned invoice, 20261205120000).
+    invoiceNumber: text("invoice_number"),
+    invoiceDate: date("invoice_date", { mode: "string" }),
+    scanId: uuid("scan_id").references((): AnyPgColumn => posInvoiceScans.id, { onDelete: "set null" }),
     staffId: staffRef(),
     actorUserId: actorRef(),
     ...timestamps,
   },
   (t) => [
+    index("idx_pos_purchase_orders_invoice").on(t.storeId, t.invoiceNumber),
     index("idx_pos_purchase_orders_store").on(t.storeId),
     index("idx_pos_purchase_orders_supplier").on(t.supplierId),
     index("idx_pos_purchase_orders_date").on(t.storeId, t.orderDate.desc()),
@@ -375,11 +382,15 @@ export const posDirectPurchases = pgTable(
     notes: text("notes"),
     totalCost: money("total_cost").notNull(),
     purchaseDate: ts("purchase_date").notNull().defaultNow(),
+    invoiceNumber: text("invoice_number"),
+    invoiceDate: date("invoice_date", { mode: "string" }),
+    scanId: uuid("scan_id").references((): AnyPgColumn => posInvoiceScans.id, { onDelete: "set null" }),
     staffId: staffRef(),
     actorUserId: actorRef(),
     ...timestamps,
   },
   (t) => [
+    index("idx_pos_direct_purchases_invoice").on(t.storeId, t.invoiceNumber),
     index("idx_pos_direct_purchases_store").on(t.storeId),
     index("idx_pos_direct_purchases_date").on(t.storeId, t.purchaseDate.desc()),
   ]
@@ -762,3 +773,68 @@ export const posZakatPayments = pgTable(
 
 export type PosStaffRow = typeof posStaff.$inferSelect;
 export type PosStaffRoleValue = (typeof posStaffRole.enumValues)[number];
+
+// ─── Scanned supplier invoices (20261205120000_pos_invoice_scans.sql) ───
+export const posInvoiceScans = pgTable(
+  "pos_invoice_scans",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: storeId(),
+    // ready = read and waiting for review; saved = booked as a purchase.
+    status: text("status").$type<"ready" | "failed" | "saved" | "discarded">().notNull().default("ready"),
+    source: text("source").$type<"upload" | "camera" | "phone">().notNull().default("upload"),
+    // `<store_id>/<scan_id>/<n>.jpg` in the private `pos-invoices` bucket.
+    pagePaths: text("page_paths").array().notNull().default(sql`'{}'`),
+    pageSizes: jsonb("page_sizes").notNull().default(sql`'[]'::jsonb`),
+    ocr: jsonb("ocr"),
+    result: jsonb("result"),
+    error: text("error"),
+    model: text("model"),
+    savedKind: text("saved_kind").$type<"supplier" | "direct">(),
+    purchaseOrderId: uuid("purchase_order_id").references((): AnyPgColumn => posPurchaseOrders.id, { onDelete: "set null" }),
+    directPurchaseId: uuid("direct_purchase_id").references((): AnyPgColumn => posDirectPurchases.id, { onDelete: "set null" }),
+    staffId: staffRef(),
+    actorUserId: actorRef(),
+    ...timestamps,
+  },
+  (t) => [index("idx_pos_invoice_scans_store").on(t.storeId, t.createdAt.desc())]
+);
+
+// "Send from phone": a 10-minute single-use QR link; only the sha256 of the token is stored.
+export const posScanLinks = pgTable(
+  "pos_scan_links",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: storeId(),
+    tokenHash: text("token_hash").notNull().unique(),
+    expiresAt: ts("expires_at").notNull(),
+    scanId: uuid("scan_id").references(() => posInvoiceScans.id, { onDelete: "set null" }),
+    usedAt: ts("used_at"),
+    staffId: staffRef(),
+    actorUserId: actorRef(),
+    ...timestamps,
+  },
+  (t) => [index("idx_pos_scan_links_store").on(t.storeId, t.createdAt.desc())]
+);
+
+// What a supplier's (or, for direct purchases, a vendor's) line wording means in this store.
+export const posSupplierAliases = pgTable(
+  "pos_supplier_aliases",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: storeId(),
+    supplierId: uuid("supplier_id").references(() => posSuppliers.id, { onDelete: "cascade" }),
+    vendorKey: text("vendor_key").notNull().default(""),
+    rawKey: text("raw_key").notNull(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => storeProducts.id, { onDelete: "cascade" }),
+    packSize: qty("pack_size").notNull().default(1),
+    hits: integer("hits").notNull().default(1),
+    ...timestamps,
+  },
+  (t) => [
+    uniqueIndex("uq_pos_supplier_aliases_key").on(t.storeId, sql`(coalesce(${t.supplierId}::text, ''))`, t.vendorKey, t.rawKey),
+    index("idx_pos_supplier_aliases_product").on(t.productId),
+  ]
+);
