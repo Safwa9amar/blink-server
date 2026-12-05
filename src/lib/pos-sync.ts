@@ -1,4 +1,5 @@
 // Blink POS offline sync — pure rules (routes/pos/sync). No I/O here: the DB side is pos-sync-store.ts.
+import type { PosStaffRole } from "./pos-auth";
 
 /** Operations per push request. */
 export const SYNC_MAX_OPS = 50;
@@ -15,6 +16,8 @@ export interface SyncOp {
   kind: string;
   occurred_at: string;
   payload?: unknown;
+  /** Who was unlocked on the till when it happened (null = the owner). Absent on stage 0 tills. */
+  staff_id?: string | null;
 }
 
 export interface OpIssue {
@@ -45,8 +48,9 @@ export interface OpResult {
 export interface OpContext {
   storeId: string;
   deviceId: string;
-  /** The staff member unlocked on the till (null = the owner). */
+  /** The staff member who made the operation (null = the owner, or a staff member deleted since). */
   staffId: string | null;
+  staffRole: PosStaffRole | null;
   actorUserId: string;
   opId: string;
   /** When it happened, corrected for a wrong till clock. */
@@ -65,11 +69,13 @@ export type ClaimResult = { state: "new" } | { state: "done"; outcome: OpOutcome
 
 export interface RunDeps {
   handlers: Record<string, OpHandler>;
-  ctx: Omit<OpContext, "opId" | "occurredAt">;
+  ctx: Omit<OpContext, "opId" | "occurredAt" | "staffId" | "staffRole">;
   serverNow: Date;
   deviceNow: string;
   /** Reserve the op_id. `done` = already recorded; `busy` = another request is on it. */
-  claim(op: SyncOp, occurredAt: string): Promise<ClaimResult>;
+  claim(op: SyncOp, occurredAt: string, staffId: string | null): Promise<ClaimResult>;
+  /** The op's author as this store knows them now. `undefined` = the op named nobody: use the session. */
+  resolveStaff(staffId: string | null | undefined): Promise<{ staffId: string | null; staffRole: PosStaffRole | null }>;
   finish(op: SyncOp, outcome: OpOutcome): Promise<void>;
   /** Undo a claim after a crash, so a retry starts clean. */
   release(op: SyncOp): Promise<void>;
@@ -126,9 +132,17 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
   for (let i = 0; i < sorted.length; i++) {
     const op = sorted[i];
     const occurredAt = correctOccurredAt(op.occurred_at, deps.deviceNow, deps.serverNow);
+    let who: { staffId: string | null; staffRole: PosStaffRole | null };
+    try {
+      who = await deps.resolveStaff(op.staff_id);
+    } catch (e) {
+      console.error("[pos sync] staff lookup failed", op.op_id, e instanceof Error ? e.message : e);
+      retryFrom(i);
+      break;
+    }
     let claim: ClaimResult;
     try {
-      claim = await deps.claim(op, occurredAt);
+      claim = await deps.claim(op, occurredAt, who.staffId);
     } catch (e) {
       console.error("[pos sync] claim failed", op.kind, op.op_id, e instanceof Error ? e.message : e);
       retryFrom(i);
@@ -148,7 +162,7 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
       outcome = { status: "rejected", code: "unknown_kind", error: `This server does not know "${op.kind}".` };
     } else {
       try {
-        outcome = await handler({ ...deps.ctx, opId: op.op_id, occurredAt }, op.payload);
+        outcome = await handler({ ...deps.ctx, ...who, opId: op.op_id, occurredAt }, op.payload);
       } catch (e) {
         console.error("[pos sync] handler failed", op.kind, op.op_id, e instanceof Error ? e.message : e);
         try {

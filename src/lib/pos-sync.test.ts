@@ -22,7 +22,8 @@ function deps(over: Partial<RunDeps> = {}): RunDeps & { log: string[] } {
         return { status: "applied", result: { ok: true } };
       },
     },
-    ctx: { storeId: "s", deviceId: "d", staffId: null, actorUserId: "u" },
+    ctx: { storeId: "s", deviceId: "d", actorUserId: "u" },
+    resolveStaff: async (id) => ({ staffId: id ?? null, staffRole: id ? "cashier" : null }),
     claim: async () => ({ state: "new" }),
     finish: async (o, outcome) => void log.push(`finish:${o.seq}:${outcome.status}`),
     release: async (o) => void log.push(`release:${o.seq}`),
@@ -118,5 +119,21 @@ describe("pos-sync", () => {
     });
     const res = await runOps([op(1), op(2)], d);
     assert.deepEqual(res.map((r) => r.status), ["retry", "retry"]);
+  });
+  it("gives each operation the staff member who made it, not who is unlocked now", async () => {
+    const seen: [string | null, string | null][] = [];
+    const d = deps();
+    d.handlers["who"] = async (ctx) => {
+      seen.push([ctx.staffId, ctx.staffRole]);
+      return { status: "applied" };
+    };
+    const claimed: (string | null)[] = [];
+    d.claim = async (_op, _at, staffId) => {
+      claimed.push(staffId);
+      return { state: "new" };
+    };
+    await runOps([{ ...op(1, "who"), staff_id: "staff-a" }, { ...op(2, "who"), staff_id: null }], d);
+    assert.deepEqual(seen, [["staff-a", "cashier"], [null, null]]);
+    assert.deepEqual(claimed, ["staff-a", null]);
   });
 });

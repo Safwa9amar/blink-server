@@ -38,6 +38,7 @@ const op = z.object({
   kind: z.string().min(1).max(60).regex(/^[a-z][a-z0-9_.]*$/),
   occurred_at: iso,
   payload: z.unknown().optional(),
+  staff_id: z.string().uuid().nullable().optional(),
 });
 
 export const posSyncPushBody = z

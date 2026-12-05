@@ -6,7 +6,7 @@ import { env } from "../../../config/env";
 import { offlineLimits, pullCursor, runOps } from "../../../lib/pos-sync";
 import { SYNC_HANDLERS } from "../../../lib/pos-sync-handlers";
 import { pullChanges } from "../../../lib/pos-sync-pull";
-import { opStore, registerDevice } from "../../../lib/pos-sync-store";
+import { opStore, registerDevice, staffResolver } from "../../../lib/pos-sync-store";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../../openapi";
@@ -89,13 +89,13 @@ app.openapi(
     if (device.retired) return c.json(RETIRED, 403);
 
     const serverNow = new Date();
-    const actor = { staff_id: staff?.id ?? null, actor_user_id: c.get("userId") };
     const results = await runOps(body.ops, {
       handlers: SYNC_HANDLERS,
-      ctx: { storeId, deviceId: device.id, staffId: actor.staff_id, actorUserId: actor.actor_user_id },
+      ctx: { storeId, deviceId: device.id, actorUserId: c.get("userId") },
       serverNow,
       deviceNow: body.device_now,
-      ...opStore(storeId, device.id, actor),
+      resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null),
+      ...opStore(storeId, device.id, c.get("userId")),
     });
     const now = serverNow.toISOString();
     const { error: upErr } = await supabaseAdmin.from("pos_devices").update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false }).eq("id", device.id);

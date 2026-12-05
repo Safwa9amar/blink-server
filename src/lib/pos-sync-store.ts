@@ -1,4 +1,5 @@
 // Blink POS offline sync — database side of runOps (pos_sync_ops) and till registration (pos_devices).
+import type { PosStaffRole } from "./pos-auth";
 import { PROCESSING_STALE_MS, type ClaimResult, type OpOutcome, type SyncOp } from "./pos-sync";
 import { supabaseAdmin } from "./supabase";
 
@@ -26,9 +27,9 @@ export async function registerDevice(storeId: string, deviceId: string, userAgen
   return { ok: true, device: data as PosDevice };
 }
 
-export function opStore(storeId: string, deviceId: string, actor: { staff_id: string | null; actor_user_id: string }) {
+export function opStore(storeId: string, deviceId: string, actorUserId: string) {
   return {
-    async claim(op: SyncOp, occurredAt: string): Promise<ClaimResult> {
+    async claim(op: SyncOp, occurredAt: string, staffId: string | null): Promise<ClaimResult> {
       const ins = await supabaseAdmin.from("pos_sync_ops").insert({
         op_id: op.op_id,
         store_id: storeId,
@@ -37,7 +38,8 @@ export function opStore(storeId: string, deviceId: string, actor: { staff_id: st
         kind: op.kind,
         occurred_at: occurredAt,
         status: "processing",
-        ...actor,
+        staff_id: staffId,
+        actor_user_id: actorUserId,
       });
       if (!ins.error) return { state: "new" };
       if (ins.error.code !== "23505") throw new Error(ins.error.message);
@@ -82,5 +84,21 @@ export function opStore(storeId: string, deviceId: string, actor: { staff_id: st
     async release(op: SyncOp): Promise<void> {
       await supabaseAdmin.from("pos_sync_ops").delete().eq("op_id", op.op_id).eq("status", "processing");
     },
+  };
+}
+
+/** Who made an operation. Staff are looked up once per request; a deleted staff member becomes null (the owner's books). */
+export function staffResolver(storeId: string, session: { id: string; role: PosStaffRole } | null) {
+  const cache = new Map<string, { staffId: string | null; staffRole: PosStaffRole | null }>();
+  return async (staffId: string | null | undefined) => {
+    if (staffId === undefined) return { staffId: session?.id ?? null, staffRole: session?.role ?? null };
+    if (staffId === null) return { staffId: null, staffRole: null };
+    const hit = cache.get(staffId);
+    if (hit) return hit;
+    const { data, error } = await supabaseAdmin.from("pos_staff").select("id, role").eq("id", staffId).eq("store_id", storeId).maybeSingle();
+    if (error) throw new Error(error.message);
+    const who = data ? { staffId: data.id as string, staffRole: data.role as PosStaffRole } : { staffId: null, staffRole: null };
+    cache.set(staffId, who);
+    return who;
   };
 }
