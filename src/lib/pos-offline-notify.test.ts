@@ -63,7 +63,7 @@ describe("runOfflineCheck", () => {
     const { d, log } = deps([row]);
     await runOfflineCheck(d);
     assert.equal(log.sms.length, 1);
-    assert.ok(log.sms[0].text.startsWith("Blink: "));
+    assert.ok(log.sms[0].text.includes("بلينك") && !log.sms[0].text.includes("Blink"));
     assert.ok(/[؀-ۿ]/.test(log.sms[0].text), "Arabic text");
     assert.equal(log.claims[0].patch.sms_sent, 1);
   });

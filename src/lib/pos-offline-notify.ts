@@ -13,6 +13,7 @@ import {
   isAlertLevel,
   offlineText,
   OFFLINE_SMS_LANG,
+  plainSms,
   OUTAGE_RESET,
   outageIsOver,
   reviewDue,
@@ -29,7 +30,6 @@ import { OFFLINE_LIMIT_BOUNDS, offlineLimits, storeOfflineLimits, type OfflineLi
 import { createNotification } from "./notifications";
 import { isSmsAvailable, sendSmsTo } from "./sms-gate";
 import { phonesFor } from "./notification-sms";
-import { smsText } from "./sms-text";
 import { storeOpenState } from "./store-categories";
 import { supabaseAdmin } from "./supabase";
 
@@ -108,7 +108,7 @@ export async function runOfflineCheck(deps: AlertDeps): Promise<{ checked: numbe
       await deps.claim({ ...row, alert_state: level, last_check_at: now.toISOString() }, { alert_state: row.alert_state, sms_sent: row.sms_sent, outage_started_at: row.outage_started_at });
       continue;
     }
-    if (dec.sms) await deps.sendSms(owner, smsText(text.sms, OFFLINE_SMS_LANG)).catch((e) => console.error("[pos offline sms]", e));
+    if (dec.sms) await deps.sendSms(owner, plainSms(text.sms, OFFLINE_SMS_LANG)).catch((e) => console.error("[pos offline sms]", e));
     fired.push({ device_id: row.id, level });
   }
   return { checked: rows.length, skipped: loaded.skipped, fired };

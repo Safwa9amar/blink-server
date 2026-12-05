@@ -246,8 +246,9 @@ function smsOf(en: Copy, fr: Copy, ar: Copy, a: { en: string; fr: string; ar: st
 }
 
 /**
- * The SMS for an offline till: plain words, no technical terms and no till name — the owner is simply told the
- * store has no internet, for how long, and to connect it so the sales are saved. Details stay in the app notice.
+ * The SMS for an offline till, worded as a friendly reminder: plain words, no technical terms, no till name. The
+ * owner is told the store has no internet, for how long, and that a short connection is enough. The name is
+ * written in the reader's script ("بلينك"), so send it with `plainSms` (no "Blink: " prefix), not `smsText`.
  */
 function offlineSms(level: FiredLevel, c: OfflineCtx): SmsSource {
   const store = c.store?.trim() ?? "";
@@ -257,22 +258,29 @@ function offlineSms(level: FiredLevel, c: OfflineCtx): SmsSource {
   const t =
     level === "blocked"
       ? {
-          en: [`Hello, selling has stopped at ${whoEn} because it has had no internet for ${c.hours} hours.`, "Please connect to the internet to sell again and save your sales. Thank you."],
-          fr: [`Bonjour, la vente est arrêtée dans ${whoFr} car il est sans internet depuis ${c.hours} heures.`, "Merci de vous connecter à internet pour vendre à nouveau et enregistrer vos ventes."],
-          ar: [`مرحباً، توقف البيع في ${whoAr} لأنه بدون انترنيت منذ ${c.hours} ساعة.`, "من فضلكم، اتصلوا بالانترنيت للعودة إلى البيع وحفظ مبيعاتكم. شكراً لكم."],
+          en: `A notice from Blink: selling is stopped at ${whoEn} because it has had no internet for ${c.hours} hours. A short internet connection puts everything back as it was.`,
+          fr: `Message de Blink : la vente est arrêtée dans ${whoFr}, sans internet depuis ${c.hours} heures. Une courte connexion à internet remet tout en marche.`,
+          ar: `تنبيه من بلينك: البيع متوقف في ${whoAr} لانقطاع الانترنيت منذ ${c.hours} ساعة. اتصال قصير بالانترنيت يعيد كل شيء كما كان.`,
         }
       : {
-          en: [`Hello, ${whoEn} has had no internet for ${c.hours} hours.`, `Please connect to the internet to save your sales. Without a connection within ${c.blockInH} hours, selling will stop. Thank you.`],
-          fr: [`Bonjour, ${whoFr} est sans internet depuis ${c.hours} heures.`, `Merci de vous connecter à internet pour enregistrer vos ventes. Sans connexion d'ici ${c.blockInH} heures, la vente s'arrêtera.`],
-          ar: [`مرحباً، ${whoAr} بدون انترنيت منذ ${c.hours} ساعة.`, `من فضلكم، اتصلوا بالانترنيت لحفظ مبيعاتكم. إن لم تتصلوا خلال ${c.blockInH} ساعة سيتوقف البيع. شكراً لكم.`],
+          en: `A reminder from Blink: ${whoEn} has not been connected to the internet for ${c.hours} hours. A short connection is enough to save your sales and keep selling without interruption.`,
+          fr: `Rappel de Blink : ${whoFr} n'est pas connecté à internet depuis ${c.hours} heures. Une courte connexion suffit pour enregistrer vos ventes et continuer à vendre sans interruption.`,
+          ar: `تذكير من بلينك: ${whoAr} لم يتصل بالانترنيت منذ ${c.hours} ساعة. اتصال قصير يكفي لحفظ مبيعاتكم ومواصلة البيع دون توقف.`,
         };
   return {
-    title: t.en[0],
-    description: t.en[1],
-    content_eng: { title: t.en[0], description: t.en[1] },
-    content_fr: { title: t.fr[0], description: t.fr[1] },
-    content_ar: { title: t.ar[0], description: t.ar[1] },
+    title: t.en,
+    description: "",
+    content_eng: { title: t.en, description: "" },
+    content_fr: { title: t.fr, description: "" },
+    content_ar: { title: t.ar, description: "" },
   };
+}
+
+/** The text of an SMS that already names its sender: the chosen language's copy as written, no "Blink: " prefix. */
+export function plainSms(n: SmsSource, lang: "en" | "fr" | "ar"): string {
+  const copy = { en: n.content_eng, fr: n.content_fr, ar: n.content_ar }[lang];
+  const text = [copy?.title?.trim() || n.title.trim(), copy?.description?.trim() ?? ""].filter(Boolean).join("\n");
+  return text.length > 480 ? `${text.slice(0, 479).trimEnd()}…` : text;
 }
 
 export function offlineText(level: FiredLevel, c: OfflineCtx): AlertText {

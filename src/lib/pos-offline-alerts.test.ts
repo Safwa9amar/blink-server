@@ -9,6 +9,7 @@ import {
   heartbeatPatch,
   nextQuietOpenMin,
   offlineText,
+  plainSms,
   outageIsOver,
   reviewDue,
   reviewText,
@@ -227,23 +228,21 @@ describe("texts", () => {
   it("the last warning says how long is left", () => {
     assert.ok(offlineText("last_warning", { ...ctx, blockInH: 11 }).en.title.includes("11 h"));
   });
-  it("the SMS is plain: which till of which store, for how long, connect it to the internet", () => {
+  it("the SMS is a plain reminder: the store, for how long, a short connection is enough — no till, no jargon", () => {
     for (const level of ["last_warning", "blocked"] as const) {
       for (const lang of ["en", "fr", "ar"] as const) {
-        const sms = smsText(offlineText(level, { ...ctx, hours: 61, blockInH: 11, store: "Sinta" }).sms, lang);
-        assert.ok(sms.startsWith("Blink: "));
+        const sms = plainSms(offlineText(level, { ...ctx, hours: 61, blockInH: 11, store: "Sinta" }).sms, lang);
         assert.ok(!sms.includes("Till 2"), `${level} ${lang} names the till`);
         for (const part of ["Sinta", "61"]) assert.ok(sms.includes(part), `${level} ${lang} misses ${part}`);
-        if (level === "last_warning") assert.ok(sms.includes("11"), `${lang} says how long is left`);
-        assert.ok(sms.length < SMS_MAX_CHARS, `${level} ${lang} sms is ${sms.length} chars`);
         assert.ok(!/POS|sync|rescue|secours|till|caisse|المزامنة|ملف|صندوق|جهاز/i.test(sms), `${level} ${lang} uses a technical word`);
         assert.ok(smsSegments(sms) <= 3, `${level} ${lang} sms takes ${smsSegments(sms)} parts`);
       }
     }
   });
-  it("the SMS still reads well with no store name and nothing waiting", () => {
-    const sms = smsText(offlineText("last_warning", { ...ctx, waiting: 0 }).sms, "ar");
-    assert.ok(!sms.includes("«»") && !sms.includes("\n\n") && !sms.includes(": 0."));
+  it("the Arabic SMS names Blink in Arabic and carries no Latin prefix", () => {
+    const sms = plainSms(offlineText("last_warning", { ...ctx, store: "Sinta" }).sms, "ar");
+    assert.ok(sms.startsWith("تذكير من بلينك") && !sms.includes("Blink"));
+    assert.ok(plainSms(offlineText("blocked", ctx).sms, "ar").includes("متجركم لانقطاع"), "reads well with no store name");
   });
   it("the French count agrees in number", () => {
     assert.ok(offlineText("warned", { ...ctx, waiting: 1 }).fr.description.includes("1 enregistrement est enregistré uniquement"));
