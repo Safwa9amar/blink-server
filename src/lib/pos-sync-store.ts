@@ -1,6 +1,6 @@
 // Blink POS offline sync — database side of runOps (pos_sync_ops) and till registration (pos_devices).
 import type { PosStaffRole } from "./pos-auth";
-import { PROCESSING_STALE_MS, type ClaimResult, type OpOutcome, type SyncOp } from "./pos-sync";
+import { PROCESSING_STALE_MS, type ClaimResult, type KnownOp, type OpOutcome, type SyncOp } from "./pos-sync";
 import { supabaseAdmin } from "./supabase";
 
 export interface PosDevice {
@@ -89,6 +89,17 @@ export function opStore(storeId: string, deviceId: string, actorUserId: string, 
 
     async release(op: SyncOp): Promise<void> {
       await supabaseAdmin.from("pos_sync_ops").delete().eq("op_id", op.op_id).eq("status", "processing");
+    },
+
+    async statusOf(opIds: string[]): Promise<Record<string, KnownOp>> {
+      const { data, error } = await supabaseAdmin.from("pos_sync_ops").select("op_id, kind, status, result").eq("store_id", storeId).in("op_id", opIds);
+      if (error) throw new Error(error.message);
+      const out: Record<string, KnownOp> = {};
+      for (const r of data ?? []) {
+        const res = (r.result ?? {}) as { code?: string; error?: string; result?: { group?: string } | null };
+        out[r.op_id as string] = { status: r.status as KnownOp["status"], kind: r.kind as string, code: res.code, error: res.error, group: res.result?.group };
+      }
+      return out;
     },
   };
 }

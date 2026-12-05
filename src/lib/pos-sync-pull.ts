@@ -2,7 +2,8 @@
 //  delta tables   rows changed since the cursor, paged by id, deletes from pos_tombstones
 //  replace tables the whole (small) list every time; the till replaces its copy
 // The till copy never holds cost fields: the local database is shared by everyone who uses the PC.
-import { normalizeSaleUnit, productBarcodes, tillPrice } from "./pos-catalog";
+import { dateOnly, normalizeSaleUnit, productBarcodes, tillPrice } from "./pos-catalog";
+import { CATALOG_PULL_TABLES, costAccess } from "./pos-sync-catalog-pull";
 import { sellablePacks } from "./pos-sellable-packs";
 import type { PosStaffRole } from "./pos-auth";
 import { resolveNames } from "../routes/pos/customers/shared";
@@ -21,6 +22,8 @@ export interface PullTable {
   name: string;
   tombstones?: string;
   replace?: boolean;
+  /** Only given to who may see costs (owner, manager) and only when asked for by name; never in the normal pull. */
+  restricted?: "cost";
   load(ctx: PullCtx): Promise<Record<string, unknown>[]>;
 }
 export interface PulledTable {
@@ -67,13 +70,15 @@ export function nextPage(rows: { id?: unknown }[]): string | null {
   return rows.length === PULL_PAGE ? String(rows[rows.length - 1].id) : null;
 }
 
-/** A store_products row (with its pos_barcodes) as the till keeps it. */
+/** A store_products row (with its pos_barcodes) as the till keeps it. NEVER a cost field. */
 export function tillProductRow(row: any) {
   const extra = [...(row.barcodes ?? [])].sort((a: any, b: any) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))).map((b: any) => b.code);
+  const photos = (row.photos ?? []) as string[];
+  const nnum = (v: unknown) => (v == null ? null : Number(v));
   return {
     id: row.id as string,
     title: row.title as string,
-    image: ((row.photos ?? [])[0] ?? row.image ?? "") as string,
+    image: (photos[0] ?? row.image ?? "") as string,
     category: (row.category ?? "") as string,
     barcodes: productBarcodes(row.barcode, extra),
     price: tillPrice(row.pos_price, row.price),
@@ -81,6 +86,22 @@ export function tillProductRow(row: any) {
     min_stock: Number(row.min_stock ?? 0),
     sale_unit: normalizeSaleUnit(row.sale_unit) ?? "each",
     updated_at: row.updated_at as string,
+    // Stage 3: what the inventory screens edit.
+    description: (row.description ?? null) as string | null,
+    photos,
+    brand: (row.brand ?? "") as string,
+    pos_price: nnum(row.pos_price),
+    online_price: Number(row.price ?? 0),
+    blink_price: nnum(row.blink_price),
+    production_date: dateOnly(row.production_date),
+    expiry_date: dateOnly(row.expiry_date),
+    is_available: (row.is_available ?? true) as boolean,
+    review_status: (row.review_status ?? "approved") as string,
+    review_note: (row.review_note ?? null) as string | null,
+    suggested_price: nnum(row.suggested_price),
+    suggestion_status: (row.suggestion_status ?? null) as string | null,
+    library_product_id: (row.library_product_id ?? null) as string | null,
+    created_at: row.created_at as string,
   };
 }
 
@@ -194,7 +215,8 @@ function deltaTable(spec: {
   };
 }
 
-const PRODUCT_COLS = "id, title, image, photos, category, barcode, price, pos_price, stock, min_stock, sale_unit, updated_at, barcodes:pos_barcodes(code, created_at)";
+const PRODUCT_COLS =
+  "id, title, description, brand, image, photos, category, barcode, price, pos_price, blink_price, stock, min_stock, sale_unit, production_date, expiry_date, is_available, review_status, review_note, suggested_price, suggestion_status, library_product_id, created_at, updated_at, barcodes:pos_barcodes(code, created_at)";
 
 export const PULL_TABLES: PullTable[] = [
   {
@@ -306,14 +328,19 @@ export const PULL_TABLES: PullTable[] = [
       return ((data ?? []) as Record<string, unknown>[]).map((s) => ({ ...s, balance: num(s.balance) }));
     },
   },
+  // Stage 3A: categories, id_aliases and the owner/manager-only cost tables (pos-sync-catalog-pull.ts).
+  ...CATALOG_PULL_TABLES,
 ];
 
 /**
  * One pull. Without `page`: the first page of every table + deletes. With `page`: the next page of one
  * delta table (the till asks while a table's `next` is not null).
  */
-export async function pullChanges(ctx: Omit<PullCtx, "after">, page?: { table: string; after: string }): Promise<{ tables: Record<string, PulledTable>; resync: boolean }> {
-  const tables = page ? PULL_TABLES.filter((t) => t.name === page.table && !t.replace) : PULL_TABLES;
+export async function pullChanges(ctx: Omit<PullCtx, "after">, page?: { table: string; after: string | null }): Promise<{ tables: Record<string, PulledTable>; resync: boolean }> {
+  // The normal pull never carries the restricted tables; they are asked for by name, and only by who may have them.
+  const tables = page
+    ? PULL_TABLES.filter((t) => t.name === page.table && !t.replace && (!t.restricted || costAccess(ctx.staffRole)))
+    : PULL_TABLES.filter((t) => !t.restricted);
   const tracked = page ? [] : tables.filter((t) => t.tombstones).map((t) => t.tombstones as string);
   const [rows, verdict] = await Promise.all([
     Promise.all(tables.map((t) => t.load({ ...ctx, after: page?.after ?? null }))),

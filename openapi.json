@@ -26136,6 +26136,15 @@
                   "minimum": 0,
                   "maximum": 100000,
                   "description": "How many times the till already sent this operation. From 10 on, a failing operation is recorded as rejected (handler_failed) instead of retried"
+                },
+                "needs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 100,
+                  "description": "op_ids this operation depends on: if one of them was refused, this one is refused with it (code depends_on_rejected)"
                 }
               },
               "required": [
@@ -26354,6 +26363,15 @@
                   "minimum": 0,
                   "maximum": 100000,
                   "description": "How many times the till already sent this operation. From 10 on, a failing operation is recorded as rejected (handler_failed) instead of retried"
+                },
+                "needs": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  },
+                  "maxItems": 100,
+                  "description": "op_ids this operation depends on: if one of them was refused, this one is refused with it (code depends_on_rejected)"
                 }
               },
               "required": [
@@ -26522,6 +26540,17 @@
           "till_name",
           "occurred_at",
           "staff_name"
+        ]
+      },
+      "PosSyncKeepMineResponse": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "success"
         ]
       },
       "RiderEarningsResponse": {
@@ -58871,10 +58900,10 @@
             "schema": {
               "type": "string",
               "pattern": "^[a-z_]{1,40}$",
-              "description": "With `after`: the next page of this table only"
+              "description": "Pull this one table only: its next page (with `after`) or its first page (without). Needed for the owner/manager-only cost tables (product_costs, stock_batches, stock_movements)"
             },
             "required": false,
-            "description": "With `after`: the next page of this table only",
+            "description": "Pull this one table only: its next page (with `after`) or its first page (without). Needed for the owner/manager-only cost tables (product_costs, stock_batches, stock_movements)",
             "name": "table",
             "in": "query"
           },
@@ -59208,6 +59237,81 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/issues/{id}/keep-mine": {
+      "post": {
+        "operationId": "posSyncIssueKeepMine",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSyncKeepMineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }

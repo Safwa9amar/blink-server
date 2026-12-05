@@ -33,6 +33,7 @@ function world() {
       return hit === "processing" ? { state: "busy" } : { state: "done", outcome: hit };
     },
     resolveStaff: async () => ({ staffId: null, staffRole: null }),
+    statusOf: async () => ({}),
     async finish(o, outcome) {
       store.set(o.op_id, outcome);
     },

@@ -42,6 +42,7 @@ const op = z.object({
   payload: z.unknown().optional(),
   staff_id: z.string().uuid().nullable().optional(),
   attempts: z.number().int().min(0).max(100000).optional().openapi({ description: "How many times the till already sent this operation. From 10 on, a failing operation is recorded as rejected (handler_failed) instead of retried" }),
+  needs: z.array(z.string().uuid()).max(100).optional().openapi({ description: "op_ids this operation depends on: if one of them was refused, this one is refused with it (code depends_on_rejected)" }),
 });
 
 export const posSyncPushBody = z
@@ -99,7 +100,7 @@ const isoStrict = z
 
 export const posSyncPullQuery = z.object({
   cursor: isoStrict.optional(),
-  table: z.string().regex(/^[a-z_]{1,40}$/).optional().openapi({ description: "With `after`: the next page of this table only" }),
+  table: z.string().regex(/^[a-z_]{1,40}$/).optional().openapi({ description: "Pull this one table only: its next page (with `after`) or its first page (without). Needed for the owner/manager-only cost tables (product_costs, stock_batches, stock_movements)" }),
   after: z.string().uuid().optional(),
 });
 
@@ -152,3 +153,5 @@ export const posSyncIssuesQuery = z.object({
 });
 
 export const PosSyncIssuesResponse = z.object({ issues: z.array(PosSyncIssue), open_count: z.number().int() }).openapi("PosSyncIssuesResponse");
+
+export const PosSyncKeepMineResponse = z.object({ success: z.boolean() }).openapi("PosSyncKeepMineResponse");

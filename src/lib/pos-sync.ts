@@ -20,6 +20,8 @@ export interface SyncOp {
   staff_id?: string | null;
   /** How many times the till already sent this operation (absent on older tills = 0). */
   attempts?: number;
+  /** op_ids this operation needs: if one of them was refused, this one is refused with it. */
+  needs?: string[];
 }
 
 /** A handler that THROWS this many times for one operation is given up on: it is recorded as rejected. */
@@ -84,6 +86,50 @@ export interface RunDeps {
   finish(op: SyncOp, outcome: OpOutcome): Promise<void>;
   /** Undo a claim after a crash, so a retry starts clean. */
   release(op: SyncOp): Promise<void>;
+  /** Earlier operations by id (only those named in `needs`). */
+  statusOf(opIds: string[]): Promise<Record<string, KnownOp>>;
+}
+
+/** What the store knows about an earlier operation of this till (looked up by `needs`). */
+export interface KnownOp {
+  status: "applied" | "review" | "rejected" | "processing";
+  kind: string;
+  code?: string;
+  error?: string;
+  /** The root refusal this one belongs to (the op_id of the first refused operation of the chain). */
+  group?: string;
+}
+
+/**
+ * The outcome for an operation that cannot run because a prerequisite was refused (or never arrived);
+ * null when it may run; "wait" while a prerequisite is still being processed by another request.
+ * The group is the root refusal's, so the review list shows the chain together.
+ */
+export function dependencyOutcome(op: SyncOp, known: Record<string, KnownOp>): OpOutcome | "wait" | null {
+  for (const id of op.needs ?? []) {
+    const k = known[id];
+    if (!k) {
+      return {
+        status: "rejected",
+        code: "depends_on_missing",
+        error: "An earlier record this one needs never reached Blink.",
+        result: { group: id },
+        issues: [{ kind: "depends_on_rejected", severity: "rejected", details: { group: id, root_op_id: id, root_kind: null, op_kind: op.kind, own_kind: op.kind, reason: "missing" } }],
+      };
+    }
+    if (k.status === "rejected") {
+      const group = k.group ?? id;
+      return {
+        status: "rejected",
+        code: "depends_on_rejected",
+        error: "An earlier record this one needs was refused.",
+        result: { group },
+        issues: [{ kind: "depends_on_rejected", severity: "rejected", details: { group, root_op_id: id, root_kind: k.kind, root_code: k.code ?? null, root_error: k.error ?? null, op_kind: op.kind, own_kind: op.kind } }],
+      };
+    }
+    if (k.status === "processing") return "wait";
+  }
+  return null;
 }
 
 /** The time an operation happened, shifted by how wrong the till clock is; never in the future. */
@@ -175,6 +221,35 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
     if (claim.state === "busy") {
       retryFrom(i);
       break;
+    }
+    if (op.needs?.length) {
+      let blocked: OpOutcome | "wait" | null;
+      try {
+        blocked = dependencyOutcome(op, await deps.statusOf(op.needs));
+      } catch (e) {
+        console.error("[pos sync] dependency lookup failed", op.op_id, e instanceof Error ? e.message : e);
+        blocked = "wait";
+      }
+      if (blocked === "wait") {
+        try {
+          await deps.release(op);
+        } catch {
+          /* the claim goes stale and is taken over */
+        }
+        retryFrom(i);
+        break;
+      }
+      if (blocked) {
+        try {
+          await deps.finish(op, blocked);
+        } catch (e) {
+          console.error("[pos sync] finish failed", op.kind, op.op_id, e instanceof Error ? e.message : e);
+          retryFrom(i);
+          break;
+        }
+        results.push(toResult(op, blocked, false));
+        continue;
+      }
     }
     const handler = deps.handlers[op.kind];
     let outcome: OpOutcome;
