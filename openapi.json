@@ -26012,6 +26012,11 @@
           "closing": {
             "type": "boolean",
             "description": "true from the beacon sent when the POS window closes"
+          },
+          "lang": {
+            "type": "string",
+            "maxLength": 5,
+            "description": "The POS language (en | fr | ar); the language of the owner's SMS alerts. Anything else is ignored."
           }
         },
         "required": [
@@ -26213,6 +26218,162 @@
           "cursor",
           "resync",
           "tables"
+        ]
+      },
+      "PosSyncRescueResponse": {
+        "type": "object",
+        "properties": {
+          "server_now": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 40,
+            "example": "2026-12-06T10:00:00.000Z"
+          },
+          "source_device": {
+            "$ref": "#/components/schemas/PosSyncDevice"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosSyncOpResult"
+            }
+          },
+          "summary": {
+            "type": "object",
+            "properties": {
+              "applied": {
+                "type": "integer"
+              },
+              "duplicate": {
+                "type": "integer"
+              },
+              "review": {
+                "type": "integer"
+              },
+              "rejected": {
+                "type": "integer"
+              },
+              "retry": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "applied",
+              "duplicate",
+              "review",
+              "rejected",
+              "retry"
+            ]
+          }
+        },
+        "required": [
+          "server_now",
+          "source_device",
+          "results",
+          "summary"
+        ]
+      },
+      "PosSyncRescueBody": {
+        "type": "object",
+        "properties": {
+          "format": {
+            "type": "string",
+            "enum": [
+              "blink-pos-rescue"
+            ]
+          },
+          "version": {
+            "type": "number",
+            "enum": [
+              1
+            ]
+          },
+          "file_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "One per upload run; the slices of one upload share it"
+          },
+          "store_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The store the file was made for; must be the signed-in store"
+          },
+          "device_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The till that made the file. Its operations are applied as that till's"
+          },
+          "uploader_device_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The till the owner is uploading from (audit only)"
+          },
+          "clock_skew_ms": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": -2592000000,
+            "maximum": 2592000000,
+            "description": "Blink's clock minus the till's, measured at the till's last heartbeat"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "seq": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "pattern": "^[a-z][a-z0-9_.]*$"
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "minLength": 10,
+                  "maxLength": 40,
+                  "example": "2026-12-06T10:00:00.000Z"
+                },
+                "payload": {
+                  "nullable": true
+                },
+                "staff_id": {
+                  "type": "string",
+                  "nullable": true,
+                  "format": "uuid"
+                },
+                "attempts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000,
+                  "description": "How many times the till already sent this operation. From 10 on, a failing operation is recorded as rejected (handler_failed) instead of retried"
+                }
+              },
+              "required": [
+                "op_id",
+                "seq",
+                "kind",
+                "occurred_at"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "format",
+          "version",
+          "file_id",
+          "store_id",
+          "device_id",
+          "ops"
         ]
       },
       "PosSyncDevicesResponse": {
@@ -58750,6 +58911,72 @@
           },
           "401": {
             "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/rescue": {
+      "post": {
+        "operationId": "posSyncRescue",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosSyncRescueBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSyncRescueResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
             "content": {
               "application/json": {
                 "schema": {

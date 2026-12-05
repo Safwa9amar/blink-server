@@ -9,3 +9,6 @@ dist/
 *.p8
 .next/
 .vercel
+
+# also when it is a symlink (shared between worktrees)
+node_modules

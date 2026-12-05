@@ -24,6 +24,11 @@ import {
   posSyncPullQuery,
   posSyncPushBody,
 } from "../../../validators/pos-sync";
+import { bodyLimit } from "hono/body-limit";
+import { RESCUE_MAX_BYTES, rescueDeviceNow, summarize } from "../../../lib/pos-sync-rescue";
+import { PosSyncRescueResponse, posSyncRescueBody } from "../../../validators/pos-sync";
+import { heartbeatPatch } from "../../../lib/pos-offline-alerts";
+import { afterHeartbeat, afterPush, afterRescueReview, liveSyncDeps, loadPrevDevice } from "../../../lib/pos-offline-notify";
 
 const app = router();
 
@@ -56,18 +61,13 @@ app.openapi(
     if (!reg.ok) return reg.reason === "store_mismatch" ? c.json(MISMATCH, 403) : c.json(FAILED, 400);
     const device = reg.device;
     if (device.retired) return c.json(RETIRED, 403);
-    const now = new Date().toISOString();
-    const { error: upErr } = await supabaseAdmin
-      .from("pos_devices")
-      .update({
-        last_seen_at: now,
-        pending_count: body.pending,
-        oldest_pending_at: body.oldest_pending_at ?? null,
-        closed_cleanly: body.closing === true && body.pending === 0,
-        ...(body.app_version ? { app_version: body.app_version } : {}),
-      })
-      .eq("id", device.id);
+    const at = new Date();
+    const now = at.toISOString();
+    const prev = await loadPrevDevice(device.id);
+    const { error: upErr } = await supabaseAdmin.from("pos_devices").update(heartbeatPatch(body, at)).eq("id", device.id);
     if (upErr) console.error("[pos sync] device update", upErr.message);
+    // The end of an outage ("Till 2 synced 143 records") is announced after the answer is built; never throws.
+    void afterHeartbeat(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.pending);
     return c.json({ server_now: now, limits: offlineLimits(env), device }, 200);
   }
 );
@@ -91,6 +91,7 @@ app.openapi(
     const device = reg.device;
     if (device.retired) return c.json(RETIRED, 403);
 
+    const prev = await loadPrevDevice(device.id);
     const serverNow = new Date();
     const results = await runOps(body.ops, {
       handlers: SYNC_HANDLERS,
@@ -101,8 +102,12 @@ app.openapi(
       ...opStore(storeId, device.id, c.get("userId")),
     });
     const now = serverNow.toISOString();
-    const { error: upErr } = await supabaseAdmin.from("pos_devices").update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false }).eq("id", device.id);
+    const { error: upErr } = await supabaseAdmin
+      .from("pos_devices")
+      .update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false, quiet_open_min: 0 })
+      .eq("id", device.id);
     if (upErr) console.error("[pos sync] device update", upErr.message);
+    void afterPush(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.ops, results, serverNow);
     return c.json({ server_now: now, results }, 200);
   }
 );
@@ -129,6 +134,70 @@ app.openapi(
       console.error("[pos sync pull]", e instanceof Error ? e.message : e);
       return c.json({ error: "The store data could not be loaded. Please try again.", code: "pull_failed" }, 400);
     }
+  }
+);
+
+// ─── POST /pos/sync/rescue ───────────────────────────────────────────
+// An owner / manager uploads a rescue file made by a till that could not sync (spec §7). The operations go through the
+// SAME runOps as a push, as the ORIGINAL till (its receipt numbers, device columns, order, staff), so uploading twice, or
+// after the till synced by itself, changes nothing. The uploader is only recorded (rescued_by_device_id, audit table).
+app.openapi(
+  createRoute({
+    method: "post",
+    path: "/rescue",
+    operationId: "posSyncRescue",
+    tags: ["pos"],
+    security: bearer,
+    middleware: [
+      requirePosRole("manager"),
+      bodyLimit({ maxSize: RESCUE_MAX_BYTES, onError: (c) => c.json({ error: "This part of the file is too big. Update the POS and try again.", code: "too_large" }, 413) }),
+    ] as const,
+    request: { body: { ...json(posSyncRescueBody), required: true } },
+    responses: { 200: json(PosSyncRescueResponse), 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403] },
+  }),
+  async (c) => {
+    const { storeId, staff } = getPos(c);
+    const body = c.req.valid("json");
+    if (body.store_id !== storeId) {
+      return c.json({ error: "This rescue file belongs to another store.", code: "wrong_store" }, 400);
+    }
+    // The source must be a till of THIS store (retired tills are fine: rescuing a dead till is the point).
+    const { data: source } = await supabaseAdmin.from("pos_devices").select("id, code, name, retired_at").eq("id", body.device_id).eq("store_id", storeId).maybeSingle();
+    if (!source) return c.json({ error: "This rescue file comes from a till this store does not know.", code: "unknown_device" }, 400);
+    let uploaderId: string | null = null;
+    if (body.uploader_device_id) {
+      const { data: up } = await supabaseAdmin.from("pos_devices").select("id").eq("id", body.uploader_device_id).eq("store_id", storeId).maybeSingle();
+      uploaderId = up?.id ?? null;
+    }
+
+    const serverNow = new Date();
+    const results = await runOps(body.ops, {
+      handlers: SYNC_HANDLERS,
+      ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId") },
+      serverNow,
+      deviceNow: rescueDeviceNow(serverNow, body.clock_skew_ms),
+      resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null),
+      ...opStore(storeId, source.id, c.get("userId"), uploaderId),
+    });
+    const summary = summarize(results);
+    const { error: logErr } = await supabaseAdmin.from("pos_rescue_uploads").insert({
+      store_id: storeId,
+      file_id: body.file_id,
+      source_device_id: source.id,
+      uploaded_by_device_id: uploaderId,
+      uploaded_by_user_id: c.get("userId"),
+      uploaded_by_staff_id: staff?.id ?? null,
+      ops: body.ops.length,
+      applied: summary.applied,
+      duplicates: summary.duplicate,
+      review: summary.review,
+      rejected: summary.rejected,
+      retry: summary.retry,
+    });
+    if (logErr) console.error("[pos sync] rescue log", logErr.message);
+    // Flagged records from a rescue are announced like any other (once an hour at most).
+    if (summary.review + summary.rejected > 0) void afterRescueReview(liveSyncDeps(), { id: source.id, store_id: storeId, name: source.name }, serverNow);
+    return c.json({ server_now: serverNow.toISOString(), source_device: { id: source.id, code: source.code, name: source.name, retired: !!source.retired_at }, results, summary }, 200);
   }
 );
 

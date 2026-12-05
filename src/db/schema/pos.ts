@@ -933,6 +933,13 @@ export const posDevices = pgTable(
     oldestPendingAt: ts("oldest_pending_at"),
     closedCleanly: boolean("closed_cleanly").notNull().default(false),
     alertState: text("alert_state").notNull().default("none"),
+    lang: text("lang").notNull().default("fr"),
+    outageStartedAt: ts("outage_started_at"),
+    quietOpenMin: integer("quiet_open_min").notNull().default(0),
+    lastCheckAt: ts("last_check_at"),
+    smsSent: integer("sms_sent").notNull().default(0),
+    backlogOps: integer("backlog_ops").notNull().default(0),
+    reviewNotifiedAt: ts("review_notified_at"),
     retiredAt: ts("retired_at"),
     ...timestamps,
   },
@@ -955,6 +962,7 @@ export const posSyncOps = pgTable(
     result: jsonb("result"),
     staffId: staffRef(),
     actorUserId: actorRef(),
+    rescuedByDeviceId: uuid("rescued_by_device_id").references((): AnyPgColumn => posDevices.id, { onDelete: "set null" }),
   },
   (t) => [index("idx_pos_sync_ops_device").on(t.storeId, t.deviceId, t.seq)]
 );
@@ -996,4 +1004,27 @@ export const posSyncAliases = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.storeId, t.entity, t.clientId] })]
+
+// ─── Offline alerts (20261211120000_pos_offline_alerts.sql) ─────────
+export const posRescueUploads = pgTable(
+  "pos_rescue_uploads",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: storeId(),
+    fileId: uuid("file_id").notNull(),
+    sourceDeviceId: uuid("source_device_id")
+      .notNull()
+      .references(() => posDevices.id, { onDelete: "cascade" }),
+    uploadedByDeviceId: uuid("uploaded_by_device_id").references(() => posDevices.id, { onDelete: "set null" }),
+    uploadedByUserId: actorRef("uploaded_by_user_id"),
+    uploadedByStaffId: staffRef("uploaded_by_staff_id"),
+    ops: integer("ops").notNull(),
+    applied: integer("applied").notNull().default(0),
+    duplicates: integer("duplicates").notNull().default(0),
+    review: integer("review").notNull().default(0),
+    rejected: integer("rejected").notNull().default(0),
+    retry: integer("retry").notNull().default(0),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [index("idx_pos_rescue_uploads_store").on(t.storeId, t.createdAt)]
 );

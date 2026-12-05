@@ -1,6 +1,7 @@
 // Blink POS offline sync — request/response schemas (routes/pos/sync, rules in lib/pos-sync.ts).
 import { z } from "../openapi";
 import { SYNC_MAX_OPS } from "../lib/pos-sync";
+import { RESCUE_MAX_OPS } from "../lib/pos-sync-rescue";
 
 const iso = z
   .string()
@@ -25,6 +26,7 @@ export const posSyncHeartbeatBody = z
     oldest_pending_at: iso.nullable().optional(),
     app_version: z.string().max(60).optional(),
     closing: z.boolean().optional().openapi({ description: "true from the beacon sent when the POS window closes" }),
+    lang: z.string().max(5).optional().openapi({ description: "The POS language (en | fr | ar); the language of the owner's SMS alerts. Anything else is ignored." }),
   })
   .openapi("PosSyncHeartbeatBody");
 
@@ -64,6 +66,30 @@ export const PosSyncOpResult = z
   .openapi("PosSyncOpResult");
 
 export const PosSyncPushResponse = z.object({ server_now: iso, results: z.array(PosSyncOpResult) }).openapi("PosSyncPushResponse");
+
+export const posSyncRescueBody = z
+  .object({
+    format: z.literal("blink-pos-rescue"),
+    version: z.literal(1),
+    file_id: z.string().uuid().openapi({ description: "One per upload run; the slices of one upload share it" }),
+    store_id: z.string().uuid().openapi({ description: "The store the file was made for; must be the signed-in store" }),
+    device_id: deviceId.openapi({ description: "The till that made the file. Its operations are applied as that till's" }),
+    uploader_device_id: z.string().uuid().optional().openapi({ description: "The till the owner is uploading from (audit only)" }),
+    clock_skew_ms: z.number().int().min(-30 * 86_400_000).max(30 * 86_400_000).nullable().optional().openapi({
+      description: "Blink's clock minus the till's, measured at the till's last heartbeat",
+    }),
+    ops: z.array(op).min(1).max(RESCUE_MAX_OPS),
+  })
+  .openapi("PosSyncRescueBody");
+
+export const PosSyncRescueResponse = z
+  .object({
+    server_now: iso,
+    source_device: PosSyncDevice,
+    results: z.array(PosSyncOpResult),
+    summary: z.object({ applied: z.number().int(), duplicate: z.number().int(), review: z.number().int(), rejected: z.number().int(), retry: z.number().int() }),
+  })
+  .openapi("PosSyncRescueResponse");
 
 const isoStrict = z
   .string()
