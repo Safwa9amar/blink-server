@@ -251,7 +251,7 @@ export const posSaleItems = pgTable(
   ]
 );
 
-// ─── Stock batches & movements (20261205160000_pos_inventory_batches.sql) ───
+// ─── Stock batches & movements (20261205170000_pos_inventory_batches.sql) ───
 // Written only by the trigger pos_stock_track / SQL functions — never from TS.
 export const posStockBatches = pgTable(
   "pos_stock_batches",

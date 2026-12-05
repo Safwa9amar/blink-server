@@ -1,5 +1,5 @@
 // Blink POS inventory — pure rules (no I/O). Stock itself only changes in SQL
-// (trigger pos_stock_track, migration 20261205160000).
+// (trigger pos_stock_track, migration 20261205170000).
 export const ADJUST_IN_REASONS = ["found", "customer_return", "opening", "correction"] as const;
 export const ADJUST_OUT_REASONS = ["damaged", "lost", "expired", "theft", "own_use", "correction"] as const;
 export type AdjustInReason = (typeof ADJUST_IN_REASONS)[number];

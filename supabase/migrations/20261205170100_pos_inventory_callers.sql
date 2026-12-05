@@ -1,6 +1,6 @@
 -- Blink POS inventory stage A — existing stock writers describe their change via
 
--- pos_stock_ctx(...) so the pos_stock_track trigger (20261205160000) records the right
+-- pos_stock_ctx(...) so the pos_stock_track trigger (20261205170000) records the right
 
 -- reason/ref/cost and consumes batches (expiry first, then oldest). Signatures unchanged,
 

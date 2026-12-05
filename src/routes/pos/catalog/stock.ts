@@ -1,5 +1,5 @@
 // Stock detail, manual adjustments and batch buy prices (inventory A,
-// migration 20261205160000). Stock only changes through pos_stock_change.
+// migration 20261205170000). Stock only changes through pos_stock_change.
 import { notifyLowStock } from "../../../lib/low-stock";
 import { parsePosDbError } from "../../../lib/pos-sales";
 import { supabaseAdmin } from "../../../lib/supabase";
