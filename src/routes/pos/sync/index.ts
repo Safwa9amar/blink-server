@@ -5,19 +5,22 @@
 import { env } from "../../../config/env";
 import { offlineLimits, pullCursor, runOps } from "../../../lib/pos-sync";
 import { SYNC_HANDLERS } from "../../../lib/pos-sync-handlers";
+import { ISSUE_SELECT, toSyncIssue } from "../../../lib/pos-sync-issues";
 import { pullChanges } from "../../../lib/pos-sync-pull";
 import { opStore, registerDevice, staffResolver } from "../../../lib/pos-sync-store";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
-import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../../openapi";
+import { bearer, createRoute, errorResponses, IdParam, json, OkSchema, router } from "../../../openapi";
 import {
   PosSyncDeviceRow,
   PosSyncDevicesResponse,
   PosSyncHeartbeatResponse,
+  PosSyncIssuesResponse,
   PosSyncPullResponse,
   PosSyncPushResponse,
   posSyncDeviceBody,
   posSyncHeartbeatBody,
+  posSyncIssuesQuery,
   posSyncPullQuery,
   posSyncPushBody,
 } from "../../../validators/pos-sync";
@@ -169,6 +172,59 @@ app.openapi(
     const { data } = await supabaseAdmin.from("pos_devices").update(patch).eq("id", id).eq("store_id", storeId).select(DEVICE_COLS).maybeSingle();
     if (!data) return c.json({ error: "Till not found" }, 404);
     return c.json(data as any, 200);
+  }
+);
+
+// ─── GET /pos/sync/issues — the owner's review list ─────────────────
+app.openapi(
+  createRoute({
+    method: "get",
+    path: "/issues",
+    operationId: "posSyncIssues",
+    tags: ["pos"],
+    security: bearer,
+    middleware: [requirePosRole("manager")] as const,
+    request: { query: posSyncIssuesQuery },
+    responses: { 200: json(PosSyncIssuesResponse), 401: errorResponses[401], 403: errorResponses[403] },
+  }),
+  async (c) => {
+    const { storeId } = getPos(c);
+    const { status, limit } = c.req.valid("query");
+    let q = supabaseAdmin.from("pos_sync_issues").select(ISSUE_SELECT).eq("store_id", storeId);
+    q = status === "open" ? q.is("resolved_at", null) : q.not("resolved_at", "is", null);
+    const [{ data }, open] = await Promise.all([
+      q.order("created_at", { ascending: false }).limit(limit),
+      supabaseAdmin.from("pos_sync_issues").select("id", { count: "exact", head: true }).eq("store_id", storeId).is("resolved_at", null).neq("severity", "info"),
+    ]);
+    return c.json({ issues: (data ?? []).map(toSyncIssue), open_count: open.count ?? 0 }, 200);
+  }
+);
+
+// ─── POST /pos/sync/issues/{id}/resolve — "I have checked this" ─────
+app.openapi(
+  createRoute({
+    method: "post",
+    path: "/issues/{id}/resolve",
+    operationId: "posSyncIssueResolve",
+    tags: ["pos"],
+    security: bearer,
+    middleware: [requirePosRole("manager")] as const,
+    request: { params: IdParam },
+    responses: { 200: json(OkSchema), 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+  }),
+  async (c) => {
+    const { storeId, staff } = getPos(c);
+    const { id } = c.req.valid("param");
+    const { data } = await supabaseAdmin
+      .from("pos_sync_issues")
+      .update({ resolved_at: new Date().toISOString(), resolved_by_staff_id: staff?.id ?? null, resolved_by_user_id: c.get("userId") })
+      .eq("id", id)
+      .eq("store_id", storeId)
+      .is("resolved_at", null)
+      .select("id")
+      .maybeSingle();
+    if (!data) return c.json({ error: "Not found, or already checked" }, 404);
+    return c.json({ success: true }, 200);
   }
 );
 

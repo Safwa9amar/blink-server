@@ -24,7 +24,7 @@ const headCount = (r: { count: number | null }) => r.count ?? 0;
 app.openapi(route, async (c) => {
   const { storeId, staff } = getPos(c);
   const show = navCountVisibility(staff?.role ?? null);
-  const [store, orders, products, packs, customers, repairs] = await Promise.all([
+  const [store, orders, products, packs, customers, repairs, review] = await Promise.all([
     supabaseAdmin.from("stores").select("hours, is_open, manual_override, city, wilaya").eq("id", storeId).maybeSingle(),
     supabaseAdmin
       .from("orders")
@@ -40,6 +40,10 @@ app.openapi(route, async (c) => {
     show.repairs
       ? supabaseAdmin.from("pos_repair_jobs").select("id", { count: "exact", head: true }).eq("store_id", storeId).eq("status", "READY")
       : Promise.resolve(null),
+    // Owner and manager only (same audience as show.packs); cashier / repair never see the review count.
+    show.packs
+      ? supabaseAdmin.from("pos_sync_issues").select("id", { count: "exact", head: true }).eq("store_id", storeId).is("resolved_at", null).neq("severity", "info")
+      : Promise.resolve(null),
   ]);
 
   const row = (store.data ?? {}) as Record<string, any>;
@@ -53,6 +57,7 @@ app.openapi(route, async (c) => {
         packs_in_review: packs ? headCount(packs) : null,
         customers_owing: headCount(customers),
         repairs_ready: repairs ? headCount(repairs) : null,
+        sync_review: review ? headCount(review) : null,
       },
       flexy: flexyEnabled(),
     },

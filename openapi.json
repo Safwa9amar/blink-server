@@ -16307,6 +16307,11 @@
                 "type": "integer",
                 "nullable": true,
                 "minimum": 0
+              },
+              "sync_review": {
+                "type": "integer",
+                "nullable": true,
+                "minimum": 0
               }
             },
             "required": [
@@ -16314,7 +16319,8 @@
               "low_stock",
               "packs_in_review",
               "customers_owing",
-              "repairs_ready"
+              "repairs_ready",
+              "sync_review"
             ]
           },
           "flexy": {
@@ -26268,6 +26274,83 @@
             "type": "boolean"
           }
         }
+      },
+      "PosSyncIssuesResponse": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosSyncIssue"
+            }
+          },
+          "open_count": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "issues",
+          "open_count"
+        ]
+      },
+      "PosSyncIssue": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "price_differs | product_deleted | credit_limit_passed | customer_missing | receipt_renumbered | late_offline"
+          },
+          "severity": {
+            "type": "string",
+            "enum": [
+              "info",
+              "review",
+              "rejected"
+            ]
+          },
+          "details": {
+            "type": "object",
+            "additionalProperties": {
+              "nullable": true
+            }
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "resolved_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "till_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurred_at": {
+            "type": "string",
+            "nullable": true,
+            "description": "When the flagged thing happened on the till"
+          },
+          "staff_name": {
+            "type": "string",
+            "nullable": true,
+            "description": "Who did it; null = the owner, or a staff member deleted since"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "severity",
+          "details",
+          "created_at",
+          "resolved_at",
+          "till_name",
+          "occurred_at",
+          "staff_name"
+        ]
       },
       "RiderEarningsResponse": {
         "type": "object",
@@ -58752,6 +58835,142 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PosSyncDeviceRow"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/issues": {
+      "get": {
+        "operationId": "posSyncIssues",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "resolved"
+              ],
+              "default": "open"
+            },
+            "required": false,
+            "name": "status",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 100
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSyncIssuesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/issues/{id}/resolve": {
+      "post": {
+        "operationId": "posSyncIssueResolve",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
                 }
               }
             }

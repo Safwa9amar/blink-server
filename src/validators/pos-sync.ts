@@ -97,3 +97,24 @@ export const posSyncDeviceBody = z
   .object({ name: z.string().trim().min(1).max(40).optional(), retired: z.boolean().optional() })
   .refine((b) => b.name !== undefined || b.retired !== undefined, "Nothing to change")
   .openapi("PosSyncDeviceBody");
+
+export const PosSyncIssue = z
+  .object({
+    id: z.string().uuid(),
+    kind: z.string().openapi({ description: "price_differs | product_deleted | credit_limit_passed | customer_missing | receipt_renumbered | late_offline" }),
+    severity: z.enum(["info", "review", "rejected"]),
+    details: z.record(z.string(), z.unknown()),
+    created_at: z.string(),
+    resolved_at: z.string().nullable(),
+    till_name: z.string().nullable(),
+    occurred_at: z.string().nullable().openapi({ description: "When the flagged thing happened on the till" }),
+    staff_name: z.string().nullable().openapi({ description: "Who did it; null = the owner, or a staff member deleted since" }),
+  })
+  .openapi("PosSyncIssue");
+
+export const posSyncIssuesQuery = z.object({
+  status: z.enum(["open", "resolved"]).default("open"),
+  limit: z.coerce.number().int().min(1).max(200).default(100),
+});
+
+export const PosSyncIssuesResponse = z.object({ issues: z.array(PosSyncIssue), open_count: z.number().int() }).openapi("PosSyncIssuesResponse");
