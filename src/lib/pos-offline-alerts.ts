@@ -244,45 +244,43 @@ function smsOf(en: Copy, fr: Copy, ar: Copy, a: { en: string; fr: string; ar: st
 }
 
 /**
- * The SMS for an offline till. Unlike the in-app notice it has no screen around it, so it says which till of which
- * store, for how long, what is at risk, when selling stops and exactly what to do.
+ * The SMS for an offline till: plain words, no technical terms. It says which till of which store, for how long,
+ * and the one thing to do (connect it to the internet). Details such as counts and the rescue file stay in the app notice.
  */
 function offlineSms(level: FiredLevel, c: OfflineCtx): SmsSource {
   const store = c.store?.trim() ?? "";
   const inEn = store ? ` at your store ${store}` : "";
   const inFr = store ? ` de votre magasin ${store}` : "";
   const inAr = store ? ` في متجركم «${store}»` : "";
-  const wEn = c.waiting > 0 ? `\nRecords that have not reached us yet: ${c.waiting} (saved only on that PC).` : "";
-  const wFr = c.waiting > 0 ? `\nEnregistrements pas encore reçus : ${c.waiting} (gardés uniquement sur ce PC).` : "";
-  const wAr = c.waiting > 0 ? `\nعدد العمليات التي لم تصلنا بعد: ${c.waiting} (محفوظة على ذلك الحاسوب فقط).` : "";
+  const save = c.waiting > 0;
   const t =
     level === "blocked"
       ? {
           en: [
-            `Hello, the till "${c.till}"${inEn} has stopped recording sales because it has had no internet for ${c.hours} h.`,
-            `${wEn.trimStart()}${wEn ? "\n" : ""}To sell again: connect that PC to the internet and open Blink POS. If that is not possible, download the "rescue file" on that PC and upload it from another till, on the Sync page.`,
+            `Hello, the till "${c.till}"${inEn} has stopped selling because it has had no internet for ${c.hours} hours.`,
+            `Please connect it to the internet so it can work again${save ? " and your latest sales are saved" : ""}. Thank you.`,
           ],
           fr: [
-            `Bonjour, la caisse « ${c.till} »${inFr} n'enregistre plus de ventes car elle est sans internet depuis ${c.hours} h.`,
-            `${wFr.trimStart()}${wFr ? "\n" : ""}Pour revendre : connectez ce PC à internet et ouvrez Blink POS. Si c'est impossible, téléchargez le « fichier de secours » sur ce PC et envoyez-le depuis une autre caisse, page Synchronisation.`,
+            `Bonjour, la caisse « ${c.till} »${inFr} ne vend plus car elle est sans internet depuis ${c.hours} heures.`,
+            `Merci de la connecter à internet pour qu'elle fonctionne à nouveau${save ? " et que vos dernières ventes soient enregistrées" : ""}.`,
           ],
           ar: [
-            `مرحباً، صندوق البيع «${c.till}»${inAr} توقف عن تسجيل المبيعات لأنه بدون انترنيت منذ ${c.hours} ساعة.`,
-            `${wAr.trimStart()}${wAr ? "\n" : ""}لإعادة البيع: صِلوا ذلك الحاسوب بالانترنيت وافتحوا Blink POS. إن لم يكن ذلك ممكناً، نزّلوا «ملف الإنقاذ» من ذلك الحاسوب وارفعوه من صندوق آخر في صفحة «المزامنة».`,
+            `مرحباً، جهاز البيع «${c.till}»${inAr} توقف عن البيع لأنه بدون انترنيت منذ ${c.hours} ساعة.`,
+            `من فضلكم، صِلوه بالانترنيت ليعود للعمل${save ? " وتُحفظ مبيعاتكم الأخيرة" : ""}. شكراً لكم.`,
           ],
         }
       : {
           en: [
-            `Hello, the till "${c.till}"${inEn} has had no internet for ${c.hours} h.`,
-            `${wEn.trimStart()}${wEn ? "\n" : ""}To keep selling, just connect that PC to the internet and open Blink POS within ${c.blockInH} h: everything is then sent by itself. After that the till stops recording new sales. Thank you.`,
+            `Hello, the till "${c.till}"${inEn} has had no internet for ${c.hours} hours.`,
+            `Please connect it to the internet${save ? " so your latest sales are saved" : ""}. If it is not connected within ${c.blockInH} hours, it will stop selling. Thank you.`,
           ],
           fr: [
-            `Bonjour, la caisse « ${c.till} »${inFr} est sans internet depuis ${c.hours} h.`,
-            `${wFr.trimStart()}${wFr ? "\n" : ""}Pour continuer à vendre, il suffit de connecter ce PC à internet et d'ouvrir Blink POS dans les ${c.blockInH} h : tout sera envoyé automatiquement. Passé ce délai, la caisse n'enregistrera plus de ventes. Merci.`,
+            `Bonjour, la caisse « ${c.till} »${inFr} est sans internet depuis ${c.hours} heures.`,
+            `Merci de la connecter à internet${save ? " pour enregistrer vos dernières ventes" : ""}. Sans connexion d'ici ${c.blockInH} heures, elle ne pourra plus vendre.`,
           ],
           ar: [
-            `مرحباً، صندوق البيع «${c.till}»${inAr} بدون انترنيت منذ ${c.hours} ساعة.`,
-            `${wAr.trimStart()}${wAr ? "\n" : ""}حتى لا يتوقف البيع، يكفي أن تصلوا ذلك الحاسوب بالانترنيت وتفتحوا Blink POS خلال ${c.blockInH} ساعة، وسيُرسل كل شيء تلقائياً. بعد هذه المدة لن يسجّل الصندوق مبيعات جديدة. شكراً لكم.`,
+            `مرحباً، جهاز البيع «${c.till}»${inAr} بدون انترنيت منذ ${c.hours} ساعة.`,
+            `من فضلكم، صِلوه بالانترنيت${save ? " لحفظ مبيعاتكم الأخيرة" : ""}. إن لم يتصل خلال ${c.blockInH} ساعة سيتوقف عن البيع. شكراً لكم.`,
           ],
         };
   return {

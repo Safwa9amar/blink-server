@@ -227,17 +227,16 @@ describe("texts", () => {
   it("the last warning says how long is left", () => {
     assert.ok(offlineText("last_warning", { ...ctx, blockInH: 11 }).en.title.includes("11 h"));
   });
-  it("the SMS explains itself: which till of which store, for how long, what is at risk, what to do", () => {
+  it("the SMS is plain: which till of which store, for how long, connect it to the internet", () => {
     for (const level of ["last_warning", "blocked"] as const) {
       for (const lang of ["en", "fr", "ar"] as const) {
         const sms = smsText(offlineText(level, { ...ctx, hours: 61, blockInH: 11, store: "Sinta" }).sms, lang);
         assert.ok(sms.startsWith("Blink: "));
-        for (const part of ["Till 2", "Sinta", "61", "212", "Blink POS"]) assert.ok(sms.includes(part), `${level} ${lang} misses ${part}`);
+        for (const part of ["Till 2", "Sinta", "61"]) assert.ok(sms.includes(part), `${level} ${lang} misses ${part}`);
         if (level === "last_warning") assert.ok(sms.includes("11"), `${lang} says how long is left`);
         assert.ok(sms.length < SMS_MAX_CHARS, `${level} ${lang} sms is ${sms.length} chars`);
-        assert.ok(!sms.endsWith("…"), `${level} ${lang} sms is cut`);
-        // Only the Arabic one is sent (OFFLINE_SMS_LANG); keep its cost bounded.
-        if (lang === "ar") assert.ok(smsSegments(sms) <= 6, `${level} sms takes ${smsSegments(sms)} parts`);
+        assert.ok(!/POS|sync|rescue|secours|المزامنة|ملف/i.test(sms), `${level} ${lang} uses a technical word`);
+        assert.ok(smsSegments(sms) <= 4, `${level} ${lang} sms takes ${smsSegments(sms)} parts`);
       }
     }
   });
