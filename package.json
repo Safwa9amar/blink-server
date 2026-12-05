@@ -10,7 +10,7 @@
     "deploy:arch": "sh scripts/deploy-arch.sh",
     "sync:arch": "sh scripts/sync-arch.sh",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/lib/*.test.ts",
+    "test": "tsx --test src/lib/*.test.ts src/lib/invoice-scan/*.test.ts",
     "start": "node dist/index.js",
     "db:init": "npx supabase init",
     "db:start": "npx supabase start",

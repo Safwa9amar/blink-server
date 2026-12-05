@@ -12,6 +12,7 @@ import nav from "./nav";
 import catalog from "./catalog";
 import customers from "./customers";
 import finance from "./finance";
+import invoiceScans from "./invoice-scans";
 import flexy from "./flexy";
 import orders from "./orders";
 import repairs from "./repairs";
@@ -42,6 +43,8 @@ app.use(
     const rel = relPath(c.req.path);
     // /auth/onboarding* carries its own (pos_onboard) bearer, checked in ./auth/onboarding.ts.
     if (PUBLIC.has(rel) || rel === "/auth/onboarding" || rel.startsWith("/auth/onboarding/")) return next();
+    // The phone page of an invoice scan: the single-use link token is the credential (invoice-scans/links.ts).
+    if (rel.startsWith("/invoice-scans/phone/")) return next();
     return posAuth(c, next);
   })
 );
@@ -54,6 +57,7 @@ app.route("/catalog", catalog);
 app.route("/sales", sales);
 app.route("/customers", customers);
 app.route("/suppliers", suppliers);
+app.route("/invoice-scans", invoiceScans);
 app.route("/repairs", repairs);
 app.route("/finance", finance);
 app.route("/flexy", flexy);

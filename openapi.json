@@ -18863,6 +18863,19 @@
             "type": "string",
             "nullable": true
           },
+          "invoice_number": {
+            "type": "string",
+            "nullable": true
+          },
+          "invoice_date": {
+            "type": "string",
+            "nullable": true
+          },
+          "scan_id": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
           "staff_id": {
             "type": "string",
             "nullable": true,
@@ -18889,6 +18902,9 @@
           "status",
           "total_cost",
           "notes",
+          "invoice_number",
+          "invoice_date",
+          "scan_id",
           "staff_id",
           "actor_user_id",
           "created_at",
@@ -19156,6 +19172,19 @@
           "purchase_date": {
             "type": "string"
           },
+          "invoice_number": {
+            "type": "string",
+            "nullable": true
+          },
+          "invoice_date": {
+            "type": "string",
+            "nullable": true
+          },
+          "scan_id": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
           "staff_id": {
             "type": "string",
             "nullable": true,
@@ -19180,6 +19209,9 @@
           "notes",
           "total_cost",
           "purchase_date",
+          "invoice_number",
+          "invoice_date",
+          "scan_id",
           "staff_id",
           "actor_user_id",
           "created_at",
@@ -19895,6 +19927,905 @@
             "maxLength": 2000
           }
         }
+      },
+      "PosScanLinkResponse": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "token",
+          "url",
+          "expires_at"
+        ]
+      },
+      "PosInvoiceScanError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "scan_id": {
+            "type": "string"
+          },
+          "duplicate": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "supplier",
+                  "direct"
+                ]
+              },
+              "id": {
+                "type": "string"
+              },
+              "invoice_number": {
+                "type": "string"
+              },
+              "date": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "id",
+              "invoice_number",
+              "date"
+            ]
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "PosScanLinkStatusResponse": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "waiting",
+              "ready",
+              "failed",
+              "expired"
+            ]
+          },
+          "scan_id": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "status",
+          "scan_id"
+        ]
+      },
+      "PosPhoneScanInfoResponse": {
+        "type": "object",
+        "properties": {
+          "valid": {
+            "type": "boolean"
+          },
+          "store_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "expires_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "valid",
+          "store_name",
+          "expires_at"
+        ]
+      },
+      "PosPhoneInvoiceScanBody": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 30,
+              "maxLength": 4300000
+            },
+            "minItems": 1,
+            "maxItems": 5
+          }
+        },
+        "required": [
+          "pages"
+        ]
+      },
+      "PosInvoiceScanResponse": {
+        "type": "object",
+        "properties": {
+          "scan": {
+            "$ref": "#/components/schemas/PosInvoiceScan"
+          }
+        },
+        "required": [
+          "scan"
+        ]
+      },
+      "PosInvoiceScan": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "failed",
+              "saved",
+              "discarded"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "camera",
+              "phone"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "url": {
+                  "type": "string"
+                },
+                "width": {
+                  "type": "number"
+                },
+                "height": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "url",
+                "width",
+                "height"
+              ]
+            }
+          },
+          "ocr_used": {
+            "type": "boolean"
+          },
+          "kind_suggestion": {
+            "type": "string",
+            "enum": [
+              "supplier",
+              "direct"
+            ]
+          },
+          "header": {
+            "type": "object",
+            "properties": {
+              "supplier_name": {
+                "type": "string",
+                "nullable": true
+              },
+              "supplier_tax_id": {
+                "type": "string",
+                "nullable": true
+              },
+              "supplier_rc": {
+                "type": "string",
+                "nullable": true
+              },
+              "supplier_phone": {
+                "type": "string",
+                "nullable": true
+              },
+              "invoice_number": {
+                "type": "string",
+                "nullable": true
+              },
+              "invoice_date": {
+                "type": "string",
+                "nullable": true
+              },
+              "total_ht": {
+                "type": "number",
+                "nullable": true
+              },
+              "total_tva": {
+                "type": "number",
+                "nullable": true
+              },
+              "total_ttc": {
+                "type": "number",
+                "nullable": true
+              },
+              "tva_rate": {
+                "type": "number",
+                "nullable": true
+              },
+              "amount_paid": {
+                "type": "number",
+                "nullable": true
+              },
+              "boxes": {
+                "type": "object",
+                "properties": {
+                  "supplier": {
+                    "$ref": "#/components/schemas/PosInvoiceScanBox"
+                  },
+                  "invoice_number": {
+                    "$ref": "#/components/schemas/PosInvoiceScanBox"
+                  },
+                  "invoice_date": {
+                    "$ref": "#/components/schemas/PosInvoiceScanBox"
+                  },
+                  "totals": {
+                    "$ref": "#/components/schemas/PosInvoiceScanBox"
+                  }
+                }
+              }
+            },
+            "required": [
+              "supplier_name",
+              "supplier_tax_id",
+              "supplier_rc",
+              "supplier_phone",
+              "invoice_number",
+              "invoice_date",
+              "total_ht",
+              "total_tva",
+              "total_ttc",
+              "tva_rate",
+              "amount_paid",
+              "boxes"
+            ]
+          },
+          "supplier_match": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "supplier_id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "phone": {
+                "type": "string",
+                "nullable": true
+              },
+              "balance": {
+                "type": "number"
+              },
+              "by": {
+                "type": "string",
+                "enum": [
+                  "tax_id",
+                  "phone",
+                  "name"
+                ]
+              }
+            },
+            "required": [
+              "supplier_id",
+              "name",
+              "phone",
+              "balance",
+              "by"
+            ]
+          },
+          "checks": {
+            "type": "object",
+            "properties": {
+              "lines_total": {
+                "type": "number"
+              },
+              "lines_match_total": {
+                "type": "boolean",
+                "nullable": true
+              },
+              "duplicate": {
+                "type": "object",
+                "nullable": true,
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "supplier",
+                      "direct"
+                    ]
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "invoice_number": {
+                    "type": "string"
+                  },
+                  "date": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "kind",
+                  "id",
+                  "invoice_number",
+                  "date"
+                ]
+              }
+            },
+            "required": [
+              "lines_total",
+              "lines_match_total",
+              "duplicate"
+            ]
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "raw_name": {
+                  "type": "string"
+                },
+                "quantity": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "unit_price": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "line_total": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "pack_size": {
+                  "type": "number"
+                },
+                "unit_quantity": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "unit_cost": {
+                  "type": "number",
+                  "nullable": true
+                },
+                "box": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/PosInvoiceScanBox"
+                    },
+                    {
+                      "nullable": true
+                    }
+                  ]
+                },
+                "flags": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "enum": [
+                      "qty_unsure",
+                      "price_unsure",
+                      "total_mismatch",
+                      "unreadable"
+                    ]
+                  }
+                },
+                "match": {
+                  "$ref": "#/components/schemas/PosInvoiceScanLineMatch"
+                }
+              },
+              "required": [
+                "id",
+                "raw_name",
+                "quantity",
+                "unit_price",
+                "line_total",
+                "pack_size",
+                "unit_quantity",
+                "unit_cost",
+                "box",
+                "flags",
+                "match"
+              ]
+            }
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "error",
+          "source",
+          "created_at",
+          "pages",
+          "ocr_used",
+          "kind_suggestion",
+          "header",
+          "supplier_match",
+          "checks",
+          "lines"
+        ]
+      },
+      "PosInvoiceScanBox": {
+        "type": "object",
+        "properties": {
+          "page": {
+            "type": "integer"
+          },
+          "x": {
+            "type": "number"
+          },
+          "y": {
+            "type": "number"
+          },
+          "w": {
+            "type": "number"
+          },
+          "h": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "page",
+          "x",
+          "y",
+          "w",
+          "h"
+        ]
+      },
+      "PosInvoiceScanLineMatch": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "matched",
+              "check",
+              "new"
+            ]
+          },
+          "by": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "alias",
+              "barcode",
+              "search",
+              null
+            ]
+          },
+          "product": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "image_url": {
+                "type": "string",
+                "nullable": true
+              },
+              "stock": {
+                "type": "number"
+              },
+              "cost_price": {
+                "type": "number",
+                "nullable": true
+              },
+              "pos_price": {
+                "type": "number",
+                "nullable": true
+              },
+              "sale_unit": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "image_url",
+              "stock",
+              "cost_price",
+              "pos_price",
+              "sale_unit"
+            ]
+          },
+          "candidates": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "image_url": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "score": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "image_url",
+                "score"
+              ]
+            }
+          },
+          "library": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": "string"
+              },
+              "image_url": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "image_url"
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "by",
+          "product",
+          "candidates",
+          "library"
+        ]
+      },
+      "PosCreateInvoiceScanBody": {
+        "type": "object",
+        "properties": {
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 30,
+              "maxLength": 4300000
+            },
+            "minItems": 1,
+            "maxItems": 5
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "upload",
+              "camera"
+            ]
+          }
+        },
+        "required": [
+          "pages",
+          "source"
+        ]
+      },
+      "PosSaveInvoiceScanResponse": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "$ref": "#/components/schemas/PosSaveInvoiceScanResult"
+          }
+        },
+        "required": [
+          "result"
+        ]
+      },
+      "PosSaveInvoiceScanResult": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "supplier",
+              "direct"
+            ]
+          },
+          "purchase_id": {
+            "type": "string"
+          },
+          "invoice_number": {
+            "type": "string",
+            "nullable": true
+          },
+          "products_restocked": {
+            "type": "number"
+          },
+          "units_received": {
+            "type": "number"
+          },
+          "products_created": {
+            "type": "number"
+          },
+          "cost_updates": {
+            "type": "number"
+          },
+          "supplier": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "balance": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "balance"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "purchase_id",
+          "invoice_number",
+          "products_restocked",
+          "units_received",
+          "products_created",
+          "cost_updates",
+          "supplier"
+        ]
+      },
+      "PosSaveInvoiceScanBody": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "supplier",
+              "direct"
+            ]
+          },
+          "supplier_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "new_supplier": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "phone": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 40
+              },
+              "tax_id": {
+                "type": "string",
+                "nullable": true,
+                "maxLength": 60
+              }
+            },
+            "required": [
+              "name",
+              "phone"
+            ]
+          },
+          "vendor_name": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200
+          },
+          "invoice_number": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100
+          },
+          "invoice_date": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+          },
+          "payment": {
+            "type": "object",
+            "properties": {
+              "mode": {
+                "type": "string",
+                "enum": [
+                  "full",
+                  "partial",
+                  "credit"
+                ]
+              },
+              "amount": {
+                "type": "number",
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 999999999
+              }
+            },
+            "required": [
+              "mode"
+            ]
+          },
+          "force_duplicate": {
+            "type": "boolean"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "line_id": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 40
+                },
+                "raw_name": {
+                  "type": "string",
+                  "nullable": true,
+                  "maxLength": 500
+                },
+                "pack_size": {
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMinimum": true,
+                  "maximum": 100000
+                },
+                "product": {
+                  "$ref": "#/components/schemas/PosInvoiceScanLineProduct"
+                },
+                "quantity": {
+                  "type": "number",
+                  "minimum": 0,
+                  "exclusiveMinimum": true,
+                  "maximum": 999999999
+                },
+                "cost_price": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 999999999
+                },
+                "update_cost": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "product",
+                "quantity",
+                "cost_price",
+                "update_cost"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 300
+          }
+        },
+        "required": [
+          "kind",
+          "lines"
+        ]
+      },
+      "PosInvoiceScanLineProduct": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "existing"
+                ]
+              },
+              "product_id": {
+                "type": "string",
+                "format": "uuid"
+              }
+            },
+            "required": [
+              "type",
+              "product_id"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "library"
+                ]
+              },
+              "library_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "pos_price": {
+                "type": "number",
+                "nullable": true,
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 999999999
+              }
+            },
+            "required": [
+              "type",
+              "library_id"
+            ]
+          },
+          {
+            "type": "object",
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "new"
+                ]
+              },
+              "title": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              "pos_price": {
+                "type": "number",
+                "nullable": true,
+                "minimum": 0,
+                "exclusiveMinimum": true,
+                "maximum": 999999999
+              }
+            },
+            "required": [
+              "type",
+              "title"
+            ]
+          }
+        ]
       },
       "PosPartPurchaseListResponse": {
         "type": "object",
@@ -50231,6 +51162,593 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/invoice-scans/links": {
+      "post": {
+        "operationId": "posCreateInvoiceScanLink",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "url = POS_PUBLIC_URL/scan/<token>; valid 10 minutes, single use",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosScanLinkResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/invoice-scans/links/{token}": {
+      "get": {
+        "operationId": "posGetInvoiceScanLink",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosScanLinkStatusResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/invoice-scans/phone/{token}": {
+      "get": {
+        "operationId": "posGetInvoiceScanPhoneLink",
+        "tags": [
+          "pos"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Public: is this link still usable?",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosPhoneScanInfoResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "operationId": "posUploadInvoiceScanFromPhone",
+        "tags": [
+          "pos"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 16,
+              "maxLength": 200
+            },
+            "required": true,
+            "name": "token",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosPhoneInvoiceScanBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pages received; the till picks the scan up by polling the link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an image / too large",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "410": {
+            "description": "code: link_expired (unknown, expired or already used)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The configured AI model cannot read images",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "OCR / AI failed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/invoice-scans": {
+      "post": {
+        "operationId": "posCreateInvoiceScan",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosCreateInvoiceScanBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Pages stored and read (takes ~5-15 s)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Not an image / too large / not an invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many scans",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "501": {
+            "description": "The configured AI model cannot read images (code: ai_unavailable)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "OCR / AI failed (code: ocr_failed | ai_failed; scan_id is the kept failed scan)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/invoice-scans/{id}": {
+      "get": {
+        "operationId": "posGetInvoiceScan",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/invoice-scans/{id}/discard": {
+      "post": {
+        "operationId": "posDiscardInvoiceScan",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Already saved",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/invoice-scans/{id}/save": {
+      "post": {
+        "operationId": "posSaveInvoiceScan",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosSaveInvoiceScanBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Purchase booked: stock, cost prices, price history and supplier balance updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSaveInvoiceScanResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid input",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Scan not found in this store",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "code: duplicate_invoice (duplicate = the clashing purchase) | scan_not_ready",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceScanError"
                 }
               }
             }
