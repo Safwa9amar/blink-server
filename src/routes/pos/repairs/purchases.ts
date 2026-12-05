@@ -1,7 +1,7 @@
 // POS part purchases: parts bought from other shops on a receipt (the shop is a pos_suppliers row),
 // with an optional receipt photo (pos_receipt_images) and an AI scan that pre-fills the form.
 // Ported from safwanPos src/app/repairs/purchases/actions.ts + src/ai/flows/receipt-scan-flow.ts.
-import { extractJsonObject } from "../../../lib/ai-vision";
+import { DEFAULT_VISION_MODEL, extractJsonObject } from "../../../lib/ai-vision";
 import { buildProvider, getAiConfig } from "../../../lib/ai-settings";
 import { parseImageDataUrl } from "../../../lib/pos-repairs";
 import { supabaseAdmin } from "../../../lib/supabase";
@@ -267,7 +267,7 @@ app.openapi(
       // The admin's chat model may be text-only: OpenRouter defaults to a vision-capable model.
       model =
         process.env.POS_RECEIPT_SCAN_MODEL ||
-        (cfg.provider === "openrouter" ? "google/gemini-2.5-flash" : (cfg.model ?? (await provider.resolveModel?.(undefined))));
+        (cfg.provider === "openrouter" ? DEFAULT_VISION_MODEL : (cfg.model ?? (await provider.resolveModel?.(undefined))));
     } catch (e) {
       if (e instanceof RepairError) throw e;
       throw unavailable();

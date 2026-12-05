@@ -90,10 +90,11 @@ export function clearAiLogs(): void {
 // prices, USD per 1M tokens (input/output) — ESTIMATES only; providers change pricing
 // and local models are free, so unknown/local models contribute 0 cost.
 // First match wins, so list more specific patterns before broader ones. Includes
-// google/gemini-2.5-flash — the default production model (src/lib/ai/openrouter.ts).
+// anthropic/claude-haiku-5.5 — the default production model (src/lib/ai/openrouter.ts).
 const AI_PRICES: { match: RegExp; in: number; out: number }[] = [
   { match: /opus/i, in: 15, out: 75 },
   { match: /sonnet/i, in: 3, out: 15 },
+  { match: /haiku[-.]?5/i, in: 0.1, out: 0.5 },
   { match: /haiku/i, in: 0.8, out: 4 },
   { match: /gpt-4o-mini/i, in: 0.15, out: 0.6 },
   { match: /gpt-4o/i, in: 2.5, out: 10 },

@@ -156,7 +156,9 @@ app.openapi(
         const scan = await createScan(who, pages, "phone");
         await supabaseAdmin.from("pos_scan_links").update({ scan_id: scan.id }).eq("id", link.id);
       } catch (e) {
-        if (e instanceof ScanError && e.scanId) await supabaseAdmin.from("pos_scan_links").update({ scan_id: e.scanId }).eq("id", link.id);
+        // A failed reading must not spend the link: give it back so the phone can send again
+        // (until it expires). The till keeps polling "waiting".
+        await supabaseAdmin.from("pos_scan_links").update({ used_at: null, scan_id: null }).eq("id", link.id);
         throw e;
       }
       return c.json({ success: true }, 201);

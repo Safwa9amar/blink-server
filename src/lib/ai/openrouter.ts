@@ -17,7 +17,7 @@ function reasoningParam(options?: ChatOptions): Record<string, unknown> {
 
 // Fast, cheap default. Free 550B models on OpenRouter are queued and slow —
 // this is the main lever for response latency. Override with OPENROUTER_MODEL.
-const DEFAULT_MODEL = process.env.OPENROUTER_MODEL || "google/gemini-2.5-flash";
+const DEFAULT_MODEL = process.env.OPENROUTER_MODEL || "anthropic/claude-haiku-5.5";
 
 // Embedding default, picked by an eval on the real support FAQs (question → its
 // answer, en/fr/ar): gemini-embedding-001 hit@1 91/90/88%, vs 89/82/68% for
@@ -151,7 +151,7 @@ export class OpenRouterProvider implements AIProvider {
   async listModels(): Promise<string[]> {
     // Live list of REAL model ids from OpenRouter's public models API — only ids
     // the API actually accepts (the old hardcoded list had invalid ids).
-    const fallback = ["google/gemini-2.5-flash", "openai/gpt-4o-mini"];
+    const fallback = ["anthropic/claude-haiku-5.5", "openai/gpt-4o-mini"];
     try {
       const res = await fetch("https://openrouter.ai/api/v1/models", {
         signal: AbortSignal.timeout(8000),

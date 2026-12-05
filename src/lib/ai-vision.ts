@@ -20,6 +20,13 @@ export interface VisionClient {
 }
 
 /**
+ * Default vision model on OpenRouter. google/gemini-2.5-flash was retired by OpenRouter
+ * (404 "no provider serves this model anymore", Dec 2026); Haiku 5.5 reads printed and
+ * handwritten fr/ar invoices well at ~$0.001 a page.
+ */
+export const DEFAULT_VISION_MODEL = "anthropic/claude-haiku-5.5";
+
+/**
  * Blink's configured AI provider with a model that can read images, or null when the provider
  * has no OpenAI-style client / no model. The admin's chat model may be text-only, so OpenRouter
  * defaults to a vision-capable one; `modelOverride` (an env var) wins.
@@ -32,7 +39,7 @@ export async function getVisionClient(modelOverride?: string | null): Promise<Vi
     const client = provider.getClient();
     const model =
       modelOverride ||
-      (cfg.provider === "openrouter" ? "google/gemini-2.5-flash" : (cfg.model ?? (await provider.resolveModel?.(undefined))));
+      (cfg.provider === "openrouter" ? DEFAULT_VISION_MODEL : (cfg.model ?? (await provider.resolveModel?.(undefined))));
     if (!model) return null;
     return { client, model };
   } catch {
