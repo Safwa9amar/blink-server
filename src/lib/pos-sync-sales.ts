@@ -4,22 +4,23 @@ import { z } from "zod";
 import type { OpIssue, OpOutcome } from "./pos-sync";
 import { POS_CANCEL_REASONS } from "../validators/pos-sales";
 
+const MAX_SALE_TOTAL = 9_999_999_999;
 const uuid = z.string().uuid();
 const productLine = z
   .object({
     product_id: uuid,
-    quantity: z.number().positive().finite(),
-    price: z.number().nonnegative().finite(),
+    quantity: z.number().min(0.001).max(999_999),
+    price: z.number().nonnegative().max(99_999_999),
     title: z.string().max(300).default(""),
   })
   .strict();
 const packLine = z
   .object({
     pack_id: uuid,
-    quantity: z.number().int().positive(),
-    price: z.number().nonnegative().finite(),
+    quantity: z.number().int().min(1).max(999_999),
+    price: z.number().nonnegative().max(99_999_999),
     name: z.string().max(300).default(""),
-    items: z.array(z.object({ product_id: uuid, name: z.string().max(300).default(""), quantity: z.number().nonnegative(), free_qty: z.number().nonnegative().default(0) })).max(100),
+    items: z.array(z.object({ product_id: uuid, name: z.string().max(300).default(""), quantity: z.number().nonnegative().max(9999), free_qty: z.number().nonnegative().max(9999).default(0) })).max(100),
   })
   .strict();
 
@@ -30,13 +31,17 @@ export const saleCreatePayload = z.object({
   items: z.array(z.union([productLine, packLine])).min(1).max(500),
   payment_type: z.enum(["cash", "card", "credit"]),
   customer_id: uuid.nullable().optional(),
-  amount_paid: z.number().nonnegative().finite().optional(),
-  discount: z.number().nonnegative().finite().optional(),
+  amount_paid: z.number().nonnegative().max(999_999_999).optional(),
+  discount: z.number().nonnegative().max(999_999_999).optional(),
   due_date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+}).superRefine((p, ctx) => {
+  // The database column holds 12 digits: a bigger sale could never be recorded.
+  const total = p.items.reduce((sum, l) => sum + l.price * l.quantity, 0);
+  if (total > MAX_SALE_TOTAL) ctx.addIssue({ code: "custom", message: "The sale total is too large." });
 });
 export type SaleCreatePayload = z.infer<typeof saleCreatePayload>;
 
-/** The jsonb pos_complete_sale_offline returns. A duplicate answer carries only the first three fields. */
+/** The jsonb pos_complete_sale_offline returns. A duplicate answer is the first three fields merged with the flags stored on the sale (sync_flags; none for a sale from before they existed). */
 export interface OfflineSaleResult {
   sale_id: string;
   receipt_no: string;
@@ -57,9 +62,9 @@ export interface OfflineSaleResult {
   renumbered?: boolean;
 }
 
+/** A duplicate answer carries the flags stored with the sale, so the issues come out the same as the first time. */
 export function saleOutcome(r: OfflineSaleResult, ctx: { occurredAt: string; serverNow: Date; blockHours: number }): OpOutcome {
   const result = { sale_id: r.sale_id, receipt_no: r.receipt_no };
-  if (r.duplicate) return { status: "applied", result, issues: [] };
 
   const about = { sale_id: r.sale_id, receipt_no: r.receipt_no, final_amount: r.final_amount ?? 0 };
   const issues: OpIssue[] = [];
@@ -86,4 +91,19 @@ export const saleCancelPayload = z.object({
 export function cancelOutcome(known: { code: string; message: string }): OpOutcome {
   if (known.code === "already_cancelled") return { status: "applied", result: { already_cancelled: true } };
   return { status: "rejected", code: known.code, error: known.message };
+}
+
+/**
+ * A pos_* RPC failed. A POS| error is decided by `onKnown`; a data exception (SQLSTATE 22xxx: the values can
+ * never be stored) is refused for good so it cannot block the till's queue; everything else (including a
+ * 23505 race on pos_sales_pkey) THROWS so the operation is retried.
+ */
+export function rpcErrorOutcome(
+  error: { code?: string; message?: string } | null,
+  known: { code: string; message: string } | null,
+  onKnown: (k: { code: string; message: string }) => OpOutcome
+): OpOutcome {
+  if (known) return onKnown(known);
+  if (error?.code?.startsWith("22")) return { status: "rejected", code: "unrecordable", error: (error.message ?? "Value cannot be recorded.").slice(0, 200) };
+  throw new Error(error?.message ?? "rpc returned nothing");
 }

@@ -71,14 +71,19 @@ export function opStore(storeId: string, deviceId: string, actorUserId: string) 
 
     async finish(op: SyncOp, outcome: OpOutcome): Promise<void> {
       const { issues, ...stored } = outcome;
-      const { error } = await supabaseAdmin.from("pos_sync_ops").update({ status: outcome.status, result: stored }).eq("op_id", op.op_id);
-      if (error) throw new Error(error.message);
+      // Review items first and idempotently (unique on op_id + kind), THEN mark the op done: if this throws,
+      // the op stays "processing", the till retries, and the flags are never lost.
       if (issues?.length) {
         const ins = await supabaseAdmin
           .from("pos_sync_issues")
-          .insert(issues.map((i) => ({ store_id: storeId, device_id: deviceId, op_id: op.op_id, kind: i.kind, severity: i.severity, details: i.details })));
-        if (ins.error) console.error("[pos sync] issues", ins.error.message);
+          .upsert(
+            issues.map((i) => ({ store_id: storeId, device_id: deviceId, op_id: op.op_id, kind: i.kind, severity: i.severity, details: i.details })),
+            { onConflict: "op_id,kind", ignoreDuplicates: true }
+          );
+        if (ins.error) throw new Error(`issues: ${ins.error.message}`);
       }
+      const { error } = await supabaseAdmin.from("pos_sync_ops").update({ status: outcome.status, result: stored }).eq("op_id", op.op_id);
+      if (error) throw new Error(error.message);
     },
 
     async release(op: SyncOp): Promise<void> {
@@ -87,17 +92,32 @@ export function opStore(storeId: string, deviceId: string, actorUserId: string) 
   };
 }
 
-/** Who made an operation. Staff are looked up once per request; a deleted staff member becomes null (the owner's books). */
-export function staffResolver(storeId: string, session: { id: string; role: PosStaffRole } | null) {
+export type StaffLookup = (staffId: string) => Promise<{ id: string; role: PosStaffRole } | null>;
+
+/**
+ * Who made an operation. Staff are looked up once per request.
+ * The server trusts the till's per-operation author by design: an owner's or manager's offline operation is
+ * legitimately pushed later under a cashier's token, so `staff_id` (not the token) says who did it.
+ *   absent  -> the session's staff member    null -> the owner
+ *   unknown (deleted, or of another store) -> NOT the owner: lowest selling role, so the sale is still recorded
+ *   on the owner's books but owner/manager-only operations (sale.cancel) are refused.
+ */
+export function staffResolver(storeId: string, session: { id: string; role: PosStaffRole } | null, lookup?: StaffLookup) {
+  const find: StaffLookup =
+    lookup ??
+    (async (id) => {
+      const { data, error } = await supabaseAdmin.from("pos_staff").select("id, role").eq("id", id).eq("store_id", storeId).maybeSingle();
+      if (error) throw new Error(error.message);
+      return data ? { id: data.id as string, role: data.role as PosStaffRole } : null;
+    });
   const cache = new Map<string, { staffId: string | null; staffRole: PosStaffRole | null }>();
   return async (staffId: string | null | undefined) => {
     if (staffId === undefined) return { staffId: session?.id ?? null, staffRole: session?.role ?? null };
     if (staffId === null) return { staffId: null, staffRole: null };
     const hit = cache.get(staffId);
     if (hit) return hit;
-    const { data, error } = await supabaseAdmin.from("pos_staff").select("id, role").eq("id", staffId).eq("store_id", storeId).maybeSingle();
-    if (error) throw new Error(error.message);
-    const who = data ? { staffId: data.id as string, staffRole: data.role as PosStaffRole } : { staffId: null, staffRole: null };
+    const row = await find(staffId);
+    const who = row ? { staffId: row.id, staffRole: row.role } : { staffId: null, staffRole: "cashier" as PosStaffRole };
     cache.set(staffId, who);
     return who;
   };

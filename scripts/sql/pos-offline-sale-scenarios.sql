@@ -74,7 +74,7 @@ SELECT pg_temp.ok('s8 pack line', (SELECT pack_id IS NULL AND product_title = 'B
 -- 9. A receipt number already used: the sale is still saved, renumbered and flagged.
 INSERT INTO r SELECT 's9', pg_temp.sale('f0000000-0000-0000-0000-000000000009', '1-000001',
   '[{"product_id":"c0000000-0000-0000-0000-000000000002","quantity":1,"price":200,"title":"Rice"}]', 'cash');
-SELECT pg_temp.ok('s9 renumbered', (SELECT (v->>'renumbered')::boolean AND v->>'receipt_no' = '1-000001-F000' FROM r WHERE name = 's9'));
+SELECT pg_temp.ok('s9 renumbered', (SELECT (v->>'renumbered')::boolean AND v->>'receipt_no' = '1-000001-F0000000' FROM r WHERE name = 's9'));
 
 -- 10. Discount and totals follow the online rules.
 INSERT INTO r SELECT 's10', pg_temp.sale('f0000000-0000-0000-0000-000000000010', '1-000008',
@@ -95,5 +95,45 @@ END $$;
 SELECT pos_cancel_sale('b0000000-0000-0000-0000-000000000001', 'f0000000-0000-0000-0000-000000000006', 'mistake', NULL, NULL, 'Owner');
 SELECT pg_temp.ok('s12 balance 400 -> 100', (SELECT balance = 100 FROM pos_customers WHERE id = 'd0000000-0000-0000-0000-000000000001'));
 SELECT pg_temp.ok('s12 cancelled', (SELECT cancelled_at IS NOT NULL FROM pos_sales WHERE id = 'f0000000-0000-0000-0000-000000000006'));
+
+-- 13. Retry after a lost answer: the duplicate answer still carries the flags of the first one.
+INSERT INTO r SELECT 's13a', pg_temp.sale('f0000000-0000-0000-0000-000000000013', '1-000010',
+  '[{"product_id":"c0000000-0000-0000-0000-000000000001","quantity":1,"price":95,"title":"Milk"}]', 'card');
+INSERT INTO r SELECT 's13b', pg_temp.sale('f0000000-0000-0000-0000-000000000013', '1-000010',
+  '[{"product_id":"c0000000-0000-0000-0000-000000000001","quantity":1,"price":95,"title":"Milk"}]', 'card');
+SELECT pg_temp.ok('s13 second answer is a duplicate with the same price_diffs',
+  (SELECT (b.v->>'duplicate')::boolean AND jsonb_array_length(b.v->'price_diffs') = 1 AND b.v->'price_diffs' = a.v->'price_diffs'
+          AND (b.v->>'final_amount')::numeric = 95
+     FROM r a, r b WHERE a.name = 's13a' AND b.name = 's13b'));
+SELECT pg_temp.ok('s13 flags stored on the sale', (SELECT sync_flags->'price_diffs' = (SELECT v->'price_diffs' FROM r WHERE name = 's13a') FROM pos_sales WHERE id = 'f0000000-0000-0000-0000-000000000013'));
+SELECT pg_temp.ok('s13 online sales have no flags', (SELECT count(*) = 0 FROM pos_sales WHERE NOT sold_offline AND sync_flags IS NOT NULL));
+
+-- 14. A quantity that rounds to 0 at 3 decimals is refused as malformed.
+DO $$ BEGIN
+  PERFORM pg_temp.sale('f0000000-0000-0000-0000-000000000014', '1-000011',
+    '[{"product_id":"c0000000-0000-0000-0000-000000000001","quantity":0.0004,"price":10,"title":"Milk"}]', 'cash');
+  RAISE EXCEPTION 'SCENARIO FAILED: tiny quantity accepted';
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM NOT LIKE 'POS|invalid_quantity|%' THEN RAISE; END IF;
+  RAISE NOTICE 'ok: s14 quantity rounding to zero refused';
+END $$;
+
+-- 15. Pack contents that no longer exist are flagged like deleted products.
+INSERT INTO r SELECT 's15', pg_temp.sale('f0000000-0000-0000-0000-000000000015', '1-000012',
+  '[{"pack_id":"90000000-0000-0000-0000-000000000001","quantity":2,"price":300,"name":"Breakfast","items":[{"product_id":"c0000000-0000-0000-0000-000000000001","name":"Milk","quantity":1,"free_qty":0},{"product_id":"c0000000-0000-0000-0000-00000000dead","name":"Jam","quantity":1,"free_qty":1}]}]', 'cash');
+SELECT pg_temp.ok('s15 missing pack content flagged', (SELECT jsonb_array_length(v->'missing_products') = 1
+  AND v->'missing_products'->0 = '{"title":"Breakfast: Jam","quantity":4,"price":0}'::jsonb FROM r WHERE name = 's15'));
+
+-- 16. A barcode inserted or deleted bumps its product's updated_at (tills pull products by updated_at).
+ALTER TABLE store_products DISABLE TRIGGER trg_store_products_updated_at;
+UPDATE store_products SET updated_at = '2000-01-01' WHERE id = 'c0000000-0000-0000-0000-000000000002';
+ALTER TABLE store_products ENABLE TRIGGER trg_store_products_updated_at;
+INSERT INTO pos_barcodes (store_id, product_id, code) VALUES ('b0000000-0000-0000-0000-000000000001', 'c0000000-0000-0000-0000-000000000002', 'SCN-RICE-2');
+SELECT pg_temp.ok('s16 inserted barcode bumps the product', (SELECT updated_at > '2000-01-02' FROM store_products WHERE id = 'c0000000-0000-0000-0000-000000000002'));
+ALTER TABLE store_products DISABLE TRIGGER trg_store_products_updated_at;
+UPDATE store_products SET updated_at = '2000-01-01' WHERE id = 'c0000000-0000-0000-0000-000000000002';
+ALTER TABLE store_products ENABLE TRIGGER trg_store_products_updated_at;
+DELETE FROM pos_barcodes WHERE code = 'SCN-RICE-2';
+SELECT pg_temp.ok('s16 deleted barcode bumps the product', (SELECT updated_at > '2000-01-02' FROM store_products WHERE id = 'c0000000-0000-0000-0000-000000000002'));
 
 ROLLBACK;

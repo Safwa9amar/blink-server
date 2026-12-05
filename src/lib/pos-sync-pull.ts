@@ -30,6 +30,14 @@ export interface PulledTable {
   replace: boolean;
 }
 
+/** More deleted rows than this since the cursor and the till resyncs from scratch instead of getting a truncated list. */
+export const TOMBSTONE_LIMIT = 5000;
+
+/** The query asks for TOMBSTONE_LIMIT + 1 rows: one more than the limit means some deletes are unknown. */
+export function tombstoneVerdict<T>(rows: T[]): { rows: T[]; resync: boolean } {
+  return rows.length > TOMBSTONE_LIMIT ? { rows: [], resync: true } : { rows, resync: false };
+}
+
 /** The id to continue from when a page came back full. */
 export function nextPage(rows: { id?: unknown }[]): string | null {
   return rows.length === PULL_PAGE ? String(rows[rows.length - 1].id) : null;
@@ -97,13 +105,8 @@ export const PULL_TABLES: PullTable[] = [
     tombstones: "store_products",
     async load({ storeId, since, after }) {
       let q = supabaseAdmin.from("store_products").select(PRODUCT_COLS).eq("store_id", storeId);
-      if (since) {
-        // A new barcode does not touch the product row: also take products whose barcodes changed.
-        const { data: touched, error: bErr } = await supabaseAdmin.from("pos_barcodes").select("product_id").eq("store_id", storeId).gte("updated_at", since).limit(PULL_PAGE);
-        if (bErr) throw new Error(bErr.message);
-        const ids = [...new Set((touched ?? []).map((b) => b.product_id as string))];
-        q = ids.length ? q.or(`updated_at.gte.${since},id.in.(${ids.join(",")})`) : q.gte("updated_at", since);
-      }
+      // A barcode change bumps its product's updated_at (trigger trg_pos_barcodes_touch_product).
+      if (since) q = q.gte("updated_at", since);
       if (after) q = q.gt("id", after);
       const { data, error } = await q.order("id").limit(PULL_PAGE);
       if (error) throw new Error(error.message);
@@ -135,24 +138,29 @@ export const PULL_TABLES: PullTable[] = [
  * One pull. Without `page`: the first page of every table + deletes. With `page`: the next page of one
  * delta table (the till asks while a table's `next` is not null).
  */
-export async function pullChanges(ctx: Omit<PullCtx, "after">, page?: { table: string; after: string }): Promise<Record<string, PulledTable>> {
+export async function pullChanges(ctx: Omit<PullCtx, "after">, page?: { table: string; after: string }): Promise<{ tables: Record<string, PulledTable>; resync: boolean }> {
   const tables = page ? PULL_TABLES.filter((t) => t.name === page.table && !t.replace) : PULL_TABLES;
   const tracked = page ? [] : tables.filter((t) => t.tombstones).map((t) => t.tombstones as string);
   const [rows, tombs] = await Promise.all([
     Promise.all(tables.map((t) => t.load({ ...ctx, after: page?.after ?? null }))),
     ctx.since && tracked.length
-      ? supabaseAdmin.from("pos_tombstones").select("table_name, row_id").eq("store_id", ctx.storeId).in("table_name", tracked).gte("deleted_at", ctx.since).limit(5000)
+      ? supabaseAdmin.from("pos_tombstones").select("table_name, row_id").eq("store_id", ctx.storeId).in("table_name", tracked).gte("deleted_at", ctx.since).order("deleted_at").order("id").limit(TOMBSTONE_LIMIT + 1)
       : Promise.resolve({ data: [] as { table_name: string; row_id: string }[], error: null }),
   ]);
   if (tombs.error) throw new Error(tombs.error.message);
+  const verdict = tombstoneVerdict(tombs.data ?? []);
   const out: Record<string, PulledTable> = {};
   tables.forEach((t, i) => {
+    if (verdict.resync) {
+      out[t.name] = { rows: [], deleted: [], next: null, replace: !!t.replace };
+      return;
+    }
     out[t.name] = {
       rows: rows[i],
-      deleted: (tombs.data ?? []).filter((d) => d.table_name === t.tombstones).map((d) => d.row_id),
+      deleted: verdict.rows.filter((d) => d.table_name === t.tombstones).map((d) => d.row_id),
       next: t.replace ? null : nextPage(rows[i]),
       replace: !!t.replace,
     };
   });
-  return out;
+  return { tables: out, resync: verdict.resync };
 }

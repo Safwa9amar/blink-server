@@ -217,6 +217,8 @@ export const posSales = pgTable(
     deviceId: uuid("device_id").references((): AnyPgColumn => posDevices.id, { onDelete: "set null" }),
     soldOffline: boolean("sold_offline").notNull().default(false),
     syncedAt: ts("synced_at"),
+    // Review flags of an offline sale (20261207120100): returned again when a push is repeated. null = online sale.
+    syncFlags: jsonb("sync_flags"),
     ...timestamps,
   },
   (t) => [
@@ -968,7 +970,7 @@ export const posSyncIssues = pgTable("pos_sync_issues", {
   resolvedByStaffId: staffRef("resolved_by_staff_id"),
   resolvedByUserId: actorRef("resolved_by_user_id"),
   ...timestamps,
-});
+}, (t) => [uniqueIndex("uq_pos_sync_issues_op_kind").on(t.opId, t.kind)]);
 
 export const posTombstones = pgTable(
   "pos_tombstones",

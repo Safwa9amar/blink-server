@@ -3,7 +3,7 @@ import { env } from "../config/env";
 import { notifyLowStock } from "./low-stock";
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { offlineLimits, type OpHandler } from "./pos-sync";
-import { cancelOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
+import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 import { supabaseAdmin } from "./supabase";
 
 export const SYNC_HANDLERS: Record<string, OpHandler> = {
@@ -42,9 +42,7 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       p_due_date: due ? due.toISOString() : null,
     });
     if (error || !data) {
-      const known = parsePosDbError(error?.message);
-      if (known) return { status: "rejected", code: known.code, error: known.message };
-      throw new Error(error?.message ?? "pos_complete_sale_offline returned nothing");
+      return rpcErrorOutcome(error, parsePosDbError(error?.message), (k) => ({ status: "rejected", code: k.code, error: k.message }));
     }
     const result = data as OfflineSaleResult;
     if (!result.duplicate) {
@@ -71,9 +69,7 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       p_actor_name: p.actor_name,
     });
     if (error || !data) {
-      const known = parsePosDbError(error?.message);
-      if (known) return cancelOutcome(known);
-      throw new Error(error?.message ?? "pos_cancel_sale returned nothing");
+      return rpcErrorOutcome(error, parsePosDbError(error?.message), cancelOutcome);
     }
     return { status: "applied", result: data };
   },

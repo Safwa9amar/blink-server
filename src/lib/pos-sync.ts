@@ -18,7 +18,12 @@ export interface SyncOp {
   payload?: unknown;
   /** Who was unlocked on the till when it happened (null = the owner). Absent on stage 0 tills. */
   staff_id?: string | null;
+  /** How many times the till already sent this operation (absent on older tills = 0). */
+  attempts?: number;
 }
+
+/** A handler that THROWS this many times for one operation is given up on: it is recorded as rejected. */
+export const MAX_HANDLER_ATTEMPTS = 10;
 
 export interface OpIssue {
   kind: string;
@@ -122,6 +127,17 @@ const toResult = (op: SyncOp, o: OpOutcome, duplicate: boolean): OpResult => ({
  * Applies a till's operations strictly in its own order. Stops at the first one that cannot be
  * decided now (crash, or another request holds it) and marks it and the rest `retry`.
  */
+/** A rejected outcome without a review item gets one, so the owner sees every operation the server refused. */
+function withRefusalIssue(op: SyncOp, outcome: OpOutcome, occurredAt: string): OpOutcome {
+  if (outcome.status !== "rejected" || outcome.issues?.length) return outcome;
+  const issue: OpIssue = {
+    kind: "operation_refused",
+    severity: "rejected",
+    details: { op_kind: op.kind, code: outcome.code ?? null, error: outcome.error ?? null, occurred_at: occurredAt },
+  };
+  return { ...outcome, issues: [issue] };
+}
+
 export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> {
   const sorted = [...ops].sort((a, b) => a.seq - b.seq);
   const results: OpResult[] = [];
@@ -164,16 +180,23 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
       try {
         outcome = await handler({ ...deps.ctx, ...who, opId: op.op_id, occurredAt }, op.payload);
       } catch (e) {
-        console.error("[pos sync] handler failed", op.kind, op.op_id, e instanceof Error ? e.message : e);
-        try {
-          await deps.release(op);
-        } catch (re) {
-          console.error("[pos sync] release failed", op.op_id, re instanceof Error ? re.message : re);
+        const message = e instanceof Error ? e.message : String(e);
+        console.error("[pos sync] handler failed", op.kind, op.op_id, message);
+        if ((op.attempts ?? 0) >= MAX_HANDLER_ATTEMPTS) {
+          // Tried too many times: stop blocking the till's queue behind it and show it to the owner.
+          outcome = { status: "rejected", code: "handler_failed", error: message.slice(0, 200) };
+        } else {
+          try {
+            await deps.release(op);
+          } catch (re) {
+            console.error("[pos sync] release failed", op.op_id, re instanceof Error ? re.message : re);
+          }
+          retryFrom(i);
+          break;
         }
-        retryFrom(i);
-        break;
       }
     }
+    outcome = withRefusalIssue(op, outcome, occurredAt);
     try {
       await deps.finish(op, outcome);
     } catch (e) {

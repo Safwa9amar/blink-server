@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { correctOccurredAt, offlineLimits, pullCursor, runOps, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
+import { MAX_HANDLER_ATTEMPTS, correctOccurredAt, offlineLimits, pullCursor, runOps, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
 
-const op = (seq: number, kind = "sync.ping"): SyncOp => ({
+const finished: OpOutcome[] = [];
+const op = (seq: number, kind = "sync.ping", attempts?: number): SyncOp => ({
   op_id: `00000000-0000-4000-8000-00000000000${seq}`,
   seq,
   kind,
   occurred_at: "2026-12-06T10:00:00.000Z",
   payload: { n: seq },
+  ...(attempts === undefined ? {} : { attempts }),
 });
 
 function deps(over: Partial<RunDeps> = {}): RunDeps & { log: string[] } {
@@ -25,7 +27,10 @@ function deps(over: Partial<RunDeps> = {}): RunDeps & { log: string[] } {
     ctx: { storeId: "s", deviceId: "d", actorUserId: "u" },
     resolveStaff: async (id) => ({ staffId: id ?? null, staffRole: id ? "cashier" : null }),
     claim: async () => ({ state: "new" }),
-    finish: async (o, outcome) => void log.push(`finish:${o.seq}:${outcome.status}`),
+    finish: async (o, outcome) => {
+      log.push(`finish:${o.seq}:${outcome.status}`);
+      finished.push(outcome);
+    },
     release: async (o) => void log.push(`release:${o.seq}`),
     ...over,
   };
@@ -135,5 +140,58 @@ describe("pos-sync", () => {
     await runOps([{ ...op(1, "who"), staff_id: "staff-a" }, { ...op(2, "who"), staff_id: null }], d);
     assert.deepEqual(seen, [["staff-a", "cashier"], [null, null]]);
     assert.deepEqual(claimed, ["staff-a", null]);
+  });
+
+  describe("a poisoned operation", () => {
+    const boom = (d: ReturnType<typeof deps>) => {
+      d.handlers["boom"] = async () => {
+        throw new Error("value out of range");
+      };
+    };
+    it("is still retried below the attempts threshold", async () => {
+      const d = deps();
+      boom(d);
+      const res = await runOps([op(1, "boom", MAX_HANDLER_ATTEMPTS - 1), op(2)], d);
+      assert.deepEqual(res.map((r) => r.status), ["retry", "retry"]);
+      assert.ok(d.log.includes("release:1"));
+    });
+    it("is recorded as rejected (handler_failed) from the threshold on, and the queue moves on", async () => {
+      const d = deps();
+      boom(d);
+      finished.length = 0;
+      const res = await runOps([op(1, "boom", MAX_HANDLER_ATTEMPTS), op(2)], d);
+      assert.deepEqual(res.map((r) => r.status), ["rejected", "applied"]);
+      assert.equal(res[0].code, "handler_failed");
+      assert.equal(res[0].error, "value out of range");
+      assert.ok(!d.log.some((l) => l.startsWith("release:")));
+      assert.equal(finished[0].issues?.[0].kind, "operation_refused");
+    });
+  });
+
+  describe("rejected operations reach the review list", () => {
+    it("adds an operation_refused issue to an unknown kind", async () => {
+      const d = deps();
+      finished.length = 0;
+      await runOps([op(1, "nope")], d);
+      const issue = finished[0].issues![0];
+      assert.equal(issue.kind, "operation_refused");
+      assert.equal(issue.severity, "rejected");
+      assert.deepEqual(issue.details, { op_kind: "nope", code: "unknown_kind", error: 'This server does not know "nope".', occurred_at: "2026-12-06T10:00:00.000Z" });
+    });
+    it("adds one to a handler rejection that has none, and keeps issues a handler already gave", async () => {
+      const d = deps();
+      d.handlers["no"] = async () => ({ status: "rejected", code: "pos_role_denied", error: "No." });
+      d.handlers["own"] = async () => ({ status: "rejected", code: "x", error: "y", issues: [{ kind: "mine", severity: "rejected", details: {} }] });
+      finished.length = 0;
+      await runOps([op(1, "no"), op(2, "own")], d);
+      assert.deepEqual(finished[0].issues!.map((i) => i.kind), ["operation_refused"]);
+      assert.deepEqual(finished[1].issues!.map((i) => i.kind), ["mine"]);
+    });
+    it("does not add one to an applied operation", async () => {
+      const d = deps();
+      finished.length = 0;
+      await runOps([op(1)], d);
+      assert.equal(finished[0].issues, undefined);
+    });
   });
 });

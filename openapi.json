@@ -26125,6 +26125,12 @@
                   "type": "string",
                   "nullable": true,
                   "format": "uuid"
+                },
+                "attempts": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 100000,
+                  "description": "How many times the till already sent this operation. From 10 on, a failing operation is recorded as rejected (handler_failed) instead of retried"
                 }
               },
               "required": [
@@ -26159,6 +26165,10 @@
             "maxLength": 40,
             "example": "2026-12-06T10:00:00.000Z",
             "description": "Send back as ?cursor= on the next pull"
+          },
+          "resync": {
+            "type": "boolean",
+            "description": "true = too many rows were deleted since the cursor to list them: `tables` is empty, the till must clear its local copy and pull again from scratch (no cursor)"
           },
           "tables": {
             "type": "object",
@@ -26201,6 +26211,7 @@
         "required": [
           "server_now",
           "cursor",
+          "resync",
           "tables"
         ]
       },
@@ -26302,7 +26313,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "price_differs | product_deleted | credit_limit_passed | customer_missing | receipt_renumbered | late_offline"
+            "description": "price_differs | product_deleted | credit_limit_passed | customer_missing | receipt_renumbered | late_offline | operation_refused"
           },
           "severity": {
             "type": "string",
@@ -58688,8 +58699,7 @@
           {
             "schema": {
               "type": "string",
-              "minLength": 10,
-              "maxLength": 40,
+              "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,6})?(Z|[+-]\\d{2}:\\d{2})$",
               "example": "2026-12-06T10:00:00.000Z"
             },
             "required": false,

@@ -39,6 +39,7 @@ const op = z.object({
   occurred_at: iso,
   payload: z.unknown().optional(),
   staff_id: z.string().uuid().nullable().optional(),
+  attempts: z.number().int().min(0).max(100000).optional().openapi({ description: "How many times the till already sent this operation. From 10 on, a failing operation is recorded as rejected (handler_failed) instead of retried" }),
 });
 
 export const posSyncPushBody = z
@@ -64,8 +65,14 @@ export const PosSyncOpResult = z
 
 export const PosSyncPushResponse = z.object({ server_now: iso, results: z.array(PosSyncOpResult) }).openapi("PosSyncPushResponse");
 
+const isoStrict = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,6})?(Z|[+-]\d{2}:\d{2})$/, "Invalid cursor")
+  .refine((v) => !Number.isNaN(Date.parse(v)), "Invalid cursor")
+  .openapi({ example: "2026-12-06T10:00:00.000Z" });
+
 export const posSyncPullQuery = z.object({
-  cursor: iso.optional(),
+  cursor: isoStrict.optional(),
   table: z.string().regex(/^[a-z_]{1,40}$/).optional().openapi({ description: "With `after`: the next page of this table only" }),
   after: z.string().uuid().optional(),
 });
@@ -74,6 +81,7 @@ export const PosSyncPullResponse = z
   .object({
     server_now: iso,
     cursor: iso.openapi({ description: "Send back as ?cursor= on the next pull" }),
+    resync: z.boolean().openapi({ description: "true = too many rows were deleted since the cursor to list them: `tables` is empty, the till must clear its local copy and pull again from scratch (no cursor)" }),
     tables: z.record(z.string(), z.object({ rows: z.array(z.record(z.string(), z.unknown())), deleted: z.array(z.string().uuid()), next: z.string().nullable(), replace: z.boolean() })),
   })
   .openapi("PosSyncPullResponse");
@@ -101,7 +109,7 @@ export const posSyncDeviceBody = z
 export const PosSyncIssue = z
   .object({
     id: z.string().uuid(),
-    kind: z.string().openapi({ description: "price_differs | product_deleted | credit_limit_passed | customer_missing | receipt_renumbered | late_offline" }),
+    kind: z.string().openapi({ description: "price_differs | product_deleted | credit_limit_passed | customer_missing | receipt_renumbered | late_offline | operation_refused" }),
     severity: z.enum(["info", "review", "rejected"]),
     details: z.record(z.string(), z.unknown()),
     created_at: z.string(),
