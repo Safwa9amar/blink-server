@@ -1,0 +1,164 @@
+// POS offline sync — mounted at /pos/sync (routes/pos/index.ts). Any till role.
+// push: a till's queued operations, applied once each, in its order (lib/pos-sync.ts).
+// pull: rows changed since the cursor + deleted ids. heartbeat: "this till is alive".
+// devices: the owner/manager names or retires tills.
+import { env } from "../../../config/env";
+import { offlineLimits, pullCursor, runOps } from "../../../lib/pos-sync";
+import { SYNC_HANDLERS } from "../../../lib/pos-sync-handlers";
+import { pullChanges } from "../../../lib/pos-sync-pull";
+import { opStore, registerDevice } from "../../../lib/pos-sync-store";
+import { supabaseAdmin } from "../../../lib/supabase";
+import { getPos, requirePosRole } from "../../../middleware/pos-auth";
+import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../../openapi";
+import {
+  PosSyncDeviceRow,
+  PosSyncDevicesResponse,
+  PosSyncHeartbeatResponse,
+  PosSyncPullResponse,
+  PosSyncPushResponse,
+  posSyncDeviceBody,
+  posSyncHeartbeatBody,
+  posSyncPullQuery,
+  posSyncPushBody,
+} from "../../../validators/pos-sync";
+
+const app = router();
+
+const DEVICE_COLS = "id, code, name, last_seen_at, last_sync_at, pending_count, oldest_pending_at, retired_at";
+const RETIRED = { error: "This till was retired by the store owner.", code: "device_retired" } as const;
+const FAILED = { error: "This till could not be registered. Please try again.", code: "device_failed" } as const;
+
+// ─── POST /pos/sync/heartbeat ────────────────────────────────────────
+app.openapi(
+  createRoute({
+    method: "post",
+    path: "/heartbeat",
+    operationId: "posSyncHeartbeat",
+    tags: ["pos"],
+    security: bearer,
+    request: { body: { ...json(posSyncHeartbeatBody), required: true } },
+    responses: { 200: json(PosSyncHeartbeatResponse), 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403] },
+  }),
+  async (c) => {
+    const { storeId } = getPos(c);
+    const body = c.req.valid("json");
+    const device = await registerDevice(storeId, body.device_id, c.req.header("user-agent") ?? null, body.app_version ?? null);
+    if (!device) return c.json(FAILED, 400);
+    if (device.retired) return c.json(RETIRED, 403);
+    const now = new Date().toISOString();
+    await supabaseAdmin
+      .from("pos_devices")
+      .update({
+        last_seen_at: now,
+        pending_count: body.pending,
+        oldest_pending_at: body.oldest_pending_at ?? null,
+        closed_cleanly: body.closing === true && body.pending === 0,
+        ...(body.app_version ? { app_version: body.app_version } : {}),
+      })
+      .eq("id", device.id);
+    return c.json({ server_now: now, limits: offlineLimits(env), device }, 200);
+  }
+);
+
+// ─── POST /pos/sync/push ─────────────────────────────────────────────
+app.openapi(
+  createRoute({
+    method: "post",
+    path: "/push",
+    operationId: "posSyncPush",
+    tags: ["pos"],
+    security: bearer,
+    request: { body: { ...json(posSyncPushBody), required: true } },
+    responses: { 200: json(PosSyncPushResponse), 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403] },
+  }),
+  async (c) => {
+    const { storeId, staff } = getPos(c);
+    const body = c.req.valid("json");
+    const device = await registerDevice(storeId, body.device_id, c.req.header("user-agent") ?? null, null);
+    if (!device) return c.json(FAILED, 400);
+    if (device.retired) return c.json(RETIRED, 403);
+
+    const serverNow = new Date();
+    const actor = { staff_id: staff?.id ?? null, actor_user_id: c.get("userId") };
+    const results = await runOps(body.ops, {
+      handlers: SYNC_HANDLERS,
+      ctx: { storeId, deviceId: device.id, staffId: actor.staff_id, actorUserId: actor.actor_user_id },
+      serverNow,
+      deviceNow: body.device_now,
+      ...opStore(storeId, device.id, actor),
+    });
+    const now = serverNow.toISOString();
+    await supabaseAdmin.from("pos_devices").update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false }).eq("id", device.id);
+    return c.json({ server_now: now, results }, 200);
+  }
+);
+
+// ─── GET /pos/sync/pull ──────────────────────────────────────────────
+app.openapi(
+  createRoute({
+    method: "get",
+    path: "/pull",
+    operationId: "posSyncPull",
+    tags: ["pos"],
+    security: bearer,
+    request: { query: posSyncPullQuery },
+    responses: { 200: json(PosSyncPullResponse), 400: errorResponses[400], 401: errorResponses[401] },
+  }),
+  async (c) => {
+    const { storeId, staff } = getPos(c);
+    const { cursor } = c.req.valid("query");
+    const started = new Date();
+    try {
+      const tables = await pullChanges({ storeId, since: cursor ?? null, staffRole: staff?.role ?? null });
+      return c.json({ server_now: started.toISOString(), cursor: pullCursor(started), tables }, 200);
+    } catch (e) {
+      console.error("[pos sync pull]", e instanceof Error ? e.message : e);
+      return c.json({ error: "The store data could not be loaded. Please try again.", code: "pull_failed" }, 400);
+    }
+  }
+);
+
+// ─── GET /pos/sync/devices ───────────────────────────────────────────
+app.openapi(
+  createRoute({
+    method: "get",
+    path: "/devices",
+    operationId: "posSyncDevices",
+    tags: ["pos"],
+    security: bearer,
+    middleware: [requirePosRole("manager")] as const,
+    responses: { 200: json(PosSyncDevicesResponse), 401: errorResponses[401], 403: errorResponses[403] },
+  }),
+  async (c) => {
+    const { storeId } = getPos(c);
+    const { data } = await supabaseAdmin.from("pos_devices").select(DEVICE_COLS).eq("store_id", storeId).order("code");
+    return c.json({ devices: (data ?? []) as any[] }, 200);
+  }
+);
+
+// ─── PATCH /pos/sync/devices/{id} ────────────────────────────────────
+app.openapi(
+  createRoute({
+    method: "patch",
+    path: "/devices/{id}",
+    operationId: "posSyncDeviceUpdate",
+    tags: ["pos"],
+    security: bearer,
+    middleware: [requirePosRole("manager")] as const,
+    request: { params: IdParam, body: { ...json(posSyncDeviceBody), required: true } },
+    responses: { 200: json(PosSyncDeviceRow), 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+  }),
+  async (c) => {
+    const { storeId } = getPos(c);
+    const { id } = c.req.valid("param");
+    const body = c.req.valid("json");
+    const patch: Record<string, unknown> = {};
+    if (body.name !== undefined) patch.name = body.name;
+    if (body.retired !== undefined) patch.retired_at = body.retired ? new Date().toISOString() : null;
+    const { data } = await supabaseAdmin.from("pos_devices").update(patch).eq("id", id).eq("store_id", storeId).select(DEVICE_COLS).maybeSingle();
+    if (!data) return c.json({ error: "Till not found" }, 404);
+    return c.json(data as any, 200);
+  }
+);
+
+export default app;

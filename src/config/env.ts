@@ -180,6 +180,10 @@ const envSchema = z.object({
   // anthropic/claude-haiku-5.5 on OpenRouter (DEFAULT_VISION_MODEL), else the configured AI model.
   GOOGLE_VISION_API_KEY: z.preprocess(blankToUndefined, z.string().trim().optional()),
   POS_INVOICE_SCAN_MODEL: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  // POS offline mode (src/lib/pos-sync.ts): hours a till may stay offline before the warning /
+  // before new records are blocked. Sent to tills in the heartbeat, so a change needs no POS release.
+  POS_OFFLINE_WARN_H: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  POS_OFFLINE_BLOCK_H: z.preprocess(blankToUndefined, z.string().trim().optional()),
 });
 
 export const env = envSchema.parse(process.env);

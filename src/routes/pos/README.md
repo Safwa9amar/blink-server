@@ -6,7 +6,7 @@ Contract: `~/blink/docs/superpowers/specs/2026-11-29-blink-pos-design.md`. Schem
 ## Layout
 `index.ts` applies `posAuth` to everything except `/pos/auth/{send-otp,verify-otp,oauth,select-store,handoff,refresh}` and `/pos/auth/onboarding*` (own bearer)
 and mounts: `/auth`, `/me`, `/staff` (foundation) and one folder per domain at `/pos/<domain>`:
-`catalog sales customers suppliers repairs finance reports settings orders`. Each domain `index.ts`
+`catalog sales customers suppliers repairs finance reports settings orders sync`. Each domain `index.ts`
 `export default router()` and defines paths **relative to its mount** (`"/"`, `"/{id}"`, `"/summary"` …).
 Fill your own folder; don't edit another domain's. Wire sub-files like `routes/merchant/index.ts`
 (`app.route("/", thing)`), one file per endpoint group.
@@ -63,3 +63,15 @@ That token calls `GET /pos/auth/onboarding` (state), `POST /pos/auth/onboarding/
 A token minted before an unlock/lock no longer matches the session -> 401 `stale_token` (client refreshes).
 Existing merchant order endpoints (`/merchant/orders*`) also accept the POS token, scoped to its store
 (`src/middleware/auth.ts`, `src/lib/pos-scope.ts`) — the orders domain does not need new auth code.
+
+## Offline sync (`/pos/sync`, stage 0)
+`POST /heartbeat`, `POST /push`, `GET /pull`, `GET /devices`, `PATCH /devices/{id}`. Design:
+`safwanPos/docs/superpowers/specs/2026-12-05-pos-offline-sync-design.md`.
+- A till queues **operations** `{ op_id, seq, kind, occurred_at, payload }` and pushes them in order. `op_id` is the
+  idempotency key (`pos_sync_ops`): a repeat returns the stored answer with `duplicate: true`.
+- To make something work offline, add a handler to `src/lib/pos-sync-handlers.ts` that calls the same code as the online
+  endpoint. Return an outcome for anything decided (`rejected` is final); **throw** only for failures worth retrying.
+  A handler can run twice for one `op_id` after a crash: key its rows on a client id.
+- To copy a table to the tills, add an entry to `PULL_TABLES` (`src/lib/pos-sync-pull.ts`) and a `pos_tombstone`
+  delete trigger on the table. Drop cost fields for cashiers inside the entry.
+- These three endpoints also answer while the till is locked (`allowedWhileLocked`).

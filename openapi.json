@@ -25917,6 +25917,344 @@
           "channel"
         ]
       },
+      "PosSyncHeartbeatResponse": {
+        "type": "object",
+        "properties": {
+          "server_now": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 40,
+            "example": "2026-12-06T10:00:00.000Z"
+          },
+          "limits": {
+            "$ref": "#/components/schemas/PosSyncLimits"
+          },
+          "device": {
+            "$ref": "#/components/schemas/PosSyncDevice"
+          }
+        },
+        "required": [
+          "server_now",
+          "limits",
+          "device"
+        ]
+      },
+      "PosSyncLimits": {
+        "type": "object",
+        "properties": {
+          "warn_h": {
+            "type": "number"
+          },
+          "block_h": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "warn_h",
+          "block_h"
+        ],
+        "description": "Hours a till may stay offline before the warning / before new records are blocked"
+      },
+      "PosSyncDevice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "retired": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "retired"
+        ]
+      },
+      "PosSyncHeartbeatBody": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Generated once on the till and kept in its local database"
+          },
+          "pending": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000000
+          },
+          "oldest_pending_at": {
+            "type": "string",
+            "nullable": true,
+            "minLength": 10,
+            "maxLength": 40,
+            "example": "2026-12-06T10:00:00.000Z"
+          },
+          "app_version": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "closing": {
+            "type": "boolean",
+            "description": "true from the beacon sent when the POS window closes"
+          }
+        },
+        "required": [
+          "device_id",
+          "pending"
+        ]
+      },
+      "PosSyncPushResponse": {
+        "type": "object",
+        "properties": {
+          "server_now": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 40,
+            "example": "2026-12-06T10:00:00.000Z"
+          },
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosSyncOpResult"
+            }
+          }
+        },
+        "required": [
+          "server_now",
+          "results"
+        ]
+      },
+      "PosSyncOpResult": {
+        "type": "object",
+        "properties": {
+          "op_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "review",
+              "rejected",
+              "retry"
+            ],
+            "description": "applied/review = recorded; rejected = refused for good; retry = nothing recorded, send again"
+          },
+          "duplicate": {
+            "type": "boolean",
+            "description": "The server already had this op_id; the stored answer is returned"
+          },
+          "result": {
+            "nullable": true
+          },
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "op_id",
+          "status",
+          "duplicate"
+        ]
+      },
+      "PosSyncPushBody": {
+        "type": "object",
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Generated once on the till and kept in its local database"
+          },
+          "device_now": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 40,
+            "example": "2026-12-06T10:00:00.000Z",
+            "description": "The till's clock when it sent this; used to correct occurred_at"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "op_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "seq": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "exclusiveMinimum": true
+                },
+                "kind": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 60,
+                  "pattern": "^[a-z][a-z0-9_.]*$"
+                },
+                "occurred_at": {
+                  "type": "string",
+                  "minLength": 10,
+                  "maxLength": 40,
+                  "example": "2026-12-06T10:00:00.000Z"
+                },
+                "payload": {
+                  "nullable": true
+                }
+              },
+              "required": [
+                "op_id",
+                "seq",
+                "kind",
+                "occurred_at"
+              ]
+            },
+            "minItems": 1,
+            "maxItems": 50
+          }
+        },
+        "required": [
+          "device_id",
+          "device_now",
+          "ops"
+        ]
+      },
+      "PosSyncPullResponse": {
+        "type": "object",
+        "properties": {
+          "server_now": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 40,
+            "example": "2026-12-06T10:00:00.000Z"
+          },
+          "cursor": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 40,
+            "example": "2026-12-06T10:00:00.000Z",
+            "description": "Send back as ?cursor= on the next pull"
+          },
+          "tables": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "properties": {
+                "rows": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "nullable": true
+                    }
+                  }
+                },
+                "deleted": {
+                  "type": "array",
+                  "items": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              },
+              "required": [
+                "rows",
+                "deleted"
+              ]
+            }
+          }
+        },
+        "required": [
+          "server_now",
+          "cursor",
+          "tables"
+        ]
+      },
+      "PosSyncDevicesResponse": {
+        "type": "object",
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosSyncDeviceRow"
+            }
+          }
+        },
+        "required": [
+          "devices"
+        ]
+      },
+      "PosSyncDeviceRow": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "code": {
+            "type": "integer"
+          },
+          "name": {
+            "type": "string"
+          },
+          "last_seen_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "last_sync_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "pending_count": {
+            "type": "integer"
+          },
+          "oldest_pending_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "retired_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "last_seen_at",
+          "last_sync_at",
+          "pending_count",
+          "oldest_pending_at",
+          "retired_at"
+        ]
+      },
+      "PosSyncDeviceBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 40
+          },
+          "retired": {
+            "type": "boolean"
+          }
+        }
+      },
       "RiderEarningsResponse": {
         "type": "object",
         "properties": {
@@ -58069,6 +58407,317 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Ok"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/heartbeat": {
+      "post": {
+        "operationId": "posSyncHeartbeat",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosSyncHeartbeatBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSyncHeartbeatResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/push": {
+      "post": {
+        "operationId": "posSyncPush",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosSyncPushBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSyncPushResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/pull": {
+      "get": {
+        "operationId": "posSyncPull",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 10,
+              "maxLength": 40,
+              "example": "2026-12-06T10:00:00.000Z"
+            },
+            "required": false,
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSyncPullResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/devices": {
+      "get": {
+        "operationId": "posSyncDevices",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSyncDevicesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/sync/devices/{id}": {
+      "patch": {
+        "operationId": "posSyncDeviceUpdate",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosSyncDeviceBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosSyncDeviceRow"
                 }
               }
             }
