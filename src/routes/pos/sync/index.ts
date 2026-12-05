@@ -117,10 +117,10 @@ app.openapi(
   }),
   async (c) => {
     const { storeId, staff } = getPos(c);
-    const { cursor } = c.req.valid("query");
+    const { cursor, table, after } = c.req.valid("query");
     const started = new Date();
     try {
-      const tables = await pullChanges({ storeId, since: cursor ?? null, staffRole: staff?.role ?? null });
+      const tables = await pullChanges({ storeId, since: cursor ?? null, staffRole: staff?.role ?? null }, table && after ? { table, after } : undefined);
       return c.json({ server_now: started.toISOString(), cursor: pullCursor(started), tables }, 200);
     } catch (e) {
       console.error("[pos sync pull]", e instanceof Error ? e.message : e);

@@ -26114,6 +26114,11 @@
                 },
                 "payload": {
                   "nullable": true
+                },
+                "staff_id": {
+                  "type": "string",
+                  "nullable": true,
+                  "format": "uuid"
                 }
               },
               "required": [
@@ -26169,11 +26174,20 @@
                     "type": "string",
                     "format": "uuid"
                   }
+                },
+                "next": {
+                  "type": "string",
+                  "nullable": true
+                },
+                "replace": {
+                  "type": "boolean"
                 }
               },
               "required": [
                 "rows",
-                "deleted"
+                "deleted",
+                "next",
+                "replace"
               ]
             }
           }
@@ -58597,6 +58611,26 @@
             },
             "required": false,
             "name": "cursor",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z_]{1,40}$",
+              "description": "With `after`: the next page of this table only"
+            },
+            "required": false,
+            "description": "With `after`: the next page of this table only",
+            "name": "table",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "after",
             "in": "query"
           }
         ],

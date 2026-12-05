@@ -1,64 +1,141 @@
 // Blink POS offline sync — what a till copies locally. One entry per local table.
-// `since` null = first pull (everything). Cost fields must be dropped for cashiers by the entry itself.
-import { supabaseAdmin } from "./supabase";
+//  delta tables   rows changed since the cursor, paged by id, deletes from pos_tombstones
+//  replace tables the whole (small) list every time; the till replaces its copy
+// The till copy never holds cost fields: the local database is shared by everyone who uses the PC.
+import { normalizeSaleUnit, productBarcodes, tillPrice } from "./pos-catalog";
+import { sellablePacks } from "./pos-sellable-packs";
 import type { PosStaffRole } from "./pos-auth";
+import { supabaseAdmin } from "./supabase";
+
+export const PULL_PAGE = 1000;
 
 export interface PullCtx {
   storeId: string;
   since: string | null;
   staffRole: PosStaffRole | null;
+  /** Keyset paging: only rows with id > after. */
+  after: string | null;
 }
 export interface PullTable {
-  /** Local table name on the till. */
   name: string;
-  /** Server table whose deletes are tracked in pos_tombstones (omit for single-row tables). */
   tombstones?: string;
+  replace?: boolean;
   load(ctx: PullCtx): Promise<Record<string, unknown>[]>;
 }
+export interface PulledTable {
+  rows: Record<string, unknown>[];
+  deleted: string[];
+  /** Pass back as `after` (with `table`) to get the next page; null = done. */
+  next: string | null;
+  replace: boolean;
+}
+
+/** The id to continue from when a page came back full. */
+export function nextPage(rows: { id?: unknown }[]): string | null {
+  return rows.length === PULL_PAGE ? String(rows[rows.length - 1].id) : null;
+}
+
+/** A store_products row (with its pos_barcodes) as the till keeps it. */
+export function tillProductRow(row: any) {
+  const extra = [...(row.barcodes ?? [])].sort((a: any, b: any) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))).map((b: any) => b.code);
+  return {
+    id: row.id as string,
+    title: row.title as string,
+    image: ((row.photos ?? [])[0] ?? row.image ?? "") as string,
+    category: (row.category ?? "") as string,
+    barcodes: productBarcodes(row.barcode, extra),
+    price: tillPrice(row.pos_price, row.price),
+    stock: Number(row.stock ?? 0),
+    min_stock: Number(row.min_stock ?? 0),
+    sale_unit: normalizeSaleUnit(row.sale_unit) ?? "each",
+    updated_at: row.updated_at as string,
+  };
+}
+
+const PRODUCT_COLS = "id, title, image, photos, category, barcode, price, pos_price, stock, min_stock, sale_unit, updated_at, barcodes:pos_barcodes(code, created_at)";
 
 export const PULL_TABLES: PullTable[] = [
   {
     name: "staff",
     tombstones: "pos_staff",
-    async load({ storeId, since }) {
+    async load({ storeId, since, after }) {
       let q = supabaseAdmin.from("pos_staff").select("id, name, role, is_active, updated_at").eq("store_id", storeId);
       if (since) q = q.gte("updated_at", since);
-      const { data, error } = await q.order("updated_at").limit(1000);
+      if (after) q = q.gt("id", after);
+      const { data, error } = await q.order("id").limit(PULL_PAGE);
       if (error) throw new Error(error.message);
       return data ?? [];
     },
   },
   {
     name: "settings",
-    // One row per store, always sent: it is tiny and stores.updated_at moves for unrelated reasons.
+    replace: true,
     async load({ storeId }) {
       const { data, error } = await supabaseAdmin.from("stores").select("id, name, logo, phone, pos_settings").eq("id", storeId).maybeSingle();
       if (error) throw new Error(error.message);
       return data ? [data] : [];
     },
   },
+  {
+    name: "products",
+    tombstones: "store_products",
+    async load({ storeId, since, after }) {
+      let q = supabaseAdmin.from("store_products").select(PRODUCT_COLS).eq("store_id", storeId);
+      if (since) {
+        // A new barcode does not touch the product row: also take products whose barcodes changed.
+        const { data: touched, error: bErr } = await supabaseAdmin.from("pos_barcodes").select("product_id").eq("store_id", storeId).gte("updated_at", since).limit(PULL_PAGE);
+        if (bErr) throw new Error(bErr.message);
+        const ids = [...new Set((touched ?? []).map((b) => b.product_id as string))];
+        q = ids.length ? q.or(`updated_at.gte.${since},id.in.(${ids.join(",")})`) : q.gte("updated_at", since);
+      }
+      if (after) q = q.gt("id", after);
+      const { data, error } = await q.order("id").limit(PULL_PAGE);
+      if (error) throw new Error(error.message);
+      return (data ?? []).map(tillProductRow);
+    },
+  },
+  {
+    name: "customers",
+    tombstones: "pos_customers",
+    async load({ storeId, since, after }) {
+      let q = supabaseAdmin.from("pos_customers").select("id, name, phone, balance, credit_limit, updated_at").eq("store_id", storeId);
+      if (since) q = q.gte("updated_at", since);
+      if (after) q = q.gt("id", after);
+      const { data, error } = await q.order("id").limit(PULL_PAGE);
+      if (error) throw new Error(error.message);
+      return (data ?? []).map((c) => ({ ...c, balance: Number(c.balance ?? 0), credit_limit: c.credit_limit == null ? null : Number(c.credit_limit) }));
+    },
+  },
+  {
+    name: "packs",
+    replace: true,
+    async load({ storeId, staffRole }) {
+      return staffRole === "repair" ? [] : sellablePacks(storeId);
+    },
+  },
 ];
 
-export async function pullChanges(ctx: PullCtx): Promise<Record<string, { rows: Record<string, unknown>[]; deleted: string[] }>> {
-  const tracked = PULL_TABLES.filter((t) => t.tombstones).map((t) => t.tombstones as string);
+/**
+ * One pull. Without `page`: the first page of every table + deletes. With `page`: the next page of one
+ * delta table (the till asks while a table's `next` is not null).
+ */
+export async function pullChanges(ctx: Omit<PullCtx, "after">, page?: { table: string; after: string }): Promise<Record<string, PulledTable>> {
+  const tables = page ? PULL_TABLES.filter((t) => t.name === page.table && !t.replace) : PULL_TABLES;
+  const tracked = page ? [] : tables.filter((t) => t.tombstones).map((t) => t.tombstones as string);
   const [rows, tombs] = await Promise.all([
-    Promise.all(PULL_TABLES.map((t) => t.load(ctx))),
+    Promise.all(tables.map((t) => t.load({ ...ctx, after: page?.after ?? null }))),
     ctx.since && tracked.length
-      ? supabaseAdmin
-          .from("pos_tombstones")
-          .select("table_name, row_id")
-          .eq("store_id", ctx.storeId)
-          .in("table_name", tracked)
-          .gte("deleted_at", ctx.since)
-          .limit(5000)
+      ? supabaseAdmin.from("pos_tombstones").select("table_name, row_id").eq("store_id", ctx.storeId).in("table_name", tracked).gte("deleted_at", ctx.since).limit(5000)
       : Promise.resolve({ data: [] as { table_name: string; row_id: string }[], error: null }),
   ]);
   if (tombs.error) throw new Error(tombs.error.message);
-  const out: Record<string, { rows: Record<string, unknown>[]; deleted: string[] }> = {};
-  PULL_TABLES.forEach((t, i) => {
+  const out: Record<string, PulledTable> = {};
+  tables.forEach((t, i) => {
     out[t.name] = {
       rows: rows[i],
       deleted: (tombs.data ?? []).filter((d) => d.table_name === t.tombstones).map((d) => d.row_id),
+      next: t.replace ? null : nextPage(rows[i]),
+      replace: !!t.replace,
     };
   });
   return out;

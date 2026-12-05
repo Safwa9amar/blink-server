@@ -64,13 +64,17 @@ export const PosSyncOpResult = z
 
 export const PosSyncPushResponse = z.object({ server_now: iso, results: z.array(PosSyncOpResult) }).openapi("PosSyncPushResponse");
 
-export const posSyncPullQuery = z.object({ cursor: iso.optional() });
+export const posSyncPullQuery = z.object({
+  cursor: iso.optional(),
+  table: z.string().regex(/^[a-z_]{1,40}$/).optional().openapi({ description: "With `after`: the next page of this table only" }),
+  after: z.string().uuid().optional(),
+});
 
 export const PosSyncPullResponse = z
   .object({
     server_now: iso,
     cursor: iso.openapi({ description: "Send back as ?cursor= on the next pull" }),
-    tables: z.record(z.string(), z.object({ rows: z.array(z.record(z.string(), z.unknown())), deleted: z.array(z.string().uuid()) })),
+    tables: z.record(z.string(), z.object({ rows: z.array(z.record(z.string(), z.unknown())), deleted: z.array(z.string().uuid()), next: z.string().nullable(), replace: z.boolean() })),
   })
   .openapi("PosSyncPullResponse");
 
