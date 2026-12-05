@@ -2,7 +2,12 @@
 import { z } from "../openapi";
 import { SYNC_MAX_OPS } from "../lib/pos-sync";
 
-const iso = z.string().min(10).max(40).openapi({ example: "2026-12-06T10:00:00.000Z" });
+const iso = z
+  .string()
+  .min(10)
+  .max(40)
+  .refine((v) => !Number.isNaN(Date.parse(v)), "Invalid date")
+  .openapi({ example: "2026-12-06T10:00:00.000Z" });
 const deviceId = z.string().uuid().openapi({ description: "Generated once on the till and kept in its local database" });
 
 export const PosSyncDevice = z

@@ -9,8 +9,10 @@ export interface PosDevice {
   retired: boolean;
 }
 
-/** Known till -> itself; new till -> registered with the store's next code. Null on failure. */
-export async function registerDevice(storeId: string, deviceId: string, userAgent: string | null, appVersion: string | null): Promise<PosDevice | null> {
+export type RegisterResult = { ok: true; device: PosDevice } | { ok: false; reason: "store_mismatch" | "failed" };
+
+/** Known till -> itself; new till -> registered with the store's next code. */
+export async function registerDevice(storeId: string, deviceId: string, userAgent: string | null, appVersion: string | null): Promise<RegisterResult> {
   const { data, error } = await supabaseAdmin.rpc("pos_device_register", {
     p_store_id: storeId,
     p_device_id: deviceId,
@@ -19,9 +21,9 @@ export async function registerDevice(storeId: string, deviceId: string, userAgen
   });
   if (error || !data) {
     console.error("[pos sync] register device", error?.message);
-    return null;
+    return { ok: false, reason: error?.message?.includes("device_store_mismatch") ? "store_mismatch" : "failed" };
   }
-  return data as PosDevice;
+  return { ok: true, device: data as PosDevice };
 }
 
 export function opStore(storeId: string, deviceId: string, actor: { staff_id: string | null; actor_user_id: string }) {
@@ -45,7 +47,8 @@ export function opStore(storeId: string, deviceId: string, actor: { staff_id: st
         .select("store_id, status, result, received_at")
         .eq("op_id", op.op_id)
         .maybeSingle();
-      if (error || !data) throw new Error(error?.message ?? "op lookup failed");
+      if (error) throw new Error(error.message);
+      if (!data) return { state: "busy" }; // released by the competing request meanwhile
       if (data.store_id !== storeId) {
         return { state: "done", outcome: { status: "rejected", code: "op_id_conflict", error: "This record id is already used." } };
       }

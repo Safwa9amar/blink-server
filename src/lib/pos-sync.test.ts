@@ -88,4 +88,35 @@ describe("pos-sync", () => {
     assert.deepEqual(res.map((r) => r.status), ["retry", "retry"]);
     assert.deepEqual(d.log, []);
   });
+  it("keeps earlier results and retries the rest when claim throws", async () => {
+    const d = deps({
+      claim: async (o) => {
+        if (o.seq === 2) throw new Error("db down");
+        return { state: "new" };
+      },
+    });
+    const res = await runOps([op(1), op(2), op(3)], d);
+    assert.deepEqual(res.map((r) => [r.op_id.slice(-1), r.status]), [["1", "applied"], ["2", "retry"], ["3", "retry"]]);
+    assert.ok(!d.log.includes("run:2"));
+  });
+  it("keeps earlier results, does not release, and retries the rest when finish throws", async () => {
+    const d = deps({
+      finish: async (o, outcome) => {
+        if (o.seq === 2) throw new Error("db down");
+        d.log.push(`finish:${o.seq}:${outcome.status}`);
+      },
+    });
+    const res = await runOps([op(1), op(2), op(3)], d);
+    assert.deepEqual(res.map((r) => [r.op_id.slice(-1), r.status]), [["1", "applied"], ["2", "retry"], ["3", "retry"]]);
+    assert.ok(d.log.includes("run:2"));
+    assert.ok(!d.log.some((l) => l.startsWith("release:")));
+  });
+  it("still retries the rest when release throws after a handler failure", async () => {
+    const d = deps({
+      handlers: { "sync.ping": async () => { throw new Error("boom"); } },
+      release: async () => { throw new Error("db down"); },
+    });
+    const res = await runOps([op(1), op(2)], d);
+    assert.deepEqual(res.map((r) => r.status), ["retry", "retry"]);
+  });
 });

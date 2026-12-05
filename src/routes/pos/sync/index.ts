@@ -24,8 +24,15 @@ import {
 
 const app = router();
 
+const tillAgent = (c: { req: { header(n: string): string | undefined } }) =>
+  (c.req.header("x-till-user-agent") ?? c.req.header("user-agent") ?? null)?.slice(0, 300) ?? null;
+
 const DEVICE_COLS = "id, code, name, last_seen_at, last_sync_at, pending_count, oldest_pending_at, retired_at";
 const RETIRED = { error: "This till was retired by the store owner.", code: "device_retired" } as const;
+const MISMATCH = {
+  error: "This till belongs to another store. Sign in to that store, or clear this browser's site data.",
+  code: "device_store_mismatch",
+} as const;
 const FAILED = { error: "This till could not be registered. Please try again.", code: "device_failed" } as const;
 
 // ─── POST /pos/sync/heartbeat ────────────────────────────────────────
@@ -42,11 +49,12 @@ app.openapi(
   async (c) => {
     const { storeId } = getPos(c);
     const body = c.req.valid("json");
-    const device = await registerDevice(storeId, body.device_id, c.req.header("user-agent") ?? null, body.app_version ?? null);
-    if (!device) return c.json(FAILED, 400);
+    const reg = await registerDevice(storeId, body.device_id, tillAgent(c), body.app_version ?? null);
+    if (!reg.ok) return reg.reason === "store_mismatch" ? c.json(MISMATCH, 403) : c.json(FAILED, 400);
+    const device = reg.device;
     if (device.retired) return c.json(RETIRED, 403);
     const now = new Date().toISOString();
-    await supabaseAdmin
+    const { error: upErr } = await supabaseAdmin
       .from("pos_devices")
       .update({
         last_seen_at: now,
@@ -56,6 +64,7 @@ app.openapi(
         ...(body.app_version ? { app_version: body.app_version } : {}),
       })
       .eq("id", device.id);
+    if (upErr) console.error("[pos sync] device update", upErr.message);
     return c.json({ server_now: now, limits: offlineLimits(env), device }, 200);
   }
 );
@@ -74,8 +83,9 @@ app.openapi(
   async (c) => {
     const { storeId, staff } = getPos(c);
     const body = c.req.valid("json");
-    const device = await registerDevice(storeId, body.device_id, c.req.header("user-agent") ?? null, null);
-    if (!device) return c.json(FAILED, 400);
+    const reg = await registerDevice(storeId, body.device_id, tillAgent(c), null);
+    if (!reg.ok) return reg.reason === "store_mismatch" ? c.json(MISMATCH, 403) : c.json(FAILED, 400);
+    const device = reg.device;
     if (device.retired) return c.json(RETIRED, 403);
 
     const serverNow = new Date();
@@ -88,7 +98,8 @@ app.openapi(
       ...opStore(storeId, device.id, actor),
     });
     const now = serverNow.toISOString();
-    await supabaseAdmin.from("pos_devices").update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false }).eq("id", device.id);
+    const { error: upErr } = await supabaseAdmin.from("pos_devices").update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false }).eq("id", device.id);
+    if (upErr) console.error("[pos sync] device update", upErr.message);
     return c.json({ server_now: now, results }, 200);
   }
 );

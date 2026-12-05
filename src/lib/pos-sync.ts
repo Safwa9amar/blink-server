@@ -126,7 +126,14 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
   for (let i = 0; i < sorted.length; i++) {
     const op = sorted[i];
     const occurredAt = correctOccurredAt(op.occurred_at, deps.deviceNow, deps.serverNow);
-    const claim = await deps.claim(op, occurredAt);
+    let claim: ClaimResult;
+    try {
+      claim = await deps.claim(op, occurredAt);
+    } catch (e) {
+      console.error("[pos sync] claim failed", op.kind, op.op_id, e instanceof Error ? e.message : e);
+      retryFrom(i);
+      break;
+    }
     if (claim.state === "done") {
       results.push(toResult(op, claim.outcome, true));
       continue;
@@ -144,12 +151,23 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
         outcome = await handler({ ...deps.ctx, opId: op.op_id, occurredAt }, op.payload);
       } catch (e) {
         console.error("[pos sync] handler failed", op.kind, op.op_id, e instanceof Error ? e.message : e);
-        await deps.release(op);
+        try {
+          await deps.release(op);
+        } catch (re) {
+          console.error("[pos sync] release failed", op.op_id, re instanceof Error ? re.message : re);
+        }
         retryFrom(i);
         break;
       }
     }
-    await deps.finish(op, outcome);
+    try {
+      await deps.finish(op, outcome);
+    } catch (e) {
+      // The handler already ran: keep the claim ("processing", taken over later; handlers are repeat-safe).
+      console.error("[pos sync] finish failed", op.kind, op.op_id, e instanceof Error ? e.message : e);
+      retryFrom(i);
+      break;
+    }
     results.push(toResult(op, outcome, false));
   }
   return results;
