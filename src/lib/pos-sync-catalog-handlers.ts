@@ -16,6 +16,7 @@ import {
   categoryDeletePayload,
   categorySavePayload,
   conflictOutcome,
+  decideProductCreate,
   PRODUCT_FIELD_KINDS,
   productCreatePayload,
   productDeletePayload,
@@ -41,23 +42,28 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
     if (await loadProduct(ctx.storeId, p.product_id)) return { status: "applied", result: { product_id: p.product_id, duplicate: true } };
 
     const codes = normalizeBarcodes(p.barcodes);
-    const { data: hit, error: hitErr } = await supabaseAdmin.from("pos_barcodes").select("product_id").eq("store_id", ctx.storeId).in("code", codes).limit(1);
-    if (hitErr) throw new Error(hitErr.message);
-    if (hit?.[0]) {
-      const existingId = hit[0].product_id as string;
-      const existing = await loadProduct(ctx.storeId, existingId);
-      await recordAlias(ctx.storeId, "product", p.product_id, existingId);
+    const findExisting = async (): Promise<string | null> => {
+      if (!codes.length) return null;
+      const { data: hit, error: hitErr } = await supabaseAdmin.from("pos_barcodes").select("product_id").eq("store_id", ctx.storeId).in("code", codes).limit(1);
+      if (hitErr) throw new Error(hitErr.message);
+      return (hit?.[0]?.product_id as string | undefined) ?? null;
+    };
+    const { product_id, ...rest } = p;
+    const decision = await decideProductCreate({
+      findExisting,
+      create: () => createProduct({ storeId: ctx.storeId, userId: ctx.actorUserId }, { ...rest, barcodes: codes, id: product_id } satisfies ProductInput),
+    });
+    if (decision.kind === "merged") {
+      const existing = await loadProduct(ctx.storeId, decision.existingId);
+      await recordAlias(ctx.storeId, "product", p.product_id, decision.existingId);
       return {
         status: "applied",
-        result: { product_id: existingId, merged: true },
-        issues: [{ kind: "product_merged", severity: "info", details: { title: p.title, existing_title: existing?.title ?? p.title, barcode: codes[0] ?? "", entity_id: existingId } }],
+        result: { product_id: decision.existingId, merged: true },
+        issues: [{ kind: "product_merged", severity: "info", details: { title: p.title, existing_title: existing?.title ?? p.title, barcode: codes[0] ?? "", entity_id: decision.existingId } }],
       };
     }
-
-    const { product_id, ...rest } = p;
-    const r = await createProduct({ storeId: ctx.storeId, userId: ctx.actorUserId }, { ...rest, barcodes: codes, id: product_id } satisfies ProductInput);
-    if (!r.ok) return rejectWithIssue(ctx.opId, "product.create", r.code ?? "create_failed", r.error, { title: p.title });
-    return { status: "applied", result: { product_id: r.id } };
+    if (decision.kind === "failed") return rejectWithIssue(ctx.opId, "product.create", decision.fail.code ?? "create_failed", decision.fail.error, { title: p.title });
+    return { status: "applied", result: { product_id: decision.id } };
   },
 
   /** Field-by-field edit: see pos-sync-merge.ts. Goes through updateProduct, so the online price keeps Blink's review. */

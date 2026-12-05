@@ -6,6 +6,7 @@ import {
   categoryDeletePayload,
   categorySavePayload,
   conflictOutcome,
+  decideProductCreate,
   productCreatePayload,
   productDeletePayload,
   productFieldValues,
@@ -76,5 +77,31 @@ describe("outcomes", () => {
   it("a stock adjustment on a repeat is applied quietly; an arrival past zero is not flagged", () => {
     assert.equal(adjustOutcome({ duplicate: true }).status, "applied");
     assert.deepEqual(adjustOutcome({ duplicate: false, id: "m1", qty_after: -2 }).issues, []);
+  });
+});
+
+describe("decideProductCreate (two tills creating the same product)", () => {
+  const fail = { ok: false as const, code: "barcode_taken", error: "taken" };
+  it("merges when the barcode already exists, without creating", async () => {
+    let created = 0;
+    const d = await decideProductCreate({ findExisting: async () => "p1", create: async () => (created++, { ok: true as const, id: "n" }) });
+    assert.deepEqual(d, { kind: "merged", existingId: "p1" });
+    assert.equal(created, 0);
+  });
+  it("creates when nothing exists", async () => {
+    assert.deepEqual(await decideProductCreate({ findExisting: async () => null, create: async () => ({ ok: true as const, id: "n" }) }), { kind: "created", id: "n" });
+  });
+  it("a barcode_taken from the insert (lost the race) becomes the same merge", async () => {
+    const answers = [null, "winner"];
+    const d = await decideProductCreate({ findExisting: async () => answers.shift() ?? null, create: async () => fail });
+    assert.deepEqual(d, { kind: "merged", existingId: "winner" });
+  });
+  it("barcode_taken with no owner left, or another failure, stays a refusal", async () => {
+    assert.equal((await decideProductCreate({ findExisting: async () => null, create: async () => fail })).kind, "failed");
+    const other = { ok: false as const, code: "price_invalid", error: "x" };
+    const calls: number[] = [];
+    const d = await decideProductCreate({ findExisting: async () => (calls.push(1), null), create: async () => other });
+    assert.equal(d.kind, "failed");
+    assert.equal(calls.length, 1);
   });
 });

@@ -144,3 +144,26 @@ export function conflictOutcome(entity: "product" | "supplier", row: { id: strin
 export function adjustOutcome(r: { duplicate: boolean; id?: string; qty_after?: number }): OpOutcome {
   return { status: "applied", result: r.duplicate ? { duplicate: true } : { movement_id: r.id, stock: r.qty_after }, issues: [] };
 }
+
+/** What a till's new product turned into: a merge into an existing product of the same barcode, a new row, or a refusal. */
+export type ProductCreateDecision<F> = { kind: "merged"; existingId: string } | { kind: "created"; id: string } | { kind: "failed"; fail: F };
+
+/**
+ * Create-or-merge by barcode. Two tills creating the same new product at once both pass the first lookup; the loser's
+ * insert then hits the barcode's unique key (`barcode_taken`). That is the same situation as "the barcode exists":
+ * look the owner up again and merge into it. A `barcode_taken` with no owner left (deleted meanwhile) stays a refusal.
+ */
+export async function decideProductCreate<F extends { code?: string }>(deps: {
+  findExisting: () => Promise<string | null>;
+  create: () => Promise<{ ok: true; id: string } | ({ ok: false } & F)>;
+}): Promise<ProductCreateDecision<F>> {
+  const first = await deps.findExisting();
+  if (first) return { kind: "merged", existingId: first };
+  const r = await deps.create();
+  if (r.ok) return { kind: "created", id: r.id };
+  if (r.code === "barcode_taken") {
+    const again = await deps.findExisting();
+    if (again) return { kind: "merged", existingId: again };
+  }
+  return { kind: "failed", fail: r as F };
+}
