@@ -11,6 +11,8 @@ import type { UserRole, UserRow } from "../types/database";
 // ─── Constants ───────────────────────────────────────────────────────
 export const POS_ACCESS_TTL_S = 12 * 3600;
 export const POS_REFRESH_TTL_S = 30 * 24 * 3600;
+/** After a refresh, requests that raced with it may still refresh for this long (pos_session_refresh). */
+export const POS_REFRESH_GRACE_S = 60;
 export const POS_PICK_TTL_S = 5 * 60;
 export const POS_HANDOFF_TTL_S = 60;
 export const POS_ONBOARD_TTL_S = 60 * 60;
@@ -474,6 +476,10 @@ export async function rotatePosSession(
     .update({
       ...patch,
       refresh_hash: sha256Hex(refresh),
+      // A deliberate change of the session (unlock, lock, store switch): tokens from before it are dead.
+      alt_refresh_hashes: [],
+      prev_refresh_hash: null,
+      refresh_rotated_at: new Date().toISOString(),
       expires_at: new Date(Date.now() + POS_REFRESH_TTL_S * 1000).toISOString(),
       last_used_at: new Date().toISOString(),
     })
@@ -489,10 +495,15 @@ export async function rotatePosSession(
 
 /** Exchange a refresh token for new tokens (rotating it). Null = invalid / expired / revoked. */
 export async function refreshPosSession(refreshToken: string): Promise<PosTokenResponse | null> {
+  // sha256 hex: safe to place in the filter string.
+  const hash = sha256Hex(refreshToken);
+  // Current token, a sibling handed out during a refresh race, or the token just used for the last
+  // rotation (pos_session_refresh decides whether that last one is still inside its grace window).
   const { data, error } = await supabaseAdmin
     .from("pos_sessions")
     .select("id, store_id, user_id, staff_id, expires_at, revoked_at")
-    .eq("refresh_hash", sha256Hex(refreshToken))
+    .or(`refresh_hash.eq.${hash},alt_refresh_hashes.cs.{${hash}},prev_refresh_hash.eq.${hash}`)
+    .limit(1)
     .maybeSingle();
   if (error) throw new Error(error.message);
   const s = data as PosSessionRow | null;
@@ -500,7 +511,20 @@ export async function refreshPosSession(refreshToken: string): Promise<PosTokenR
   // The store must still be the user's and the account must still be a merchant.
   const store = await loadPosStore(s.user_id, s.store_id);
   if (!store || store.status !== "active") return null;
-  return rotatePosSession(s.id);
+
+  // Atomic (row lock): two requests of the same till refreshing together BOTH get a token that
+  // stays valid, instead of the second one invalidating the first (which signed the till out).
+  const refresh = randomToken();
+  const rotated = await supabaseAdmin.rpc("pos_session_refresh", {
+    p_hash: hash,
+    p_new_hash: sha256Hex(refresh),
+    p_expires_at: new Date(Date.now() + POS_REFRESH_TTL_S * 1000).toISOString(),
+    p_grace_s: POS_REFRESH_GRACE_S,
+  });
+  if (rotated.error) throw new Error(rotated.error.message);
+  if (!rotated.data) return null;
+  forgetPosSession(s.id);
+  return respond(rotated.data as PosSessionRow, refresh);
 }
 
 export async function revokePosSession(sessionId: string) {

@@ -83,6 +83,11 @@ export const posSessions = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     staffId: staffRef(),
     refreshHash: text("refresh_hash").notNull().unique(),
+    // Refresh race (20261206120100): siblings handed out while two requests refreshed together, and
+    // the token used for the last rotation (valid only inside the grace window).
+    altRefreshHashes: text("alt_refresh_hashes").array().notNull().default(sql`'{}'`),
+    prevRefreshHash: text("prev_refresh_hash"),
+    refreshRotatedAt: ts("refresh_rotated_at"),
     userAgent: text("user_agent"),
     expiresAt: ts("expires_at").notNull(),
     revokedAt: ts("revoked_at"),
