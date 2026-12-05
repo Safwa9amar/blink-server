@@ -5,6 +5,7 @@
 import { env } from "../../../config/env";
 import { offlineLimits, pullCursor, runOps } from "../../../lib/pos-sync";
 import { SYNC_HANDLERS } from "../../../lib/pos-sync-handlers";
+import { keepMineProduct, mineFromIssue } from "../../../lib/pos-sync-conflicts";
 import { ISSUE_SELECT, toSyncIssue } from "../../../lib/pos-sync-issues";
 import { pullChanges } from "../../../lib/pos-sync-pull";
 import { opStore, registerDevice, staffResolver } from "../../../lib/pos-sync-store";
@@ -16,6 +17,7 @@ import {
   PosSyncDevicesResponse,
   PosSyncHeartbeatResponse,
   PosSyncIssuesResponse,
+  PosSyncKeepMineResponse,
   PosSyncPullResponse,
   PosSyncPushResponse,
   posSyncDeviceBody,
@@ -224,6 +226,37 @@ app.openapi(
       .select("id")
       .maybeSingle();
     if (!data) return c.json({ error: "Not found, or already checked" }, 404);
+    return c.json({ success: true }, 200);
+  }
+);
+
+// ─── POST /pos/sync/issues/{id}/keep-mine — apply the values the till typed over the server's ─────
+app.openapi(
+  createRoute({
+    method: "post",
+    path: "/issues/{id}/keep-mine",
+    operationId: "posSyncIssueKeepMine",
+    tags: ["pos"],
+    security: bearer,
+    middleware: [requirePosRole("manager")] as const,
+    request: { params: IdParam },
+    responses: { 200: json(PosSyncKeepMineResponse), 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+  }),
+  async (c) => {
+    const { storeId, staff } = getPos(c);
+    const { id } = c.req.valid("param");
+    const { data: issue } = await supabaseAdmin.from("pos_sync_issues").select("id, kind, details, resolved_at").eq("id", id).eq("store_id", storeId).maybeSingle();
+    if (!issue) return c.json({ error: "Not found" }, 404);
+    const mine = mineFromIssue(issue as { kind: string; resolved_at: string | null; details: Record<string, unknown> | null });
+    if (!mine.ok) return c.json({ error: mine.error }, 400);
+    // Suppliers are added in stage 3B.
+    const done = mine.entity === "product" ? await keepMineProduct(storeId, c.get("userId"), mine.entityId, mine.values) : { ok: false as const, error: "Not supported yet." };
+    if (!done.ok) return c.json({ error: done.error }, 400);
+    await supabaseAdmin
+      .from("pos_sync_issues")
+      .update({ resolved_at: new Date().toISOString(), resolved_by_staff_id: staff?.id ?? null, resolved_by_user_id: c.get("userId") })
+      .eq("id", id)
+      .is("resolved_at", null);
     return c.json({ success: true }, 200);
   }
 );

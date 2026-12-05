@@ -127,3 +127,5 @@ export const posSyncIssuesQuery = z.object({
 });
 
 export const PosSyncIssuesResponse = z.object({ issues: z.array(PosSyncIssue), open_count: z.number().int() }).openapi("PosSyncIssuesResponse");
+
+export const PosSyncKeepMineResponse = z.object({ success: z.boolean() }).openapi("PosSyncKeepMineResponse");

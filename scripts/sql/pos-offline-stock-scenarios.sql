@@ -88,9 +88,9 @@ EXCEPTION WHEN unique_violation THEN RAISE NOTICE 'ok: s9 one alias per client i
 END $$;
 DO $$ BEGIN
   INSERT INTO pos_sync_aliases (store_id, entity, client_id, server_id)
-  VALUES ('b0000000-0000-0000-0000-000000000001', 'nonsense', 'c0000000-0000-0000-0000-0000000000f3', 'c0000000-0000-0000-0000-000000000001');
+  VALUES ('b0000000-0000-0000-0000-000000000001', '  ', 'c0000000-0000-0000-0000-0000000000f3', 'c0000000-0000-0000-0000-000000000001');
   RAISE EXCEPTION 'SCENARIO FAILED: unknown entity accepted';
-EXCEPTION WHEN check_violation THEN RAISE NOTICE 'ok: s9 unknown entity refused';
+EXCEPTION WHEN check_violation THEN RAISE NOTICE 'ok: s9 blank entity refused';
 END $$;
 
 -- 10. pos_op_once: first call true, second false.

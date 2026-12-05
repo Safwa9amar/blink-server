@@ -2,7 +2,7 @@
 // name the client id are pointed at the real row. Shared by every stage that creates rows on a till.
 import { supabaseAdmin } from "./supabase";
 
-export type AliasEntity = "customer" | "expense_category" | "income_category" | "product" | "supplier";
+export type AliasEntity = "customer" | "expense_category" | "income_category" | "product" | "supplier" | (string & {});
 
 /** The real id: the alias target when the till's id was merged into an existing row, else the id itself. */
 export async function resolveAlias(storeId: string, entity: AliasEntity, id: string): Promise<string> {

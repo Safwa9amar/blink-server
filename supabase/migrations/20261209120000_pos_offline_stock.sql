@@ -19,25 +19,22 @@
 -- position because of this.
 
 -- ─── Aliases ─────────────────────────────────────────────────────────
--- ONE table for every id a till invented that was merged into an existing row. The stage-2 migration
--- (20261208…_pos_offline_money) creates the same table with CREATE TABLE IF NOT EXISTS; whichever file runs
--- first wins, so the definition below is column-for-column the same, and the entity check is WIDENED here
--- (drop + re-add under its default name) so it also admits what this stage stores.
+-- ONE table for every id a till invented that was merged into an existing row ('product', 'supplier' here;
+-- 'customer', 'expense_category', 'income_category' in stage 2). The stage-2 migration
+-- (20261208120000_pos_offline_money) creates the same table; this statement is copied from it verbatim, so
+-- whichever file runs first wins and the other is a no-op. `entity` is free text (non-blank).
 CREATE TABLE IF NOT EXISTS public.pos_sync_aliases (
   store_id   uuid NOT NULL REFERENCES public.stores(id) ON DELETE CASCADE,
-  entity     text NOT NULL CHECK (entity IN ('customer', 'expense_category', 'income_category', 'product', 'supplier')),
+  entity     text NOT NULL CHECK (btrim(entity) <> ''),
   client_id  uuid NOT NULL,
   server_id  uuid NOT NULL,
   created_at timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (store_id, entity, client_id)
 );
-ALTER TABLE public.pos_sync_aliases DROP CONSTRAINT IF EXISTS pos_sync_aliases_entity_check;
-ALTER TABLE public.pos_sync_aliases ADD CONSTRAINT pos_sync_aliases_entity_check
-  CHECK (entity IN ('customer', 'expense_category', 'income_category', 'product', 'supplier'));
--- Added by this stage: the till pulls aliases by created_at.
-CREATE INDEX IF NOT EXISTS idx_pos_sync_aliases_since ON public.pos_sync_aliases (store_id, created_at);
 ALTER TABLE public.pos_sync_aliases ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON public.pos_sync_aliases FROM anon, authenticated;
+-- Added by this stage: the till pulls aliases by created_at.
+CREATE INDEX IF NOT EXISTS idx_pos_sync_aliases_since ON public.pos_sync_aliases (store_id, created_at);
 
 -- ─── Once-marks ──────────────────────────────────────────────────────
 CREATE TABLE IF NOT EXISTS public.pos_op_done (

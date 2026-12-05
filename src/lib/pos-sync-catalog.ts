@@ -30,6 +30,8 @@ const FIELD_SCHEMAS = {
 export type ProductField = keyof typeof FIELD_SCHEMAS;
 export const PRODUCT_FIELDS = Object.keys(FIELD_SCHEMAS) as ProductField[];
 const partialFields = z.object(FIELD_SCHEMAS).partial().strict();
+/** The values of an edit, checked the same way wherever they come from (an operation, or "keep mine"). */
+export const productChangesSchema = partialFields.refine((c) => Object.keys(c).length > 0, "Nothing to change.");
 /** What the till believed a field was: only compared, never written, so any value (null included) is accepted. */
 const baseFields = z.object(Object.fromEntries(PRODUCT_FIELDS.map((f) => [f, z.unknown()])) as Record<ProductField, z.ZodUnknown>).partial().strict();
 
