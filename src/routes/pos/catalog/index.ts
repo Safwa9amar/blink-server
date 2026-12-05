@@ -8,6 +8,7 @@ import imageImport from "./image-import";
 import library from "./library";
 import productsRead from "./products-read";
 import productsWrite from "./products-write";
+import stock from "./stock";
 
 const app = router();
 
@@ -18,5 +19,6 @@ app.route("/", productsWrite);
 app.route("/", categories);
 app.route("/", library);
 app.route("/", imageImport);
+app.route("/", stock);
 
 export default app;
