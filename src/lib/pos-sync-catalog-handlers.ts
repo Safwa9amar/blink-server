@@ -16,7 +16,7 @@ import {
   categoryDeletePayload,
   categorySavePayload,
   conflictOutcome,
-  PRODUCT_FIELDS,
+  PRODUCT_FIELD_KINDS,
   productCreatePayload,
   productDeletePayload,
   productFieldValues,
@@ -69,7 +69,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
     const existing = await loadProduct(ctx.storeId, id);
     if (!existing) return rejectWithIssue(ctx.opId, "product.update", "product_not_found", "The product was deleted before this edit arrived.", { entity_id: id });
 
-    const split = splitEdit(PRODUCT_FIELDS, productFieldValues(existing), parsed.data.base, parsed.data.changes);
+    const split = splitEdit(PRODUCT_FIELD_KINDS, productFieldValues(existing), parsed.data.base, parsed.data.changes);
     if (Object.keys(split.apply).length) {
       // No expected_updated_at: the per-field check above replaced it.
       const r = await updateProduct({ storeId: ctx.storeId, userId: ctx.actorUserId }, existing, split.apply as ProductInput);
@@ -94,7 +94,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
     const id = await resolveAlias(ctx.storeId, "product", parsed.data.product_id);
     const existing = await loadProduct(ctx.storeId, id);
     if (!existing) return { status: "applied", result: { already_gone: true } };
-    const unchanged = unchangedSince(PRODUCT_FIELDS, productFieldValues(existing), parsed.data.base);
+    const unchanged = unchangedSince(PRODUCT_FIELD_KINDS, productFieldValues(existing), parsed.data.base);
     if (!unchanged.ok) {
       return rejectWithIssue(ctx.opId, "product.delete", "changed_since", "The product was changed by someone else, so it was not deleted.", {
         entity: "product",

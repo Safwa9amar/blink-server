@@ -4,7 +4,7 @@ import { z } from "zod";
 import { ADJUST_IN_REASONS, ADJUST_OUT_REASONS } from "./pos-inventory";
 import { dateOnly, normalizeSaleUnit, productBarcodes, SALE_UNITS } from "./pos-catalog";
 import type { PosStaffRole } from "./pos-auth";
-import type { Conflict } from "./pos-sync-merge";
+import type { Conflict, MergeFields } from "./pos-sync-merge";
 import type { OpOutcome } from "./pos-sync";
 
 const uuid = z.string().uuid();
@@ -29,6 +29,11 @@ const FIELD_SCHEMAS = {
 } as const;
 export type ProductField = keyof typeof FIELD_SCHEMAS;
 export const PRODUCT_FIELDS = Object.keys(FIELD_SCHEMAS) as ProductField[];
+/** How each product field is compared when merging an edit (see pos-sync-merge.ts). */
+export const PRODUCT_FIELD_KINDS: MergeFields<ProductField> = {
+  title: "text", description: "text", brand: "text", category: "text", barcodes: "list", pos_price: "money", online_price: "money", cost_price: "money",
+  min_stock: "quantity", sale_unit: "text", production_date: "date", expiry_date: "date", is_available: "boolean", image: "text",
+};
 const partialFields = z.object(FIELD_SCHEMAS).partial().strict();
 /** The values of an edit, checked the same way wherever they come from (an operation, or "keep mine"). */
 export const productChangesSchema = partialFields.refine((c) => Object.keys(c).length > 0, "Nothing to change.");

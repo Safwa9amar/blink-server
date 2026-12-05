@@ -27,6 +27,10 @@ describe("purchase payloads", () => {
   it("po.create: client id, supplier, lines; a payment only with receive_now", () => {
     const ok = poCreatePayload.safeParse({ po_id: u(1), supplier_id: u(2), items: [{ product_id: u(3), quantity: 10, cost_price: 80 }], receive_now: true, payment: { mode: "partial", amount: 100 } });
     assert.equal(ok.success, true);
+    const base = { po_id: u(1), supplier_id: u(2), items: [{ product_id: u(3), quantity: 1, cost_price: 1 }], receive_now: true, payment: { mode: "full" as const } };
+    assert.equal(poCreatePayload.safeParse({ ...base, payment_id: u(9) }).success, true);
+    assert.equal(poCreatePayload.safeParse({ ...base, payment_id: "nope" }).success, false);
+    assert.equal(poCreatePayload.safeParse(base).success, true);
     assert.equal(poCreatePayload.safeParse({ po_id: u(1), supplier_id: u(2), items: [] }).success, false);
     assert.equal(poCreatePayload.safeParse({ po_id: u(1), supplier_id: u(2), items: [{ product_id: u(3), quantity: 1, cost_price: 1 }], payment: { mode: "full" } }).success, false);
   });

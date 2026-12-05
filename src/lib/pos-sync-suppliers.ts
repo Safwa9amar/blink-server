@@ -3,6 +3,7 @@
 import { z } from "zod";
 import { dateOnly } from "./pos-catalog";
 import type { OpIssue, OpOutcome } from "./pos-sync";
+import type { MergeFields } from "./pos-sync-merge";
 import { posSupplierBody } from "../validators/pos-suppliers";
 
 const uuid = z.string().uuid();
@@ -13,6 +14,12 @@ export const SUPPLIER_FIELDS = [
   "status", "logo_url", "contract_start_date", "contract_end_date", "monthly_supply_quota", "quality_rating", "notes",
 ] as const;
 export type SupplierField = (typeof SUPPLIER_FIELDS)[number];
+/** How each supplier field is compared when merging an edit (see pos-sync-merge.ts). */
+export const SUPPLIER_FIELD_KINDS: MergeFields<SupplierField> = {
+  name: "text", contact_name: "text", email: "text", phone: "text", address: "text", tax_id: "text", category: "text", payment_terms: "text",
+  delivery_schedule: "text", communication_channel: "text", status: "text", logo_url: "text", contract_start_date: "date", contract_end_date: "date",
+  monthly_supply_quota: "number", quality_rating: "number", notes: "text",
+};
 /** What the till believed a field was: only compared, never written, so any value (null included) is accepted. */
 const baseFields = z.object(Object.fromEntries(SUPPLIER_FIELDS.map((f) => [f, z.unknown()])) as Record<SupplierField, z.ZodUnknown>).partial().strict();
 

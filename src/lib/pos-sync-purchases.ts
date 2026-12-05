@@ -32,6 +32,8 @@ export const poCreatePayload = z
     notes: z.string().max(2000).nullish(),
     items: z.array(poLine).min(1).max(500),
     receive_now: z.boolean().optional(),
+    /** The id the till chose for the "received now" payment row (so it can show it before its next pull). Ignored when no payment is made. */
+    payment_id: uuid.optional(),
     payment: z.object({ mode: z.enum(["full", "partial", "credit"]), amount: qty.optional() }).strict().optional(),
   })
   .strict()

@@ -26,7 +26,7 @@ import {
   paymentCreatePayload,
   paymentDeletePayload,
   paymentUpdatePayload,
-  SUPPLIER_FIELDS,
+  SUPPLIER_FIELD_KINDS,
   supplierCreateOutcome,
   supplierCreatePayload,
   type SupplierCreateResult,
@@ -73,7 +73,7 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
     const { data: row, error: readErr } = await supabaseAdmin.from("pos_suppliers").select("*").eq("id", id).eq("store_id", ctx.storeId).maybeSingle();
     if (readErr) throw new Error(readErr.message);
     if (!row) return rejectWithIssue(ctx.opId, "supplier.update", "supplier_not_found", "The supplier was deleted before this edit arrived.", { entity_id: id });
-    const split = splitEdit(SUPPLIER_FIELDS, supplierFieldValues(row), parsed.data.base, parsed.data.changes as Record<string, unknown>);
+    const split = splitEdit(SUPPLIER_FIELD_KINDS, supplierFieldValues(row), parsed.data.base, parsed.data.changes as Record<string, unknown>);
     if (Object.keys(split.apply).length) {
       const { error } = await supabaseAdmin.from("pos_suppliers").update(toColumns(split.apply as Record<string, unknown>)).eq("id", id).eq("store_id", ctx.storeId);
       if (error) {
@@ -92,7 +92,7 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
     const { data: row, error: readErr } = await supabaseAdmin.from("pos_suppliers").select("*").eq("id", id).eq("store_id", ctx.storeId).maybeSingle();
     if (readErr) throw new Error(readErr.message);
     if (!row) return { status: "applied", result: { already_gone: true } };
-    const same = unchangedSince(SUPPLIER_FIELDS, supplierFieldValues(row), parsed.data.base as Record<string, unknown>);
+    const same = unchangedSince(SUPPLIER_FIELD_KINDS, supplierFieldValues(row), parsed.data.base as Record<string, unknown>);
     if (!same.ok) {
       return rejectWithIssue(ctx.opId, "supplier.delete", "changed_since", "The supplier was changed by someone else, so it was not deleted.", {
         entity: "supplier",
@@ -203,16 +203,17 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
       p_payment: p.receive_now ? paymentArg(p.payment) : null,
       p_staff: ctx.staffId,
       p_actor: ctx.actorUserId,
+      p_payment_id: p.receive_now && p.payment ? (p.payment_id ?? null) : null,
     });
     if (error || !data) {
       const refused = rpcRefusal(ctx.opId, "po.create", error?.message, { entity_id: p.po_id, supplier_id: supplierId }, error?.code);
       if (refused) return refused;
       throw new Error(error?.message ?? "pos_po_create_offline returned nothing");
     }
-    const res = data as { duplicate: boolean; balance?: number };
+    const res = data as { duplicate: boolean; balance?: number; payment_id?: string | null };
     if (res.duplicate) return { status: "applied", result: { duplicate: true } };
     // Paid more than owed can only happen when the order was received now (nothing is charged before).
-    if (p.receive_now) return paidOutcome(ctx.storeId, supplierId, res.balance, { po_id: p.po_id });
+    if (p.receive_now) return paidOutcome(ctx.storeId, supplierId, res.balance, { po_id: p.po_id, payment_id: res.payment_id ?? null });
     return { status: "applied", result: { po_id: p.po_id } };
   },
 
