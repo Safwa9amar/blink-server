@@ -5,6 +5,7 @@ import {
   handoffUrl,
   holdsMerchant,
   isValidStaffPin,
+  notificationFeedRole,
   POS_ACCESS_TTL_S,
   posRoleAllowed,
   randomToken,
@@ -143,4 +144,12 @@ it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
   assert.equal(isOwnerWideRead("GET", "/merchant/dashboard"), true);
   assert.equal(isOwnerWideRead("PATCH", "/merchant/stores/s2"), false);
   assert.equal(isOwnerWideRead("GET", "/merchant/stores/s2/packs"), false);
+});
+
+it("a POS session reads the merchant feed, the app the active role's", () => {
+  const pos = { storeId: "s1", sessionId: "x1", staff: null };
+  assert.equal(notificationFeedRole({ role: "customer" }, pos), "merchant");
+  assert.equal(notificationFeedRole({ role: "merchant" }, pos), "merchant");
+  assert.equal(notificationFeedRole({ role: "customer" }, undefined), "customer");
+  assert.equal(notificationFeedRole({ role: "rider" }, undefined), "rider");
 });

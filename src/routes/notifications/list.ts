@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "../../lib/supabase";
+import { notificationFeedRole } from "../../lib/pos-auth";
 import { detailHref } from "../../lib/notifications";
 import type { UserRole } from "../../db";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
@@ -48,6 +49,7 @@ const route = createRoute({
 
 app.openapi(route, async (c) => {
   const user = c.get("user");
+  const role = notificationFeedRole(user, c.get("pos"));
   const q = c.req.valid("query");
   const page = Number(q.page ?? 1);
   const limit = Number(q.limit ?? 20);
@@ -60,7 +62,7 @@ app.openapi(route, async (c) => {
       count: "exact",
     })
     .eq("user_id", user.id)
-    .eq("role", user.role)
+    .eq("role", role)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
   query = archived
@@ -73,7 +75,7 @@ app.openapi(route, async (c) => {
   }
 
   const notifications = (data ?? []).map((r) =>
-    flatten(r, user.role as UserRole)
+    flatten(r, role as UserRole)
   );
 
   // Unread badge = unread in the role's ACTIVE feed (independent of the page/filter).
@@ -81,7 +83,7 @@ app.openapi(route, async (c) => {
     .from("notification_recipients")
     .select("notification_id", { count: "exact", head: true })
     .eq("user_id", user.id)
-    .eq("role", user.role)
+    .eq("role", role)
     .is("archived_at", null)
     .eq("is_unread", true);
 

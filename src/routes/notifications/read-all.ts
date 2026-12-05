@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "../../lib/supabase";
+import { notificationFeedRole } from "../../lib/pos-auth";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { NotificationMessageResponse } from "../../validators/notifications";
 
@@ -18,12 +19,13 @@ const route = createRoute({
 
 app.openapi(route, async (c) => {
   const user = c.get("user");
+  const role = notificationFeedRole(user, c.get("pos"));
 
   const { error } = await supabaseAdmin
     .from("notification_recipients")
     .update({ is_unread: false })
     .eq("user_id", user.id)
-    .eq("role", user.role)
+    .eq("role", role)
     .eq("is_unread", true)
     .is("archived_at", null);
 

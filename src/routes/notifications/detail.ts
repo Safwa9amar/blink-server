@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "../../lib/supabase";
+import { notificationFeedRole } from "../../lib/pos-auth";
 import { detailHref } from "../../lib/notifications";
 import type { UserRole } from "../../db";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
@@ -21,6 +22,7 @@ const route = createRoute({
 
 app.openapi(route, async (c) => {
   const user = c.get("user");
+  const role = notificationFeedRole(user, c.get("pos"));
   const { id: notifId } = c.req.valid("param");
 
   const { data, error } = await supabaseAdmin
@@ -28,7 +30,7 @@ app.openapi(route, async (c) => {
     .select("is_unread, archived_at, notifications(*)")
     .eq("notification_id", notifId)
     .eq("user_id", user.id)
-    .eq("role", user.role)
+    .eq("role", role)
     .single();
 
   if (error || !data || !(data as any).notifications) {
@@ -44,7 +46,7 @@ app.openapi(route, async (c) => {
         title: n.title,
         description: n.description,
         payload: n.payload,
-        href: n.href ?? detailHref(user.role as UserRole, n.type, n.id),
+        href: n.href ?? detailHref(role as UserRole, n.type, n.id),
         content_eng: n.content_eng,
         content_fr: n.content_fr,
         content_ar: n.content_ar,

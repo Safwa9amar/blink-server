@@ -6,7 +6,7 @@ import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypt
 import { env } from "../config/env";
 import { normalizeGranted } from "./roles";
 import { supabaseAdmin } from "./supabase";
-import type { UserRow } from "../types/database";
+import type { UserRole, UserRow } from "../types/database";
 
 // ─── Constants ───────────────────────────────────────────────────────
 export const POS_ACCESS_TTL_S = 12 * 3600;
@@ -287,6 +287,15 @@ export function posMerchantAccess(method: string, path: string, basePath = ""): 
 /** True when the owner may read this across all their stores (not limited to the session's store). */
 export function isOwnerWideRead(method: string, path: string, basePath = ""): boolean {
   return hits(OWNER_WIDE_READS, method.toUpperCase(), norm(path, basePath));
+}
+
+/**
+ * The notification feed a request reads. A POS session is always the merchant's,
+ * whatever role the owner's account is currently switched to in the app; the app
+ * itself keeps reading the active role's feed.
+ */
+export function notificationFeedRole(user: { role: UserRole }, pos: PosContext | undefined): UserRole {
+  return pos ? "merchant" : user.role;
 }
 
 /** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out. */
