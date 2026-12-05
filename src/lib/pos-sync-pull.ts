@@ -30,12 +30,35 @@ export interface PulledTable {
   replace: boolean;
 }
 
-/** More deleted rows than this since the cursor and the till resyncs from scratch instead of getting a truncated list. */
-export const TOMBSTONE_LIMIT = 5000;
+/** PostgREST returns at most 1000 rows per request, so tombstones are read in pages of this size. */
+export const TOMBSTONE_PAGE = 1000;
+/** At most this many pages are read; a full last page means there may be more deletes than we can list. */
+export const TOMBSTONE_MAX_PAGES = 5;
 
-/** The query asks for TOMBSTONE_LIMIT + 1 rows: one more than the limit means some deletes are unknown. */
-export function tombstoneVerdict<T>(rows: T[]): { rows: T[]; resync: boolean } {
-  return rows.length > TOMBSTONE_LIMIT ? { rows: [], resync: true } : { rows, resync: false };
+/** True when the tombstone list may be truncated: the last allowed page came back full. The till then resyncs from scratch. */
+export function tombstoneResync(pagesFetched: number, lastPageRows: number): boolean {
+  return pagesFetched >= TOMBSTONE_MAX_PAGES && lastPageRows >= TOMBSTONE_PAGE;
+}
+
+async function loadTombstones(storeId: string, tables: string[], since: string): Promise<{ rows: { table_name: string; row_id: string }[]; resync: boolean }> {
+  const rows: { table_name: string; row_id: string }[] = [];
+  for (let page = 0; page < TOMBSTONE_MAX_PAGES; page++) {
+    const { data, error } = await supabaseAdmin
+      .from("pos_tombstones")
+      .select("table_name, row_id")
+      .eq("store_id", storeId)
+      .in("table_name", tables)
+      .gte("deleted_at", since)
+      .order("deleted_at")
+      .order("id")
+      .range(page * TOMBSTONE_PAGE, (page + 1) * TOMBSTONE_PAGE - 1);
+    if (error) throw new Error(error.message);
+    const got = data ?? [];
+    rows.push(...got);
+    if (tombstoneResync(page + 1, got.length)) return { rows: [], resync: true };
+    if (got.length < TOMBSTONE_PAGE) break;
+  }
+  return { rows, resync: false };
 }
 
 /** The id to continue from when a page came back full. */
@@ -141,14 +164,10 @@ export const PULL_TABLES: PullTable[] = [
 export async function pullChanges(ctx: Omit<PullCtx, "after">, page?: { table: string; after: string }): Promise<{ tables: Record<string, PulledTable>; resync: boolean }> {
   const tables = page ? PULL_TABLES.filter((t) => t.name === page.table && !t.replace) : PULL_TABLES;
   const tracked = page ? [] : tables.filter((t) => t.tombstones).map((t) => t.tombstones as string);
-  const [rows, tombs] = await Promise.all([
+  const [rows, verdict] = await Promise.all([
     Promise.all(tables.map((t) => t.load({ ...ctx, after: page?.after ?? null }))),
-    ctx.since && tracked.length
-      ? supabaseAdmin.from("pos_tombstones").select("table_name, row_id").eq("store_id", ctx.storeId).in("table_name", tracked).gte("deleted_at", ctx.since).order("deleted_at").order("id").limit(TOMBSTONE_LIMIT + 1)
-      : Promise.resolve({ data: [] as { table_name: string; row_id: string }[], error: null }),
+    ctx.since && tracked.length ? loadTombstones(ctx.storeId, tracked, ctx.since) : Promise.resolve({ rows: [] as { table_name: string; row_id: string }[], resync: false }),
   ]);
-  if (tombs.error) throw new Error(tombs.error.message);
-  const verdict = tombstoneVerdict(tombs.data ?? []);
   const out: Record<string, PulledTable> = {};
   tables.forEach((t, i) => {
     if (verdict.resync) {
