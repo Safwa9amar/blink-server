@@ -37,7 +37,7 @@ export const PosSyncHeartbeatResponse = z
 const op = z.object({
   op_id: z.string().uuid(),
   seq: z.number().int().positive(),
-  kind: z.string().min(1).max(60).regex(/^[a-z][a-z0-9_.]*$/),
+  kind: z.string().min(1).max(60).regex(/^[a-zA-Z][a-zA-Z0-9_.]*$/),
   occurred_at: iso,
   payload: z.unknown().optional(),
   staff_id: z.string().uuid().nullable().optional(),
