@@ -10,6 +10,11 @@ describe("staffResolver", () => {
     assert.deepEqual(await r(undefined), { staffId: "sess", staffRole: "manager" });
     assert.deepEqual(await staffResolver("s", null, async () => assert.fail("no lookup"))(undefined), { staffId: null, staffRole: null });
   });
+  it("in a rescue file an absent staff_id is nobody (cashier), never the uploading manager; explicit null stays the owner", async () => {
+    const r = staffResolver("s", session, async () => assert.fail("no lookup"), { rescue: true });
+    assert.deepEqual(await r(undefined), { staffId: null, staffRole: "cashier" });
+    assert.deepEqual(await r(null), { staffId: null, staffRole: null });
+  });
   it("an explicit null is the owner", async () => {
     assert.deepEqual(await staffResolver("s", session, async () => assert.fail("no lookup"))(null), { staffId: null, staffRole: null });
   });

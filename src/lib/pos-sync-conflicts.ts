@@ -13,6 +13,7 @@ export function mineFromIssue(issue: { kind: string; resolved_at: string | null;
   if (issue.kind !== "edit_conflict") return { ok: false, error: "This item has nothing to keep." };
   if (issue.resolved_at) return { ok: false, error: "This item was already checked." };
   const d = issue.details ?? {};
+  if (d.entity === "supplier_payment") return { ok: false, error: "Keeping your version is not supported for supplier payments. Edit the payment from the supplier's page." };
   const entity = d.entity === "product" || d.entity === "supplier" ? d.entity : null;
   const entityId = typeof d.entity_id === "string" ? d.entity_id : null;
   const fields = Array.isArray(d.fields) ? (d.fields as { field?: string; mine?: unknown }[]) : [];

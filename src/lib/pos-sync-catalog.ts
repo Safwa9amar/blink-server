@@ -131,7 +131,7 @@ export function rejectWithIssue(opId: string, ownKind: string, code: string, err
 }
 
 /** The result of an edit: applied, or review when somebody else changed a field meanwhile. */
-export function conflictOutcome(entity: "product" | "supplier", row: { id: string; title: string }, conflicts: Conflict[], applied: string[]): OpOutcome {
+export function conflictOutcome(entity: "product" | "supplier" | "supplier_payment", row: { id: string; title: string }, conflicts: Conflict[], applied: string[]): OpOutcome {
   if (!conflicts.length) return { status: "applied", result: { applied } };
   return {
     status: "review",

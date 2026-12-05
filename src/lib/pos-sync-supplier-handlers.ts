@@ -26,6 +26,7 @@ import {
   paymentCreatePayload,
   paymentDeletePayload,
   paymentUpdatePayload,
+  planPaymentEdit,
   SUPPLIER_FIELD_KINDS,
   supplierCreateOutcome,
   supplierCreatePayload,
@@ -141,9 +142,14 @@ export const SUPPLIER_SYNC_HANDLERS: Record<string, OpHandler> = {
     const parsed = paymentUpdatePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "supplier.payment.update", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid payment.");
     const p = parsed.data;
-    const { data: pay, error: readErr } = await supabaseAdmin.from("pos_supplier_payments").select("supplier_id").eq("id", p.payment_id).eq("store_id", ctx.storeId).maybeSingle();
+    const { data: pay, error: readErr } = await supabaseAdmin.from("pos_supplier_payments").select("supplier_id, amount, notes").eq("id", p.payment_id).eq("store_id", ctx.storeId).maybeSingle();
     if (readErr) throw new Error(readErr.message);
     if (!pay) return rejectWithIssue(ctx.opId, "supplier.payment.update", "payment_not_found", "The payment was deleted before this edit arrived.", { entity_id: p.payment_id });
+    // The till says what it saw: if someone changed the payment since, the server value stays and the owner decides.
+    const clash = planPaymentEdit(pay, p.base).map((c) => ({ ...c, mine: c.field === "amount" ? p.amount : (p.notes ?? null) }));
+    if (clash.length) {
+      return conflictOutcome("supplier_payment", { id: p.payment_id, title: await supplierName(ctx.storeId, pay.supplier_id as string) }, clash, []);
+    }
     const { data, error } = await supabaseAdmin.rpc("pos_supplier_payment_save", {
       p_store_id: ctx.storeId,
       p_supplier_id: pay.supplier_id,

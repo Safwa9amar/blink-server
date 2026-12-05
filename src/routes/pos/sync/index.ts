@@ -29,13 +29,29 @@ import {
 import { bodyLimit } from "hono/body-limit";
 import { RESCUE_MAX_BYTES, rescueDeviceNow, summarize } from "../../../lib/pos-sync-rescue";
 import { PosSyncRescueResponse, posSyncRescueBody } from "../../../validators/pos-sync";
-import { heartbeatPatch } from "../../../lib/pos-offline-alerts";
+import { heartbeatPatch, splitStage4 } from "../../../lib/pos-offline-alerts";
 import { afterHeartbeat, afterPush, afterRescueReview, liveSyncDeps, loadPrevDevice } from "../../../lib/pos-offline-notify";
 
 const app = router();
 
 const tillAgent = (c: { req: { header(n: string): string | undefined } }) =>
   (c.req.header("x-till-user-agent") ?? c.req.header("user-agent") ?? null)?.slice(0, 300) ?? null;
+
+/**
+ * Contact columns first (last_seen_at, last_sync_at...), then the Stage 4 alert columns in a SEPARATE update whose failure is
+ * only logged: if the server is ever deployed before the alerts migration, contact is still recorded.
+ */
+async function updateDevice(id: string, patch: Record<string, unknown>): Promise<void> {
+  const { core, stage4 } = splitStage4(patch);
+  if (Object.keys(core).length) {
+    const { error } = await supabaseAdmin.from("pos_devices").update(core).eq("id", id);
+    if (error) console.error("[pos sync] device update", error.message);
+  }
+  if (Object.keys(stage4).length) {
+    const { error } = await supabaseAdmin.from("pos_devices").update(stage4).eq("id", id);
+    if (error) console.error("[pos sync] device update (alert columns)", error.message);
+  }
+}
 
 const DEVICE_COLS = "id, code, name, last_seen_at, last_sync_at, pending_count, oldest_pending_at, retired_at";
 const RETIRED = { error: "This till was retired by the store owner.", code: "device_retired" } as const;
@@ -66,8 +82,7 @@ app.openapi(
     const at = new Date();
     const now = at.toISOString();
     const prev = await loadPrevDevice(device.id);
-    const { error: upErr } = await supabaseAdmin.from("pos_devices").update(heartbeatPatch(body, at)).eq("id", device.id);
-    if (upErr) console.error("[pos sync] device update", upErr.message);
+    await updateDevice(device.id, heartbeatPatch(body, at));
     // The end of an outage ("Till 2 synced 143 records") is announced after the answer is built; never throws.
     void afterHeartbeat(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.pending);
     return c.json({ server_now: now, limits: offlineLimits(env), device }, 200);
@@ -104,11 +119,7 @@ app.openapi(
       ...opStore(storeId, device.id, c.get("userId")),
     });
     const now = serverNow.toISOString();
-    const { error: upErr } = await supabaseAdmin
-      .from("pos_devices")
-      .update({ last_seen_at: now, last_sync_at: now, closed_cleanly: false, quiet_open_min: 0 })
-      .eq("id", device.id);
-    if (upErr) console.error("[pos sync] device update", upErr.message);
+    await updateDevice(device.id, { last_seen_at: now, last_sync_at: now, closed_cleanly: false, quiet_open_min: 0 });
     void afterPush(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.ops, results, serverNow);
     return c.json({ server_now: now, results }, 200);
   }
@@ -178,7 +189,7 @@ app.openapi(
       ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId") },
       serverNow,
       deviceNow: rescueDeviceNow(serverNow, body.clock_skew_ms),
-      resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null),
+      resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null, undefined, { rescue: true }),
       ...opStore(storeId, source.id, c.get("userId"), uploaderId),
     });
     const summary = summarize(results);

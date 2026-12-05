@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  splitStage4,
   checkPatch,
   isIgnored,
   countBacklog,
@@ -264,5 +265,13 @@ describe("isIgnored / checkPatch", () => {
     const p = checkPatch({ ...row, alert_state: "warned", quiet_open_min: 0 }, { quiet_open_min: 0, fire: null, sms: false, reset: true }, false, now)!;
     assert.equal(p.alert_state, "none");
     assert.equal(p.backlog_ops, 0);
+  });
+});
+
+describe("splitStage4", () => {
+  it("keeps contact columns apart from the alert columns", () => {
+    const { core, stage4 } = splitStage4({ last_seen_at: "t", pending_count: 1, closed_cleanly: false, quiet_open_min: 0, lang: "fr", app_version: "1" });
+    assert.deepEqual(Object.keys(core).sort(), ["app_version", "closed_cleanly", "last_seen_at", "pending_count"]);
+    assert.deepEqual(Object.keys(stage4).sort(), ["lang", "quiet_open_min"]);
   });
 });

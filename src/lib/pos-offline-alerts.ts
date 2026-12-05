@@ -156,6 +156,15 @@ export function heartbeatPatch(
   };
 }
 
+/** Columns added by the alerts migration (20261211): written apart, so a server deployed before it still records contact. */
+export const STAGE4_DEVICE_COLUMNS = ["quiet_open_min", "lang", "outage_started_at", "last_check_at", "sms_sent", "backlog_ops", "review_notified_at"] as const;
+export function splitStage4(patch: Record<string, unknown>): { core: Record<string, unknown>; stage4: Record<string, unknown> } {
+  const core: Record<string, unknown> = {};
+  const stage4: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(patch)) ((STAGE4_DEVICE_COLUMNS as readonly string[]).includes(k) ? stage4 : core)[k] = v;
+  return { core, stage4 };
+}
+
 /** The outage ends at the first heartbeat that reports an empty queue after an alert or a late backlog. */
 export const outageIsOver = (prev: PrevDevice, pendingNow: number) => pendingNow === 0 && (prev.alert_state !== "none" || prev.backlog_ops > 0);
 

@@ -111,10 +111,11 @@ export type StaffLookup = (staffId: string) => Promise<{ id: string; role: PosSt
  * The server trusts the till's per-operation author by design: an owner's or manager's offline operation is
  * legitimately pushed later under a cashier's token, so `staff_id` (not the token) says who did it.
  *   absent  -> the session's staff member    null -> the owner
+ *   (rescue upload only) absent -> { null, cashier }: never the uploading manager
  *   unknown (deleted, or of another store) -> NOT the owner: lowest selling role, so the sale is still recorded
  *   on the owner's books but owner/manager-only operations (sale.cancel) are refused.
  */
-export function staffResolver(storeId: string, session: { id: string; role: PosStaffRole } | null, lookup?: StaffLookup) {
+export function staffResolver(storeId: string, session: { id: string; role: PosStaffRole } | null, lookup?: StaffLookup, opts: { rescue?: boolean } = {}) {
   const find: StaffLookup =
     lookup ??
     (async (id) => {
@@ -124,6 +125,8 @@ export function staffResolver(storeId: string, session: { id: string; role: PosS
     });
   const cache = new Map<string, { staffId: string | null; staffRole: PosStaffRole | null }>();
   return async (staffId: string | null | undefined) => {
+    // A rescue file is uploaded by someone else: an operation that names nobody must not become the uploader's own.
+    if (staffId === undefined && opts.rescue) return { staffId: null, staffRole: "cashier" as PosStaffRole };
     if (staffId === undefined) return { staffId: session?.id ?? null, staffRole: session?.role ?? null };
     if (staffId === null) return { staffId: null, staffRole: null };
     const hit = cache.get(staffId);

@@ -3,7 +3,7 @@
 import { z } from "zod";
 import { dateOnly } from "./pos-catalog";
 import type { OpIssue, OpOutcome } from "./pos-sync";
-import type { MergeFields } from "./pos-sync-merge";
+import { sameValue, type Conflict, type MergeFields } from "./pos-sync-merge";
 import { posSupplierBody } from "../validators/pos-suppliers";
 
 const uuid = z.string().uuid();
@@ -36,7 +36,24 @@ export const supplierUpdatePayload = z.object({ supplier_id: uuid, base: baseFie
 export const supplierDeletePayload = z.object({ supplier_id: uuid, base: baseFields }).strict();
 
 export const paymentCreatePayload = z.object({ payment_id: uuid, supplier_id: uuid, amount: z.number().positive().max(999_999_999), notes: z.string().max(1000).nullish() }).strict();
-export const paymentUpdatePayload = z.object({ payment_id: uuid, amount: z.number().positive().max(999_999_999), notes: z.string().max(1000).nullish() }).strict();
+/** What the till believed the payment was (only compared). Present = "refuse to overwrite a payment someone else edited". */
+const paymentBase = z.object({ amount: z.unknown(), notes: z.unknown() }).partial().strict();
+export const paymentUpdatePayload = z.object({ payment_id: uuid, amount: z.number().positive().max(999_999_999), notes: z.string().max(1000).nullish(), base: paymentBase.optional() }).strict();
+
+export const PAYMENT_FIELD_KINDS: MergeFields<"amount" | "notes"> = { amount: "money", notes: "text" };
+/**
+ * A payment edit against what the server has now. Without `base` the edit simply applies (the till never saw the old
+ * value). With it, a field the server changed since keeps the SERVER value: the whole edit is held (amount and notes are
+ * saved together) and the differing fields are listed for the owner.
+ */
+export function planPaymentEdit(server: { amount: unknown; notes: unknown }, base: Partial<Record<"amount" | "notes", unknown>> | undefined): Conflict[] {
+  if (!base) return [];
+  const out: Conflict[] = [];
+  for (const f of ["amount", "notes"] as const) {
+    if (f in base && !sameValue(PAYMENT_FIELD_KINDS[f], server[f], base[f])) out.push({ field: f, base: base[f] ?? null, mine: undefined, theirs: server[f] ?? null });
+  }
+  return out;
+}
 export const paymentDeletePayload = z.object({ payment_id: uuid }).strict();
 
 /** A pos_suppliers row as the editable fields, ready to compare with what a till sent. The balance is never one of them. */
