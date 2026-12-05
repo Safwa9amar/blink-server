@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MAX_HANDLER_ATTEMPTS, correctOccurredAt, offlineLimits, pullCursor, runOps, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
+import { MAX_HANDLER_ATTEMPTS, correctOccurredAt, dependencyOutcome, offlineLimits, pullCursor, runOps, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
 
 const finished: OpOutcome[] = [];
 const op = (seq: number, kind = "sync.ping", attempts?: number): SyncOp => ({
@@ -32,6 +32,7 @@ function deps(over: Partial<RunDeps> = {}): RunDeps & { log: string[] } {
       finished.push(outcome);
     },
     release: async (o) => void log.push(`release:${o.seq}`),
+    statusOf: async () => ({}),
     ...over,
   };
 }
@@ -193,5 +194,62 @@ describe("pos-sync", () => {
       await runOps([op(1)], d);
       assert.equal(finished[0].issues, undefined);
     });
+  });
+});
+
+describe("depends on", () => {
+  it("refuses an operation whose prerequisite was refused, in the same group as the root", () => {
+    const o = dependencyOutcome(
+      { op_id: "b", seq: 2, kind: "po.create", occurred_at: "t", needs: ["a"] },
+      { a: { status: "rejected", kind: "product.create", code: "barcode_taken", error: "x", group: "root-1" } }
+    ) as OpOutcome;
+    assert.equal(o.status, "rejected");
+    assert.equal(o.code, "depends_on_rejected");
+    assert.deepEqual((o.result as { group: string }).group, "root-1");
+    assert.deepEqual(o.issues!.map((i) => [i.kind, i.severity, i.details.group, i.details.root_op_id, i.details.root_kind]), [["depends_on_rejected", "rejected", "root-1", "a", "product.create"]]);
+  });
+  it("a prerequisite refused for a dependency makes its own dependents share the group of the root", () => {
+    const o = dependencyOutcome({ op_id: "c", seq: 3, kind: "po.receive", occurred_at: "t", needs: ["b"] }, { b: { status: "rejected", kind: "po.create", code: "depends_on_rejected", group: "root-1" } }) as OpOutcome;
+    assert.equal((o.result as { group: string }).group, "root-1");
+  });
+  it("lets an operation through when every prerequisite was applied, and when it has none", () => {
+    assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a"] }, { a: { status: "applied", kind: "product.create" } }), null);
+    assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a"] }, { a: { status: "review", kind: "product.update" } }), null);
+    assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t" }, {}), null);
+  });
+  it("refuses an operation whose prerequisite the server never received", () => {
+    assert.equal((dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a"] }, {}) as OpOutcome).code, "depends_on_missing");
+  });
+  it("waits while a prerequisite is still being processed by another request", () => {
+    assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a"] }, { a: { status: "processing", kind: "k" } }), "wait");
+  });
+  it("runOps records a dependent as refused without calling its handler", async () => {
+    const d = deps();
+    let called = 0;
+    d.handlers["dep"] = async () => {
+      called++;
+      return { status: "applied" };
+    };
+    d.statusOf = async () => ({ a: { status: "rejected", kind: "product.create", code: "x", group: "a" } });
+    const res = await runOps([{ ...op(1, "dep"), needs: ["a"] }], d);
+    assert.equal(called, 0);
+    assert.deepEqual([res[0].status, res[0].code], ["rejected", "depends_on_rejected"]);
+    assert.ok(d.log.includes("finish:1:rejected"));
+  });
+  it("runOps asks again later (retry, claim released) while a prerequisite is in flight", async () => {
+    const d = deps({ statusOf: async () => ({ a: { status: "processing", kind: "k" } }) });
+    const res = await runOps([{ ...op(1), needs: ["a"] }, op(2)], d);
+    assert.deepEqual(res.map((r) => r.status), ["retry", "retry"]);
+    assert.ok(d.log.includes("release:1"));
+  });
+  it("runOps retries when the dependency lookup fails", async () => {
+    const d = deps({ statusOf: async () => { throw new Error("db down"); } });
+    const res = await runOps([{ ...op(1), needs: ["a"] }], d);
+    assert.equal(res[0].status, "retry");
+  });
+  it("runOps runs an operation whose prerequisites were applied", async () => {
+    const d = deps({ statusOf: async () => ({ a: { status: "applied", kind: "sync.ping" } }) });
+    const res = await runOps([{ ...op(1), needs: ["a"] }], d);
+    assert.equal(res[0].status, "applied");
   });
 });

@@ -40,6 +40,7 @@ const op = z.object({
   payload: z.unknown().optional(),
   staff_id: z.string().uuid().nullable().optional(),
   attempts: z.number().int().min(0).max(100000).optional().openapi({ description: "How many times the till already sent this operation. From 10 on, a failing operation is recorded as rejected (handler_failed) instead of retried" }),
+  needs: z.array(z.string().uuid()).max(100).optional().openapi({ description: "op_ids this operation depends on: if one of them was refused, this one is refused with it (code depends_on_rejected)" }),
 });
 
 export const posSyncPushBody = z
