@@ -237,7 +237,7 @@ export const posSaleItems = pgTable(
     discount: money("discount").notNull().default(0),
     // Cost at sale time, for profit reports.
     unitCost: money("unit_cost"),
-    // Inventory A (20261205160000): units sold without a batch / from a batch with no buy price.
+    // Inventory A (20261205170000): units sold without a batch / from a batch with no buy price.
     uncostedQty: qty("uncosted_qty").notNull().default(0),
     unknownCostQty: qty("unknown_cost_qty").notNull().default(0),
     costKnown: boolean("cost_known").generatedAlwaysAs(sql`uncosted_qty = 0 AND unknown_cost_qty = 0`),
