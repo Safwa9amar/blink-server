@@ -175,6 +175,11 @@ const envSchema = z.object({
     blankToUndefined,
     z.string().trim().url().transform((v) => v.replace(/\/$/, "")).optional()
   ),
+  // POS invoice scan (src/lib/invoice-scan). Without a Vision key a scan still works, AI-only
+  // (no word boxes, no OCR cross-check). The model must read images: defaults to
+  // google/gemini-2.5-flash on OpenRouter, else the configured AI model.
+  GOOGLE_VISION_API_KEY: z.preprocess(blankToUndefined, z.string().trim().optional()),
+  POS_INVOICE_SCAN_MODEL: z.preprocess(blankToUndefined, z.string().trim().optional()),
 });
 
 export const env = envSchema.parse(process.env);

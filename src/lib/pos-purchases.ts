@@ -91,6 +91,10 @@ const MESSAGES: Record<string, { status: 400 | 404 | 409; message: string }> = {
   item_not_found: { status: 400, message: "Item not found in this purchase order." },
   over_receive: { status: 400, message: "Cannot receive more items than ordered." },
   purchase_not_found: { status: 404, message: "Purchase not found or access denied." },
+  scan_not_found: { status: 404, message: "Invoice scan not found or access denied." },
+  scan_not_ready: { status: 409, message: "This invoice scan was already saved or discarded." },
+  supplier_required: { status: 400, message: "Choose a supplier (or give the new supplier a name and phone)." },
+  invalid_kind: { status: 400, message: "Choose supplier purchase or direct purchase." },
   stock_too_low: { status: 409, message: "Cannot delete this purchase: stock was sold since. Adjust the stock first." },
 };
 

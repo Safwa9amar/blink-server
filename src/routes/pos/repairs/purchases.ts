@@ -1,6 +1,7 @@
 // POS part purchases: parts bought from other shops on a receipt (the shop is a pos_suppliers row),
 // with an optional receipt photo (pos_receipt_images) and an AI scan that pre-fills the form.
 // Ported from safwanPos src/app/repairs/purchases/actions.ts + src/ai/flows/receipt-scan-flow.ts.
+import { extractJsonObject } from "../../../lib/ai-vision";
 import { buildProvider, getAiConfig } from "../../../lib/ai-settings";
 import { parseImageDataUrl } from "../../../lib/pos-repairs";
 import { supabaseAdmin } from "../../../lib/supabase";
@@ -232,17 +233,6 @@ function scanThrottle(userId: string): number {
 
 const unavailable = () => new RepairError("Receipt scanning is unavailable: the configured AI model cannot read images.", 501, "ai_unavailable");
 
-function extractJson(text: string): unknown {
-  const start = text.indexOf("{");
-  const end = text.lastIndexOf("}");
-  if (start < 0 || end <= start) return null;
-  try {
-    return JSON.parse(text.slice(start, end + 1));
-  } catch {
-    return null;
-  }
-}
-
 app.openapi(
   createRoute({
     method: "post",
@@ -318,7 +308,7 @@ app.openapi(
         throw new RepairError("The receipt could not be read. Enter it by hand.", 502, "scan_failed");
       }
     }
-    const parsed = ScanSchema.safeParse(extractJson(text));
+    const parsed = ScanSchema.safeParse(extractJsonObject(text));
     if (!parsed.success) return c.json({ error: "The receipt could not be read. Enter it by hand." }, 400);
     if (!parsed.data.is_receipt) return c.json({ error: "This does not look like a receipt." }, 400);
     return c.json({ scan: parsed.data }, 200);
