@@ -246,44 +246,25 @@ function smsOf(en: Copy, fr: Copy, ar: Copy, a: { en: string; fr: string; ar: st
 }
 
 /**
- * The SMS for an offline till: plain words, no technical terms. It says which till of which store, for how long,
- * and the one thing to do (connect it to the internet). Details such as counts and the rescue file stay in the app notice.
+ * The SMS for an offline till: plain words, no technical terms and no till name — the owner is simply told the
+ * store has no internet, for how long, and to connect it so the sales are saved. Details stay in the app notice.
  */
 function offlineSms(level: FiredLevel, c: OfflineCtx): SmsSource {
   const store = c.store?.trim() ?? "";
-  const inEn = store ? ` at your store ${store}` : "";
-  const inFr = store ? ` de votre magasin ${store}` : "";
-  const inAr = store ? ` في متجركم «${store}»` : "";
-  const save = c.waiting > 0;
+  const whoEn = store ? `your store ${store}` : "your store";
+  const whoFr = store ? `votre magasin ${store}` : "votre magasin";
+  const whoAr = store ? `متجركم «${store}»` : "متجركم";
   const t =
     level === "blocked"
       ? {
-          en: [
-            `Hello, the till "${c.till}"${inEn} has stopped selling because it has had no internet for ${c.hours} hours.`,
-            `Please connect it to the internet so it can work again${save ? " and your latest sales are saved" : ""}. Thank you.`,
-          ],
-          fr: [
-            `Bonjour, la caisse « ${c.till} »${inFr} ne vend plus car elle est sans internet depuis ${c.hours} heures.`,
-            `Merci de la connecter à internet pour qu'elle fonctionne à nouveau${save ? " et que vos dernières ventes soient enregistrées" : ""}.`,
-          ],
-          ar: [
-            `مرحباً، جهاز البيع «${c.till}»${inAr} توقف عن البيع لأنه بدون انترنيت منذ ${c.hours} ساعة.`,
-            `من فضلكم، صِلوه بالانترنيت ليعود للعمل${save ? " وتُحفظ مبيعاتكم الأخيرة" : ""}. شكراً لكم.`,
-          ],
+          en: [`Hello, selling has stopped at ${whoEn} because it has had no internet for ${c.hours} hours.`, "Please connect to the internet to sell again and save your sales. Thank you."],
+          fr: [`Bonjour, la vente est arrêtée dans ${whoFr} car il est sans internet depuis ${c.hours} heures.`, "Merci de vous connecter à internet pour vendre à nouveau et enregistrer vos ventes."],
+          ar: [`مرحباً، توقف البيع في ${whoAr} لأنه بدون انترنيت منذ ${c.hours} ساعة.`, "من فضلكم، اتصلوا بالانترنيت للعودة إلى البيع وحفظ مبيعاتكم. شكراً لكم."],
         }
       : {
-          en: [
-            `Hello, the till "${c.till}"${inEn} has had no internet for ${c.hours} hours.`,
-            `Please connect it to the internet${save ? " so your latest sales are saved" : ""}. If it is not connected within ${c.blockInH} hours, it will stop selling. Thank you.`,
-          ],
-          fr: [
-            `Bonjour, la caisse « ${c.till} »${inFr} est sans internet depuis ${c.hours} heures.`,
-            `Merci de la connecter à internet${save ? " pour enregistrer vos dernières ventes" : ""}. Sans connexion d'ici ${c.blockInH} heures, elle ne pourra plus vendre.`,
-          ],
-          ar: [
-            `مرحباً، جهاز البيع «${c.till}»${inAr} بدون انترنيت منذ ${c.hours} ساعة.`,
-            `من فضلكم، صِلوه بالانترنيت${save ? " لحفظ مبيعاتكم الأخيرة" : ""}. إن لم يتصل خلال ${c.blockInH} ساعة سيتوقف عن البيع. شكراً لكم.`,
-          ],
+          en: [`Hello, ${whoEn} has had no internet for ${c.hours} hours.`, `Please connect to the internet to save your sales. Without a connection within ${c.blockInH} hours, selling will stop. Thank you.`],
+          fr: [`Bonjour, ${whoFr} est sans internet depuis ${c.hours} heures.`, `Merci de vous connecter à internet pour enregistrer vos ventes. Sans connexion d'ici ${c.blockInH} heures, la vente s'arrêtera.`],
+          ar: [`مرحباً، ${whoAr} بدون انترنيت منذ ${c.hours} ساعة.`, `من فضلكم، اتصلوا بالانترنيت لحفظ مبيعاتكم. إن لم تتصلوا خلال ${c.blockInH} ساعة سيتوقف البيع. شكراً لكم.`],
         };
   return {
     title: t.en[0],

@@ -232,11 +232,12 @@ describe("texts", () => {
       for (const lang of ["en", "fr", "ar"] as const) {
         const sms = smsText(offlineText(level, { ...ctx, hours: 61, blockInH: 11, store: "Sinta" }).sms, lang);
         assert.ok(sms.startsWith("Blink: "));
-        for (const part of ["Till 2", "Sinta", "61"]) assert.ok(sms.includes(part), `${level} ${lang} misses ${part}`);
+        assert.ok(!sms.includes("Till 2"), `${level} ${lang} names the till`);
+        for (const part of ["Sinta", "61"]) assert.ok(sms.includes(part), `${level} ${lang} misses ${part}`);
         if (level === "last_warning") assert.ok(sms.includes("11"), `${lang} says how long is left`);
         assert.ok(sms.length < SMS_MAX_CHARS, `${level} ${lang} sms is ${sms.length} chars`);
-        assert.ok(!/POS|sync|rescue|secours|المزامنة|ملف/i.test(sms), `${level} ${lang} uses a technical word`);
-        assert.ok(smsSegments(sms) <= 4, `${level} ${lang} sms takes ${smsSegments(sms)} parts`);
+        assert.ok(!/POS|sync|rescue|secours|till|caisse|المزامنة|ملف|صندوق|جهاز/i.test(sms), `${level} ${lang} uses a technical word`);
+        assert.ok(smsSegments(sms) <= 3, `${level} ${lang} sms takes ${smsSegments(sms)} parts`);
       }
     }
   });
