@@ -17,7 +17,7 @@ import {
   type AlertDevice,
   type PrevDevice,
 } from "./pos-offline-alerts";
-import { smsText } from "./sms-text";
+import { SMS_MAX_CHARS, smsSegments, smsText } from "./sms-text";
 
 const LIMITS = { warn_h: 12, block_h: 72 };
 const T0 = Date.parse("2026-12-08T08:00:00.000Z");
@@ -227,12 +227,27 @@ describe("texts", () => {
   it("the last warning says how long is left", () => {
     assert.ok(offlineText("last_warning", { ...ctx, blockInH: 11 }).en.title.includes("11 h"));
   });
-  it("the SMS is short and carries the Blink prefix", () => {
-    for (const lang of ["en", "fr", "ar"] as const) {
-      const sms = smsText(offlineText("last_warning", ctx).sms, lang);
-      assert.ok(sms.startsWith("Blink: "));
-      assert.ok(sms.length < 160, `${lang} sms is ${sms.length} chars`);
+  it("the SMS explains itself: which till of which store, for how long, what is at risk, what to do", () => {
+    for (const level of ["last_warning", "blocked"] as const) {
+      for (const lang of ["en", "fr", "ar"] as const) {
+        const sms = smsText(offlineText(level, { ...ctx, hours: 61, blockInH: 11, store: "Sinta" }).sms, lang);
+        assert.ok(sms.startsWith("Blink: "));
+        for (const part of ["Till 2", "Sinta", "61", "212", "Blink POS"]) assert.ok(sms.includes(part), `${level} ${lang} misses ${part}`);
+        if (level === "last_warning") assert.ok(sms.includes("11"), `${lang} says how long is left`);
+        assert.ok(sms.length < SMS_MAX_CHARS, `${level} ${lang} sms is ${sms.length} chars`);
+        assert.ok(!sms.endsWith("…"), `${level} ${lang} sms is cut`);
+        // Only the Arabic one is sent (OFFLINE_SMS_LANG); keep its cost bounded.
+        if (lang === "ar") assert.ok(smsSegments(sms) <= 6, `${level} sms takes ${smsSegments(sms)} parts`);
+      }
     }
+  });
+  it("the SMS still reads well with no store name and nothing waiting", () => {
+    const sms = smsText(offlineText("last_warning", { ...ctx, waiting: 0 }).sms, "ar");
+    assert.ok(!sms.includes("«»") && !sms.includes("\n\n") && !sms.includes(": 0."));
+  });
+  it("the French count agrees in number", () => {
+    assert.ok(offlineText("warned", { ...ctx, waiting: 1 }).fr.description.includes("1 enregistrement est enregistré uniquement"));
+    assert.ok(offlineText("warned", ctx).fr.description.includes("212 enregistrements sont enregistrés uniquement"));
   });
   it("synced and review notes name the till and the numbers", () => {
     assert.ok(syncedText({ till: "Till 2", count: 143 }).en.title.includes("143"));

@@ -58,8 +58,8 @@ describe("runOfflineCheck", () => {
     assert.equal(log.sms.length, 0);
   });
 
-  it("texts the owner at the last warning, in the till's language, and counts it", async () => {
-    const row = cand({ lang: "ar", last_seen_at: new Date(NOW.getTime() - 61 * 3_600_000).toISOString(), alert_state: "warned", quiet_open_min: 61 * 60 });
+  it("texts the owner at the last warning, in Arabic whatever the till's language, and counts it", async () => {
+    const row = cand({ lang: "fr", last_seen_at: new Date(NOW.getTime() - 61 * 3_600_000).toISOString(), alert_state: "warned", quiet_open_min: 61 * 60 });
     const { d, log } = deps([row]);
     await runOfflineCheck(d);
     assert.equal(log.sms.length, 1);
