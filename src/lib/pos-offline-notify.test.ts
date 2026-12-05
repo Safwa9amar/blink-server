@@ -1,0 +1,123 @@
+import assert from "node:assert/strict";
+import { describe, it } from "node:test";
+import { runOfflineCheck, type AlertDeps, type Candidate } from "./pos-offline-notify";
+
+const NOW = new Date("2026-12-10T10:00:00.000Z");
+const LIMITS = { warn_h: 12, block_h: 72 };
+
+const cand = (over: Partial<Candidate> = {}): Candidate => ({
+  id: "d1",
+  store_id: "s1",
+  name: "Till 2",
+  lang: "fr",
+  last_seen_at: new Date(NOW.getTime() - 13 * 3_600_000).toISOString(),
+  closed_cleanly: false,
+  pending_count: 212,
+  alert_state: "none",
+  quiet_open_min: 14 * 60,
+  last_check_at: new Date(NOW.getTime() - 15 * 60_000).toISOString(),
+  sms_sent: 0,
+  outage_started_at: null,
+  retired_at: null,
+  store: { owner_id: "u1", name: "Shop", hours: null, is_open: true, manual_override: false },
+  ...over,
+});
+
+function deps(rows: Candidate[], over: Partial<AlertDeps> = {}) {
+  const log = { claims: [] as { id: string; expected: string; patch: Record<string, unknown> }[], notes: [] as { kind: string; event: string; push: boolean; userId: string }[], sms: [] as { userId: string; text: string }[] };
+  const d: AlertDeps = {
+    now: () => NOW,
+    limits: LIMITS,
+    loadCandidates: async () => rows,
+    claim: async (row, patch) => {
+      log.claims.push({ id: row.id, expected: row.alert_state, patch });
+      return true;
+    },
+    notify: async (n) => {
+      log.notes.push({ kind: n.payload.kind, event: n.payload.event, push: n.push, userId: n.userId });
+      return true;
+    },
+    sendSms: async (userId, text) => {
+      log.sms.push({ userId, text });
+      return true;
+    },
+    ...over,
+  };
+  return { d, log };
+}
+
+describe("runOfflineCheck", () => {
+  it("raises the 12 h warning: app notification with push, no SMS, state claimed first", async () => {
+    const { d, log } = deps([cand()]);
+    const r = await runOfflineCheck(d);
+    assert.deepEqual(r.fired, [{ device_id: "d1", level: "warned" }]);
+    assert.equal(log.claims.length, 1);
+    assert.equal(log.claims[0].patch.alert_state, "warned");
+    assert.equal(log.notes.length, 1);
+    assert.deepEqual([log.notes[0].kind, log.notes[0].event, log.notes[0].push, log.notes[0].userId], ["pos_offline", "warned", true, "u1"]);
+    assert.equal(log.sms.length, 0);
+  });
+
+  it("texts the owner at the last warning, in the till's language, and counts it", async () => {
+    const row = cand({ lang: "ar", last_seen_at: new Date(NOW.getTime() - 61 * 3_600_000).toISOString(), alert_state: "warned", quiet_open_min: 61 * 60 });
+    const { d, log } = deps([row]);
+    await runOfflineCheck(d);
+    assert.equal(log.sms.length, 1);
+    assert.ok(log.sms[0].text.startsWith("Blink: "));
+    assert.ok(/[؀-ۿ]/.test(log.sms[0].text), "Arabic text");
+    assert.equal(log.claims[0].patch.sms_sent, 1);
+  });
+
+  it("does not text when the gateway refuses, and still notifies", async () => {
+    const row = cand({ last_seen_at: new Date(NOW.getTime() - 73 * 3_600_000).toISOString(), alert_state: "last_warning", sms_sent: 1, quiet_open_min: 73 * 60 });
+    const { d, log } = deps([row], { sendSms: async () => false });
+    const r = await runOfflineCheck(d);
+    assert.equal(r.fired[0].level, "blocked");
+    assert.equal(log.notes.length, 1);
+  });
+
+  it("skips a till another cron run already claimed", async () => {
+    const { d, log } = deps([cand()], { claim: async () => false });
+    const r = await runOfflineCheck(d);
+    assert.deepEqual(r.fired, []);
+    assert.equal(log.notes.length, 0);
+  });
+
+  it("puts the state back when the notification could not be saved, so the next tick retries", async () => {
+    const claims: Record<string, unknown>[] = [];
+    const { d } = deps([cand()], {
+      claim: async (_row, patch) => {
+        claims.push(patch);
+        return true;
+      },
+      notify: async () => false,
+    });
+    const r = await runOfflineCheck(d);
+    assert.deepEqual(r.fired, []);
+    assert.equal(claims.length, 2);
+    assert.equal(claims[1].alert_state, "none");
+  });
+
+  it("sends nothing for a store without an owner, but still records the quiet minutes", async () => {
+    const { d, log } = deps([cand({ store: { owner_id: null, name: "Shop", hours: null, is_open: true, manual_override: false } })]);
+    const r = await runOfflineCheck(d);
+    assert.deepEqual(r.fired, []);
+    assert.equal(log.notes.length, 0);
+    assert.equal(log.claims.length, 1);
+  });
+
+  it("holds every announcement while the store is closed by its schedule", async () => {
+    const shut = { owner_id: "u1", name: "Shop", is_open: true, manual_override: false, hours: Object.fromEntries(["sat", "sun", "mon", "tue", "wed", "thu", "fri"].map((k) => [k, { enabled: false, shifts: [] }])) };
+    const { d, log } = deps([cand({ store: shut })]);
+    const r = await runOfflineCheck(d);
+    assert.deepEqual(r.fired, []);
+    assert.equal(log.notes.length, 0);
+  });
+
+  it("closes the outage of a retired till without a notification", async () => {
+    const { d, log } = deps([cand({ retired_at: NOW.toISOString(), alert_state: "warned" })]);
+    await runOfflineCheck(d);
+    assert.equal(log.claims[0].patch.alert_state, "none");
+    assert.equal(log.notes.length, 0);
+  });
+});

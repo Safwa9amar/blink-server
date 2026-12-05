@@ -9,6 +9,7 @@ import { processBundleTimeouts } from "../../lib/bundle-timeouts";
 import { expireStale } from "../../lib/payments/service";
 import { processSearchTimeouts } from "../../lib/search-timeouts";
 import { reconcileOpenOrders } from "../../lib/flexy-orders";
+import { liveAlertDeps, runOfflineCheck } from "../../lib/pos-offline-notify";
 
 // External cron entrypoints. NOT behind `auth` (a cron caller has no JWT) —
 // guarded by CRON_SECRET via the `x-cron-secret` header instead. Driven by
@@ -96,5 +97,13 @@ app.post("/bundle-timeouts", requireCronSecret, async (c) => {
 const searchTimeouts = async (c: Context) => c.json(await processSearchTimeouts());
 app.post("/search-timeouts", requireCronSecret, searchTimeouts);
 app.post("/courier-timeouts", requireCronSecret, searchTimeouts);
+
+// POST /cron/pos-offline-check — tills that went quiet without a clean close: app notification + POS bell at 12 h,
+// plus SMS at the last warning (60 h) and when selling stops (72 h). Each level fires once per outage
+// (pos_devices.alert_state); overlapping runs are safe (conditional update). Wire a cPanel Cron Job every 15 minutes:
+//   */15 * * * * curl -sS -X POST https://blink.greenpedal.net/cron/pos-offline-check -H "x-cron-secret: $CRON_SECRET"
+app.post("/pos-offline-check", requireCronSecret, async (c) => {
+  return c.json(await runOfflineCheck(liveAlertDeps()));
+});
 
 export default app;
