@@ -80,7 +80,9 @@ export function decideOfflineAlert(d: AlertDevice, now: Date, limits: OfflineLim
 
   const open = nextQuietOpenMin(d, now, storeOpen);
   const warnH = d.pending_count > 0 ? limits.warn_h : Math.max(limits.warn_h, EMPTY_QUEUE_WARN_H);
-  const lastH = Math.max(limits.warn_h, limits.block_h - LAST_WARNING_BEFORE_BLOCK_H);
+  // Same rule as the till (safwanPos offline-state.ts lastWarningStartH): 12 h before the block, or the second half of
+  // the gap when the store's two limits are less than 24 h apart, so the plain warning always has room.
+  const lastH = limits.block_h - Math.min(LAST_WARNING_BEFORE_BLOCK_H, (limits.block_h - limits.warn_h) / 2);
   // Strictly more than the grace: the first open tick after a closed spell counts a gap that was partly closed.
   const confirmed = open > OPEN_GRACE_MIN;
 
