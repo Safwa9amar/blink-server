@@ -20,6 +20,11 @@ export const BACKLOG_AGE_MS = QUIET_MS;
 export const SYNCED_MIN_RECORDS = 25;
 export const REVIEW_NOTIFY_EVERY_MS = 60 * 60_000;
 
+/** A till silent for this long past the last level (the block) is abandoned: the cron stops looking at it. */
+export const ABANDONED_AFTER_LAST_LEVEL_H = 14 * 24;
+/** One cron run looks at no more tills than this (oldest alert first); the rest wait for the next run. */
+export const MAX_CHECKED_PER_RUN = 2000;
+
 export type AlertLevel = "none" | "warned" | "last_warning" | "blocked";
 export type FiredLevel = Exclude<AlertLevel, "none">;
 const RANK: Record<AlertLevel, number> = { none: 0, warned: 1, last_warning: 2, blocked: 3 };
@@ -87,6 +92,41 @@ export function decideOfflineAlert(d: AlertDevice, now: Date, limits: OfflineLim
   const fire = storeOpen !== false && RANK[target] > RANK[d.alert_state] ? (target as FiredLevel) : null;
   const sms = (fire === "last_warning" || fire === "blocked") && d.sms_sent < MAX_SMS_PER_OUTAGE;
   return { quiet_open_min: open, fire, sms, reset: false, silent_h };
+}
+
+/**
+ * Is this till left out of the check? A retired till only matters while it still carries an alert (to close it);
+ * a till silent for more than 14 days past its last level is abandoned.
+ */
+export function isIgnored(d: Pick<AlertDevice, "retired_at" | "alert_state" | "last_seen_at">, now: Date, limits: OfflineLimits): boolean {
+  if (d.retired_at) return d.alert_state === "none";
+  const seen = d.last_seen_at ? Date.parse(d.last_seen_at) : NaN;
+  if (Number.isNaN(seen)) return false;
+  return (now.getTime() - seen) / 3_600_000 > limits.block_h + ABANDONED_AFTER_LAST_LEVEL_H;
+}
+
+/**
+ * The `pos_devices` columns to write after a check, or null when nothing differs from what is stored (a till that
+ * is simply fine costs no write). `last_check_at` is bookkeeping and never a reason to write on its own.
+ */
+export function checkPatch(
+  row: Pick<AlertDevice, "quiet_open_min" | "alert_state" | "sms_sent"> & { outage_started_at: string | null; last_seen_at: string | null },
+  dec: Pick<AlertDecision, "quiet_open_min" | "fire" | "sms" | "reset">,
+  announce: boolean,
+  now: Date
+): Record<string, unknown> | null {
+  const patch: Record<string, unknown> = {};
+  if (dec.quiet_open_min !== row.quiet_open_min) patch.quiet_open_min = dec.quiet_open_min;
+  // A reset is only asked for while the till still carries an alert, so it always changes something.
+  if (dec.reset) Object.assign(patch, OUTAGE_RESET);
+  if (announce && dec.fire) {
+    patch.alert_state = dec.fire;
+    patch.outage_started_at = row.outage_started_at ?? row.last_seen_at;
+    patch.sms_sent = row.sms_sent + (dec.sms ? 1 : 0);
+  }
+  if (!Object.keys(patch).length) return null;
+  patch.last_check_at = now.toISOString();
+  return patch;
 }
 
 // ─── Heartbeat and push ─────────────────────────────────────────────

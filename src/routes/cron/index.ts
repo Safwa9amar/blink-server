@@ -1,4 +1,5 @@
 import { Hono, type Context } from "hono";
+import { env } from "../../config/env";
 import { requireCronSecret } from "../library/shared";
 import { processDueScheduledNotifications } from "../../lib/scheduled-notifications";
 import { processNewsCron } from "../../lib/news-cron";
@@ -102,7 +103,11 @@ app.post("/courier-timeouts", requireCronSecret, searchTimeouts);
 // plus SMS at the last warning (60 h) and when selling stops (72 h). Each level fires once per outage
 // (pos_devices.alert_state); overlapping runs are safe (conditional update). Wire a cPanel Cron Job every 15 minutes:
 //   */15 * * * * curl -sS -X POST https://blink.greenpedal.net/cron/pos-offline-check -H "x-cron-secret: $CRON_SECRET"
-app.post("/pos-offline-check", requireCronSecret, async (c) => {
+// Unlike the shared guard (a no-op when CRON_SECRET is empty), this route refuses to run without a secret: it sends SMS.
+app.post("/pos-offline-check", async (c, next) => {
+  if (!env.CRON_SECRET) return c.json({ error: "CRON_SECRET is not configured on this server.", code: "cron_secret_not_configured" }, 503);
+  await next();
+}, requireCronSecret, async (c) => {
   return c.json(await runOfflineCheck(liveAlertDeps()));
 });
 

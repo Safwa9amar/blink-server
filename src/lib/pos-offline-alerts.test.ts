@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  checkPatch,
+  isIgnored,
   countBacklog,
   decideOfflineAlert,
   heartbeatPatch,
@@ -235,5 +237,32 @@ describe("texts", () => {
     assert.ok(syncedText({ till: "Till 2", count: 143 }).en.title.includes("143"));
     const r = reviewText({ till: "Till 2", count: 3, synced: 143 });
     assert.ok(r.fr.description.includes("3") && r.ar.description.includes("143"));
+  });
+});
+
+describe("isIgnored / checkPatch", () => {
+  const L = { warn_h: 12, block_h: 72 };
+  const now = new Date("2026-12-10T10:00:00.000Z");
+  const ago = (h: number) => new Date(now.getTime() - h * 3_600_000).toISOString();
+  it("ignores retired tills without an alert, keeps those with one", () => {
+    assert.equal(isIgnored({ retired_at: "x", alert_state: "none", last_seen_at: ago(1) }, now, L), true);
+    assert.equal(isIgnored({ retired_at: "x", alert_state: "warned", last_seen_at: ago(1000) }, now, L), false);
+  });
+  it("ignores a till silent for more than 14 days past the block level", () => {
+    assert.equal(isIgnored({ retired_at: null, alert_state: "blocked", last_seen_at: ago(72 + 14 * 24 + 1) }, now, L), true);
+    assert.equal(isIgnored({ retired_at: null, alert_state: "blocked", last_seen_at: ago(72 + 14 * 24 - 1) }, now, L), false);
+  });
+  const row = { quiet_open_min: 10, alert_state: "none" as const, sms_sent: 0, outage_started_at: null, last_seen_at: ago(13) };
+  it("no patch when nothing differs; a patch with only the changed columns otherwise", () => {
+    assert.equal(checkPatch(row, { quiet_open_min: 10, fire: null, sms: false, reset: false }, false, now), null);
+    assert.deepEqual(checkPatch(row, { quiet_open_min: 25, fire: null, sms: false, reset: false }, false, now), { quiet_open_min: 25, last_check_at: now.toISOString() });
+    const f = checkPatch(row, { quiet_open_min: 10, fire: "warned", sms: false, reset: false }, true, now)!;
+    assert.equal(f.alert_state, "warned");
+    assert.equal(f.outage_started_at, row.last_seen_at);
+  });
+  it("a reset clears the outage columns", () => {
+    const p = checkPatch({ ...row, alert_state: "warned", quiet_open_min: 0 }, { quiet_open_min: 0, fire: null, sms: false, reset: true }, false, now)!;
+    assert.equal(p.alert_state, "none");
+    assert.equal(p.backlog_ops, 0);
   });
 });

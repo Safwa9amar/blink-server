@@ -28,7 +28,7 @@ function deps(rows: Candidate[], over: Partial<AlertDeps> = {}) {
   const d: AlertDeps = {
     now: () => NOW,
     limits: LIMITS,
-    loadCandidates: async () => rows,
+    loadCandidates: async () => ({ rows, skipped: 0 }),
     claim: async (row, patch) => {
       log.claims.push({ id: row.id, expected: row.alert_state, patch });
       return true;
@@ -112,6 +112,28 @@ describe("runOfflineCheck", () => {
     const r = await runOfflineCheck(d);
     assert.deepEqual(r.fired, []);
     assert.equal(log.notes.length, 0);
+  });
+
+  it("leaves a retired till without an alert alone, and one silent for 14 days past the block", async () => {
+    const old = new Date(NOW.getTime() - (72 + 14 * 24 + 1) * 3_600_000).toISOString();
+    const { d, log } = deps([cand({ retired_at: NOW.toISOString() }), cand({ id: "d2", last_seen_at: old })]);
+    const r = await runOfflineCheck(d);
+    assert.equal(r.checked, 0);
+    assert.equal(log.claims.length, 0);
+  });
+
+  it("writes nothing for a till whose computed state equals the stored one", async () => {
+    // quiet but the store is closed by its schedule: minutes unchanged, nothing to announce
+    const shut = { owner_id: "u1", name: "Shop", is_open: true, manual_override: false, hours: Object.fromEntries(["sat", "sun", "mon", "tue", "wed", "thu", "fri"].map((k) => [k, { enabled: false, shifts: [] }])) };
+    const { d, log } = deps([cand({ store: shut })]);
+    const r = await runOfflineCheck(d);
+    assert.equal(r.checked, 1);
+    assert.equal(log.claims.length, 0);
+  });
+
+  it("reports how many tills the cap left for the next run", async () => {
+    const { d } = deps([cand()], { loadCandidates: async (_c, limit) => ({ rows: [cand()], skipped: 7 + limit - limit }) });
+    assert.equal((await runOfflineCheck(d)).skipped, 7);
   });
 
   it("closes the outage of a retired till without a notification", async () => {

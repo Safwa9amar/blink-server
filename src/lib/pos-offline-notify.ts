@@ -4,8 +4,12 @@
 // Notifications go through the merchant feed (`payload.kind`), so the Blink app needs no change.
 import { env } from "../config/env";
 import {
+  checkPatch,
   countBacklog,
   decideOfflineAlert,
+  isIgnored,
+  ABANDONED_AFTER_LAST_LEVEL_H,
+  MAX_CHECKED_PER_RUN,
   isAlertLevel,
   offlineText,
   OUTAGE_RESET,
@@ -49,7 +53,8 @@ export interface OutNotification {
 export interface AlertDeps {
   now(): Date;
   limits: OfflineLimits;
-  loadCandidates(cutoffIso: string): Promise<Candidate[]>;
+  /** At most `limit` tills, the one with the oldest check first; `skipped` = how many more matched. */
+  loadCandidates(cutoffIso: string, limit: number): Promise<{ rows: Candidate[]; skipped: number }>;
   /** Conditional update: only if the row still has `row.alert_state` and `row.last_check_at`. False = someone else got there first. */
   claim(row: Candidate, patch: Record<string, unknown>): Promise<boolean>;
   /** Saves the notification (and the push when `push`). False = it could not be saved. */
@@ -67,21 +72,19 @@ const openNow = (c: Candidate, now: Date): boolean | null => {
   }
 };
 
-export async function runOfflineCheck(deps: AlertDeps): Promise<{ checked: number; fired: { device_id: string; level: FiredLevel }[] }> {
+export async function runOfflineCheck(deps: AlertDeps): Promise<{ checked: number; skipped: number; fired: { device_id: string; level: FiredLevel }[] }> {
   const now = deps.now();
-  const rows = await deps.loadCandidates(new Date(now.getTime() - 20 * 60_000).toISOString());
+  const loaded = await deps.loadCandidates(new Date(now.getTime() - 20 * 60_000).toISOString(), MAX_CHECKED_PER_RUN);
+  const rows = loaded.rows.filter((r) => !isIgnored(r, now, deps.limits));
   const fired: { device_id: string; level: FiredLevel }[] = [];
 
   for (const row of rows) {
     const dec = decideOfflineAlert(row, now, deps.limits, openNow(row, now));
     const owner = row.store?.owner_id ?? null;
     const announce = dec.fire !== null && owner !== null;
-    const patch: Record<string, unknown> = {
-      quiet_open_min: dec.quiet_open_min,
-      last_check_at: now.toISOString(),
-      ...(dec.reset ? OUTAGE_RESET : {}),
-      ...(announce ? { alert_state: dec.fire, outage_started_at: row.outage_started_at ?? row.last_seen_at, sms_sent: row.sms_sent + (dec.sms ? 1 : 0) } : {}),
-    };
+    const patch = checkPatch(row, dec, announce, now);
+    // Nothing differs from what is stored: no write.
+    if (!patch) continue;
     // Claim first: two overlapping cron runs must not both send.
     if (!(await deps.claim(row, patch))) continue;
     if (!announce || !dec.fire || !owner) continue;
@@ -103,7 +106,7 @@ export async function runOfflineCheck(deps: AlertDeps): Promise<{ checked: numbe
     if (dec.sms) await deps.sendSms(owner, smsText(text.sms, isSmsLang(row.lang) ? row.lang : "fr")).catch((e) => console.error("[pos offline sms]", e));
     fired.push({ device_id: row.id, level });
   }
-  return { checked: rows.length, fired };
+  return { checked: rows.length, skipped: loaded.skipped, fired };
 }
 
 // ─── Live dependencies ──────────────────────────────────────────────
@@ -148,26 +151,36 @@ export function liveAlertDeps(): AlertDeps {
   return {
     now: () => new Date(),
     limits: offlineLimits(env),
-    async loadCandidates(cutoffIso) {
-      // Went quiet without a clean close, OR carries an outage that must be reset (a clean close, a retire).
-      // PostgREST answers at most 1000 rows, so read in pages (stable order) until a short page.
+    async loadCandidates(cutoffIso, limit) {
+      // Went quiet without a clean close, OR carries an outage that must be reset. Retired tills only while they still
+      // carry an alert; tills abandoned for 14 days past the last level are left out. Oldest check first.
+      // PostgREST answers at most 1000 rows, so read in pages (stable order) until `limit` or a short page.
+      const stale = new Date(Date.now() - (offlineLimits(env).block_h + ABANDONED_AFTER_LAST_LEVEL_H) * 3_600_000).toISOString();
+      const filter =
+        `and(retired_at.is.null,last_seen_at.gt.${stale},last_seen_at.lt.${cutoffIso},closed_cleanly.eq.false),` +
+        `and(retired_at.is.null,last_seen_at.gt.${stale},alert_state.neq.none),` +
+        `and(retired_at.not.is.null,alert_state.neq.none)`;
       const PAGE = 1000;
       const out: Candidate[] = [];
-      for (let from = 0; ; from += PAGE) {
-        const { data, error } = await supabaseAdmin
+      let total = 0;
+      for (let from = 0; out.length < limit; from += PAGE) {
+        const to = Math.min(from + PAGE, limit) - 1;
+        const { data, error, count } = await supabaseAdmin
           .from("pos_devices")
-          .select(CANDIDATE_COLS)
-          .or(`and(last_seen_at.lt.${cutoffIso},closed_cleanly.eq.false),alert_state.neq.none`)
+          .select(CANDIDATE_COLS, { count: "exact" })
+          .or(filter)
+          .order("last_check_at", { ascending: true, nullsFirst: true })
           .order("id")
-          .range(from, from + PAGE - 1);
+          .range(from, to);
         if (error) throw new Error(error.message);
+        total = count ?? total;
         const rows = (data ?? []) as any[];
         for (const r of rows) {
           out.push({ ...r, alert_state: isAlertLevel(r.alert_state) ? (r.alert_state as AlertLevel) : "none", store: Array.isArray(r.store) ? (r.store[0] ?? null) : r.store } as Candidate);
         }
-        if (rows.length < PAGE) break;
+        if (rows.length < to - from + 1) break;
       }
-      return out;
+      return { rows: out, skipped: Math.max(0, total - out.length) };
     },
     async claim(row, patch) {
       let q = supabaseAdmin.from("pos_devices").update(patch).eq("id", row.id).eq("alert_state", row.alert_state);
