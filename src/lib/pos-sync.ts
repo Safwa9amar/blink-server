@@ -100,15 +100,23 @@ export interface KnownOp {
   group?: string;
 }
 
+/** The op_ids an operation needs, without itself and without repeats (a self-reference could never be satisfied). */
+export function cleanNeeds(op: Pick<SyncOp, "op_id" | "needs">): string[] {
+  return [...new Set(op.needs ?? [])].filter((id) => id !== op.op_id);
+}
+
 /**
  * The outcome for an operation that cannot run because a prerequisite was refused (or never arrived);
  * null when it may run; "wait" while a prerequisite is still being processed by another request.
  * The group is the root refusal's, so the review list shows the chain together.
  */
 export function dependencyOutcome(op: SyncOp, known: Record<string, KnownOp>): OpOutcome | "wait" | null {
-  for (const id of op.needs ?? []) {
+  for (const id of cleanNeeds(op)) {
     const k = known[id];
     if (!k) {
+      // The prerequisite may simply not have arrived yet (the till sends in batches): ask again later, and only
+      // give up once the till has tried as many times as it does for a failing handler.
+      if ((op.attempts ?? 0) < MAX_HANDLER_ATTEMPTS) return "wait";
       return {
         status: "rejected",
         code: "depends_on_missing",
@@ -222,10 +230,11 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
       retryFrom(i);
       break;
     }
-    if (op.needs?.length) {
+    const needs = cleanNeeds(op);
+    if (needs.length) {
       let blocked: OpOutcome | "wait" | null;
       try {
-        blocked = dependencyOutcome(op, await deps.statusOf(op.needs));
+        blocked = dependencyOutcome(op, await deps.statusOf(needs));
       } catch (e) {
         console.error("[pos sync] dependency lookup failed", op.op_id, e instanceof Error ? e.message : e);
         blocked = "wait";

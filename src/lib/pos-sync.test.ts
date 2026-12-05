@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { MAX_HANDLER_ATTEMPTS, correctOccurredAt, dependencyOutcome, offlineLimits, pullCursor, runOps, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
+import { MAX_HANDLER_ATTEMPTS, cleanNeeds, correctOccurredAt, dependencyOutcome, offlineLimits, pullCursor, runOps, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
 
 const finished: OpOutcome[] = [];
 const op = (seq: number, kind = "sync.ping", attempts?: number): SyncOp => ({
@@ -224,8 +224,24 @@ describe("depends on", () => {
     assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a"] }, { a: { status: "review", kind: "product.update" } }), null);
     assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t" }, {}), null);
   });
-  it("refuses an operation whose prerequisite the server never received", () => {
-    assert.equal((dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a"] }, {}) as OpOutcome).code, "depends_on_missing");
+  it("a prerequisite that has not arrived yet: wait while attempts < 10, then refuse as missing", () => {
+    const mk = (attempts?: number) => ({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a"], ...(attempts === undefined ? {} : { attempts }) });
+    assert.equal(dependencyOutcome(mk(), {}), "wait");
+    assert.equal(dependencyOutcome(mk(9), {}), "wait");
+    assert.equal((dependencyOutcome(mk(10), {}) as OpOutcome).code, "depends_on_missing");
+  });
+  it("ignores self-references and duplicates", () => {
+    assert.equal(cleanNeeds({ op_id: "b", needs: ["b", "a", "a"] }).join(","), "a");
+    assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["b"], attempts: 50 }, {}), null);
+    assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a", "a"] }, { a: { status: "applied", kind: "k" } }), null);
+  });
+  it("runOps never asks about a self-reference only", async () => {
+    let asked = 0;
+    const d = deps({ statusOf: async () => (asked++, {}) });
+    const o = { ...op(1), needs: [op(1).op_id] };
+    const res = await runOps([o], d);
+    assert.equal(asked, 0);
+    assert.equal(res[0].status, "applied");
   });
   it("waits while a prerequisite is still being processed by another request", () => {
     assert.equal(dependencyOutcome({ op_id: "b", seq: 2, kind: "k", occurred_at: "t", needs: ["a"] }, { a: { status: "processing", kind: "k" } }), "wait");
