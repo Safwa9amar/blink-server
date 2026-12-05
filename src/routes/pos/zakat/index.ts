@@ -223,16 +223,23 @@ app.openapi(
     security: bearer,
     middleware: [requirePosRole("manager")] as const,
     request: { params: IdParam },
-    responses: { 200: json(OkSchema), 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+    responses: { 200: json(OkSchema, "Deleted; the zakat date moves back if saving this year had moved it on"), 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
   }),
   async (c) => {
+    const { storeId } = getPos(c);
     const { data, error } = await supabaseAdmin
       .from("pos_zakat_assessments")
       .delete()
       .eq("id", c.req.valid("param").id)
-      .eq("store_id", getPos(c).storeId)
-      .select("id");
+      .eq("store_id", storeId)
+      .select("hawl_date, calendar");
     if (error || !data?.length) return c.json({ error: "Calculation not found." }, 404);
+    // Saving this year moved the zakat date on; deleting it moves it back.
+    const [gone] = data as { hawl_date: string; calendar: "hijri" | "gregorian" }[];
+    const settings = await loadSettings(storeId);
+    if (settings.hawl_date && settings.hawl_date === nextHawl(gone.hawl_date, gone.calendar)) {
+      await saveSettings(storeId, { hawl_date: gone.hawl_date });
+    }
     return c.json({ success: true }, 200);
   }
 );
