@@ -19,6 +19,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -982,4 +983,17 @@ export const posTombstones = pgTable(
     deletedAt: ts("deleted_at").notNull().defaultNow(),
   },
   (t) => [index("idx_pos_tombstones_store").on(t.storeId, t.deletedAt)]
+);
+
+/** A client id a till made that the server merged into an existing row (`entity`: customer, expense_category, income_category, later product, supplier). */
+export const posSyncAliases = pgTable(
+  "pos_sync_aliases",
+  {
+    storeId: storeId(),
+    entity: text("entity").notNull(),
+    clientId: uuid("client_id").notNull(),
+    serverId: uuid("server_id").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.entity, t.clientId] })]
 );
