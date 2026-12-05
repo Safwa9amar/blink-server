@@ -1,6 +1,6 @@
 {
   "name": "blink-server",
-  "version": "1.0.66",
+  "version": "1.0.67",
   "type": "module",
   "scripts": {
     "dev": "tsx watch src/index.ts",
