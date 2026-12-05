@@ -1,0 +1,83 @@
+// Blink POS offline sync — database side of runOps (pos_sync_ops) and till registration (pos_devices).
+import { PROCESSING_STALE_MS, type ClaimResult, type OpOutcome, type SyncOp } from "./pos-sync";
+import { supabaseAdmin } from "./supabase";
+
+export interface PosDevice {
+  id: string;
+  code: number;
+  name: string;
+  retired: boolean;
+}
+
+/** Known till -> itself; new till -> registered with the store's next code. Null on failure. */
+export async function registerDevice(storeId: string, deviceId: string, userAgent: string | null, appVersion: string | null): Promise<PosDevice | null> {
+  const { data, error } = await supabaseAdmin.rpc("pos_device_register", {
+    p_store_id: storeId,
+    p_device_id: deviceId,
+    p_user_agent: userAgent,
+    p_app_version: appVersion,
+  });
+  if (error || !data) {
+    console.error("[pos sync] register device", error?.message);
+    return null;
+  }
+  return data as PosDevice;
+}
+
+export function opStore(storeId: string, deviceId: string, actor: { staff_id: string | null; actor_user_id: string }) {
+  return {
+    async claim(op: SyncOp, occurredAt: string): Promise<ClaimResult> {
+      const ins = await supabaseAdmin.from("pos_sync_ops").insert({
+        op_id: op.op_id,
+        store_id: storeId,
+        device_id: deviceId,
+        seq: op.seq,
+        kind: op.kind,
+        occurred_at: occurredAt,
+        status: "processing",
+        ...actor,
+      });
+      if (!ins.error) return { state: "new" };
+      if (ins.error.code !== "23505") throw new Error(ins.error.message);
+
+      const { data, error } = await supabaseAdmin
+        .from("pos_sync_ops")
+        .select("store_id, status, result, received_at")
+        .eq("op_id", op.op_id)
+        .maybeSingle();
+      if (error || !data) throw new Error(error?.message ?? "op lookup failed");
+      if (data.store_id !== storeId) {
+        return { state: "done", outcome: { status: "rejected", code: "op_id_conflict", error: "This record id is already used." } };
+      }
+      if (data.status !== "processing") {
+        return { state: "done", outcome: { ...((data.result as OpOutcome | null) ?? {}), status: data.status } as OpOutcome };
+      }
+      if (Date.now() - Date.parse(data.received_at) < PROCESSING_STALE_MS) return { state: "busy" };
+      // Abandoned by a crashed request: take it over (only one taker wins the update).
+      const take = await supabaseAdmin
+        .from("pos_sync_ops")
+        .update({ received_at: new Date().toISOString() })
+        .eq("op_id", op.op_id)
+        .eq("status", "processing")
+        .eq("received_at", data.received_at)
+        .select("op_id");
+      return take.data?.length ? { state: "new" } : { state: "busy" };
+    },
+
+    async finish(op: SyncOp, outcome: OpOutcome): Promise<void> {
+      const { issues, ...stored } = outcome;
+      const { error } = await supabaseAdmin.from("pos_sync_ops").update({ status: outcome.status, result: stored }).eq("op_id", op.op_id);
+      if (error) throw new Error(error.message);
+      if (issues?.length) {
+        const ins = await supabaseAdmin
+          .from("pos_sync_issues")
+          .insert(issues.map((i) => ({ store_id: storeId, device_id: deviceId, op_id: op.op_id, kind: i.kind, severity: i.severity, details: i.details })));
+        if (ins.error) console.error("[pos sync] issues", ins.error.message);
+      }
+    },
+
+    async release(op: SyncOp): Promise<void> {
+      await supabaseAdmin.from("pos_sync_ops").delete().eq("op_id", op.op_id).eq("status", "processing");
+    },
+  };
+}
