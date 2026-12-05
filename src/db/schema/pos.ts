@@ -1004,6 +1004,7 @@ export const posSyncAliases = pgTable(
     createdAt: ts("created_at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.storeId, t.entity, t.clientId] })]
+);
 
 // ─── Offline alerts (20261211120000_pos_offline_alerts.sql) ─────────
 export const posRescueUploads = pgTable(
