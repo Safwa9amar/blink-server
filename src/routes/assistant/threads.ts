@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { supabaseAdmin } from "../../lib/supabase";
 import { toolsForRole } from "../../mcp/registry";
+import { toolCatalog } from "../../mcp/catalog";
 import { ALL_TOOLS, READ_TOOLS } from "../../mcp/tools";
 import type { AuthEnv } from "../../middleware/auth";
 import { getAssistantSettings } from "./settings";
@@ -37,6 +38,10 @@ app.get("/config", async (c) => {
     tools: toolsForRole(READ_TOOLS, role).map((t) => ({ name: t.name, title: t.title })),
   });
 });
+
+// Full staff MCP tool catalog (reads + writes) for Blink Server → MCP in the
+// dashboard. Metadata only; `allowed` reflects the caller's role.
+app.get("/mcp-tools", (c) => c.json(toolCatalog(c.get("user").staff_role!)));
 
 app.get("/threads", async (c) => {
   const { data, error } = await supabaseAdmin

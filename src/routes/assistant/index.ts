@@ -6,6 +6,7 @@ import models from "./models";
 
 // Staff AI assistant (dashboard chat). Plain Hono, NOT in the OpenAPI spec.
 //   GET  /assistant/config
+//   GET  /assistant/mcp-tools         (staff MCP tool catalog)
 //   GET  /assistant/models            (super_admin)
 //   GET|POST /assistant/threads, PATCH|DELETE /assistant/threads/:id
 //   GET  /assistant/threads/:id/messages
