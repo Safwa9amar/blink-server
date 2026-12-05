@@ -237,6 +237,10 @@ export const posSaleItems = pgTable(
     discount: money("discount").notNull().default(0),
     // Cost at sale time, for profit reports.
     unitCost: money("unit_cost"),
+    // Inventory A (20261205160000): units sold without a batch / from a batch with no buy price.
+    uncostedQty: qty("uncosted_qty").notNull().default(0),
+    unknownCostQty: qty("unknown_cost_qty").notNull().default(0),
+    costKnown: boolean("cost_known").generatedAlwaysAs(sql`uncosted_qty = 0 AND unknown_cost_qty = 0`),
     ...timestamps,
   },
   (t) => [
@@ -244,6 +248,66 @@ export const posSaleItems = pgTable(
     index("idx_pos_sale_items_sale").on(t.saleId),
     index("idx_pos_sale_items_product").on(t.productId),
     index("idx_pos_sale_items_pack").on(t.packId),
+  ]
+);
+
+// ─── Stock batches & movements (20261205160000_pos_inventory_batches.sql) ───
+// Written only by the trigger pos_stock_track / SQL functions — never from TS.
+export const posStockBatches = pgTable(
+  "pos_stock_batches",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: storeId(),
+    productId: uuid("product_id")
+      .notNull()
+      .references(() => storeProducts.id, { onDelete: "cascade" }),
+    receivedQty: qty("received_qty").notNull(),
+    remainingQty: qty("remaining_qty").notNull(),
+    coveredQty: qty("covered_qty").notNull().default(0),
+    unitCost: money("unit_cost"),
+    expiryDate: date("expiry_date", { mode: "string" }),
+    source: text("source").notNull(),
+    sourceId: uuid("source_id"),
+    supplierId: uuid("supplier_id").references(() => posSuppliers.id, { onDelete: "set null" }),
+    receivedAt: ts("received_at").notNull().defaultNow(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("idx_pos_stock_batches_store_expiry").on(t.storeId, t.expiryDate),
+    index("idx_pos_stock_batches_source").on(t.source, t.sourceId),
+  ]
+);
+
+export const posStockMovements = pgTable(
+  "pos_stock_movements",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    storeId: storeId(),
+    productId: uuid("product_id").references(() => storeProducts.id, { onDelete: "set null" }),
+    productTitle: text("product_title"),
+    qtyChange: qty("qty_change").notNull(),
+    qtyBefore: qty("qty_before").notNull(),
+    qtyAfter: qty("qty_after").notNull(),
+    reason: text("reason").notNull(),
+    subReason: text("sub_reason"),
+    refType: text("ref_type"),
+    refId: uuid("ref_id"),
+    batches: jsonb("batches").notNull().default(sql`'[]'::jsonb`),
+    uncostedQty: qty("uncosted_qty").notNull().default(0),
+    uncostedOpen: qty("uncosted_open").notNull().default(0),
+    coveredCost: numeric("covered_cost", { precision: 14, scale: 2 }).$type<number>().notNull().default(0),
+    unknownCostQty: qty("unknown_cost_qty").notNull().default(0),
+    costTotal: numeric("cost_total", { precision: 14, scale: 2 }).$type<number>().notNull().default(0),
+    reversedAt: ts("reversed_at"),
+    note: text("note"),
+    staffId: staffRef(),
+    actorUserId: actorRef(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [
+    index("idx_pos_stock_movements_product").on(t.productId, t.createdAt),
+    index("idx_pos_stock_movements_store").on(t.storeId, t.createdAt),
+    index("idx_pos_stock_movements_ref").on(t.refType, t.refId),
   ]
 );
 
