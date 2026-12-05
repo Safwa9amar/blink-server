@@ -19,6 +19,7 @@ import {
   numeric,
   pgEnum,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   unique,
@@ -284,6 +285,7 @@ export const posStockBatches = pgTable(
     supplierId: uuid("supplier_id").references(() => posSuppliers.id, { onDelete: "set null" }),
     receivedAt: ts("received_at").notNull().defaultNow(),
     createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
     index("idx_pos_stock_batches_store_expiry").on(t.storeId, t.expiryDate),
@@ -316,6 +318,7 @@ export const posStockMovements = pgTable(
     staffId: staffRef(),
     actorUserId: actorRef(),
     createdAt: ts("created_at").notNull().defaultNow(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
     index("idx_pos_stock_movements_product").on(t.productId, t.createdAt),
@@ -983,3 +986,23 @@ export const posTombstones = pgTable(
   },
   (t) => [index("idx_pos_tombstones_store").on(t.storeId, t.deletedAt)]
 );
+
+// Offline stock (20261209120000). pos_sync_aliases is shared with stage 2 (same table, same migration text):
+// ids a till invented that were merged into an existing row. pos_op_done: the once-marks of the SQL wrappers.
+export const posSyncAliases = pgTable(
+  "pos_sync_aliases",
+  {
+    storeId: storeId(),
+    entity: text("entity").notNull(),
+    clientId: uuid("client_id").notNull(),
+    serverId: uuid("server_id").notNull(),
+    createdAt: ts("created_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.entity, t.clientId] }), index("idx_pos_sync_aliases_since").on(t.storeId, t.createdAt)]
+);
+
+export const posOpDone = pgTable("pos_op_done", {
+  opId: uuid("op_id").primaryKey(),
+  storeId: storeId(),
+  createdAt: ts("created_at").notNull().defaultNow(),
+});
