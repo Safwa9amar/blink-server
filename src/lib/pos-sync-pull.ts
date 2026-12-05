@@ -5,6 +5,7 @@
 import { normalizeSaleUnit, productBarcodes, tillPrice } from "./pos-catalog";
 import { sellablePacks } from "./pos-sellable-packs";
 import type { PosStaffRole } from "./pos-auth";
+import { resolveNames } from "../routes/pos/customers/shared";
 import { supabaseAdmin } from "./supabase";
 
 export const PULL_PAGE = 1000;
@@ -99,6 +100,100 @@ export function tillStaffRow(row: any) {
   };
 }
 
+const num = (v: unknown) => Number(v ?? 0);
+
+/** Other customer sales are kept on the till for this long; credit sales are kept whatever their age (the statement needs them). */
+export const CUSTOMER_SALES_WINDOW_DAYS = 90;
+const windowStart = () => new Date(Date.now() - CUSTOMER_SALES_WINDOW_DAYS * 86_400_000);
+
+type Namer = (staffId: string | null, userId: string | null) => string | null;
+
+/** A pos_payments row as the customer detail page shows it (who took the money, by name). */
+export function tillPaymentRow(p: any, nameOf: Namer) {
+  return {
+    id: p.id as string,
+    customer_id: p.customer_id as string,
+    amount: num(p.amount),
+    payment_date: p.payment_date as string,
+    notes: (p.notes ?? null) as string | null,
+    kind: p.kind as "payment" | "write_off",
+    voided_at: (p.voided_at ?? null) as string | null,
+    void_reason: (p.void_reason ?? null) as string | null,
+    recorded_by: nameOf(p.staff_id ?? null, p.actor_user_id ?? null),
+    voided_by: p.voided_at ? nameOf(p.voided_by_staff_id ?? null, p.voided_by_user_id ?? null) : null,
+    updated_at: p.updated_at as string,
+  };
+}
+
+/** A sale of a customer. Lines only for sales inside the window; older credit sales carry the amounts only. Never a cost. */
+export function tillCustomerSaleRow(s: any, start: Date) {
+  const inWindow = Date.parse(s.sale_date) >= start.getTime();
+  return {
+    id: s.id as string,
+    customer_id: s.customer_id as string,
+    receipt_no: s.receipt_no as string,
+    sale_date: s.sale_date as string,
+    payment_type: s.payment_type as "cash" | "card" | "credit",
+    total_amount: num(s.total_amount),
+    discount: num(s.discount),
+    amount_paid: num(s.amount_paid),
+    due_date: (s.due_date ?? null) as string | null,
+    cancelled_at: (s.cancelled_at ?? null) as string | null,
+    cancelled_by_name: (s.cancelled_by_name ?? null) as string | null,
+    cancel_reason: (s.cancel_reason ?? null) as string | null,
+    cancel_note: (s.cancel_note ?? null) as string | null,
+    refund_cash: num(s.refund_cash),
+    refund_credit: num(s.refund_credit),
+    updated_at: s.updated_at as string,
+    items: inWindow
+      ? ((s.pos_sale_items ?? []) as any[]).map((i) => ({ id: i.id as string, product_title: i.product_title as string, unit: (i.store_products?.sale_unit ?? "each") as string, quantity: num(i.quantity), price: num(i.price), discount: num(i.discount) }))
+      : [],
+  };
+}
+
+/** The part of a repair job the customer page and the debts aging need (never the device passcode or IMEI). */
+export function tillRepairRow(r: any) {
+  return {
+    id: r.id as string,
+    customer_id: r.customer_id as string,
+    ticket_number: Number(r.ticket_number),
+    device_model: r.device_model as string,
+    status: r.status as string,
+    final_cost: r.final_cost == null ? null : num(r.final_cost),
+    credit_amount: num(r.credit_amount),
+    collected_at: (r.collected_at ?? null) as string | null,
+    due_date: (r.due_date ?? null) as string | null,
+    created_at: r.created_at as string,
+    updated_at: r.updated_at as string,
+  };
+}
+
+/** One delta table: rows of `table` changed since the cursor, paged by id, deletes from pos_tombstones. */
+function deltaTable(spec: {
+  name: string;
+  table: string;
+  columns: string;
+  /** `false`: deletes of this table are not tracked (its rows are never deleted). */
+  tombstones?: false;
+  filter?: (q: any) => any;
+  map?: (rows: any[]) => Record<string, unknown>[] | Promise<Record<string, unknown>[]>;
+}): PullTable {
+  return {
+    name: spec.name,
+    ...(spec.tombstones === false ? {} : { tombstones: spec.table }),
+    async load({ storeId, since, after }) {
+      let q: any = supabaseAdmin.from(spec.table).select(spec.columns).eq("store_id", storeId);
+      if (spec.filter) q = spec.filter(q);
+      if (since) q = q.gte("updated_at", since);
+      if (after) q = q.gt("id", after);
+      const { data, error } = await q.order("id").limit(PULL_PAGE);
+      if (error) throw new Error(error.message);
+      const rows = data ?? [];
+      return spec.map ? spec.map(rows) : rows;
+    },
+  };
+}
+
 const PRODUCT_COLS = "id, title, image, photos, category, barcode, price, pos_price, stock, min_stock, sale_unit, updated_at, barcodes:pos_barcodes(code, created_at)";
 
 export const PULL_TABLES: PullTable[] = [
@@ -140,7 +235,10 @@ export const PULL_TABLES: PullTable[] = [
     name: "customers",
     tombstones: "pos_customers",
     async load({ storeId, since, after }) {
-      let q = supabaseAdmin.from("pos_customers").select("id, name, phone, balance, credit_limit, updated_at").eq("store_id", storeId);
+      let q = supabaseAdmin
+        .from("pos_customers")
+        .select("id, name, phone, email, address, balance, credit_limit, last_reminded_at, blink_user_id, created_at, updated_at")
+        .eq("store_id", storeId);
       if (since) q = q.gte("updated_at", since);
       if (after) q = q.gt("id", after);
       const { data, error } = await q.order("id").limit(PULL_PAGE);
@@ -153,6 +251,59 @@ export const PULL_TABLES: PullTable[] = [
     replace: true,
     async load({ storeId, staffRole }) {
       return staffRole === "repair" ? [] : sellablePacks(storeId);
+    },
+  },
+  deltaTable({
+    name: "customerPayments",
+    table: "pos_payments",
+    columns: "id, customer_id, amount, payment_date, notes, kind, voided_at, void_reason, staff_id, actor_user_id, voided_by_staff_id, voided_by_user_id, updated_at",
+    async map(rows) {
+      const nameOf = await resolveNames(rows.flatMap((r) => [r.staff_id, r.voided_by_staff_id]), rows.flatMap((r) => [r.actor_user_id, r.voided_by_user_id]));
+      return rows.map((r) => tillPaymentRow(r, nameOf));
+    },
+  }),
+  deltaTable({
+    name: "customerSales",
+    table: "pos_sales",
+    tombstones: false,
+    columns:
+      "id, customer_id, receipt_no, sale_date, payment_type, total_amount, discount, amount_paid, due_date, cancelled_at, cancelled_by_name, cancel_reason, cancel_note, refund_cash, refund_credit, updated_at, pos_sale_items(id, product_title, quantity, price, discount, store_products(sale_unit))",
+    filter: (q) => q.not("customer_id", "is", null).or(`payment_type.eq.credit,sale_date.gte."${windowStart().toISOString()}"`),
+    map: (rows) => {
+      const start = windowStart();
+      return rows.map((s) => tillCustomerSaleRow(s, start));
+    },
+  }),
+  deltaTable({
+    name: "customerRepairs",
+    table: "pos_repair_jobs",
+    columns: "id, customer_id, ticket_number, device_model, status, final_cost, credit_amount, collected_at, due_date, created_at, updated_at",
+    filter: (q) => q.not("customer_id", "is", null),
+    map: (rows) => rows.map(tillRepairRow),
+  }),
+  deltaTable({
+    name: "expenses",
+    table: "pos_expenses",
+    columns: "id, category_id, description, amount, expense_date, person_name, staff_id, created_at, updated_at",
+    map: (rows) => rows.map((r) => ({ ...r, amount: num(r.amount) })),
+  }),
+  deltaTable({ name: "expenseCategories", table: "pos_expense_categories", columns: "id, name, created_at, updated_at" }),
+  deltaTable({
+    name: "income",
+    table: "pos_capital_entries",
+    columns: "id, category_id:income_category_id, details, amount, entry_date, person_name, staff_id, created_at, updated_at",
+    map: (rows) => rows.map((r) => ({ ...r, amount: num(r.amount) })),
+  }),
+  deltaTable({ name: "incomeCategories", table: "pos_income_categories", columns: "id, name, created_at, updated_at" }),
+  {
+    // What the shop owes its suppliers, for the debts page. One jsonb value (pos_debt_suppliers), so the 1000-row cap does not apply.
+    // Stage 3 replaces it with the full supplier tables.
+    name: "debtSuppliers",
+    replace: true,
+    async load({ storeId }) {
+      const { data, error } = await supabaseAdmin.rpc("pos_debt_suppliers", { p_store_id: storeId });
+      if (error) throw new Error(error.message);
+      return ((data ?? []) as Record<string, unknown>[]).map((s) => ({ ...s, balance: num(s.balance) }));
     },
   },
 ];

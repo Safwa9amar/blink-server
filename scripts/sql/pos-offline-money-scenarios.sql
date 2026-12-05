@@ -130,4 +130,21 @@ SELECT pg_temp.ok('a1 any entity kind is accepted', (SELECT count(*) = 1 FROM po
 SELECT pg_temp.fails('a2 blank entity refused', 'new row for relation',
   $$INSERT INTO pos_sync_aliases (store_id, entity, client_id, server_id) VALUES ('b0000000-0000-0000-0000-000000000001', ' ', gen_random_uuid(), gen_random_uuid())$$);
 
+-- 19. The debts page copy: suppliers the shop still owes, with the date of the last payment; one jsonb value (no row cap).
+INSERT INTO pos_suppliers (id, store_id, name, phone, balance) VALUES
+  ('a1000000-0000-0000-0000-000000000001', 'b0000000-0000-0000-0000-000000000001', 'Big Supplier', '0555', 500),
+  ('a1000000-0000-0000-0000-000000000002', 'b0000000-0000-0000-0000-000000000001', 'Paid Up', '', 0),
+  ('a1000000-0000-0000-0000-000000000003', 'b0000000-0000-0000-0000-000000000001', 'Small Supplier', '', 20),
+  ('a1000000-0000-0000-0000-000000000004', 'b0000000-0000-0000-0000-000000000002', 'Other shop supplier', '', 900);
+INSERT INTO pos_supplier_payments (store_id, supplier_id, amount, payment_date) VALUES
+  ('b0000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 10, '2026-11-01T10:00:00Z'),
+  ('b0000000-0000-0000-0000-000000000001', 'a1000000-0000-0000-0000-000000000001', 10, '2026-12-01T10:00:00Z');
+INSERT INTO r SELECT 'ds', pos_debt_suppliers('b0000000-0000-0000-0000-000000000001');
+SELECT pg_temp.ok('ds only this store, only owed, biggest first',
+  (SELECT jsonb_array_length(v) = 2 AND v->0->>'name' = 'Big Supplier' AND v->1->>'name' = 'Small Supplier' FROM r WHERE name = 'ds'));
+SELECT pg_temp.ok('ds last payment and numbers',
+  (SELECT (v->0->>'balance')::numeric = 500 AND (v->0->>'last_payment_date')::timestamptz = '2026-12-01T10:00:00Z' AND v->1->>'last_payment_date' IS NULL AND v->0->>'phone' = '0555' FROM r WHERE name = 'ds'));
+INSERT INTO r SELECT 'ds0', pos_debt_suppliers('b0000000-0000-0000-0000-000000000002');
+SELECT pg_temp.ok('ds other store sees its own', (SELECT v->0->>'name' = 'Other shop supplier' FROM r WHERE name = 'ds0'));
+
 ROLLBACK;

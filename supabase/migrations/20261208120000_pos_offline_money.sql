@@ -292,10 +292,33 @@ BEGIN
   RETURN jsonb_build_object('category_id', p_category_id, 'created', true);
 END $$;
 
+-- ─── What the shop owes its suppliers, for the till's debts page ───
+-- One jsonb value, not a set of rows: PostgREST caps any response at 1000 rows. Biggest debt first.
+-- Stage 3 replaces this with the full supplier tables.
+CREATE OR REPLACE FUNCTION public.pos_debt_suppliers(p_store_id uuid)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY INVOKER
+SET search_path = public
+AS $$
+  SELECT coalesce(jsonb_agg(jsonb_build_object(
+           'id', s.id,
+           'name', s.name,
+           'phone', nullif(btrim(s.phone), ''),
+           'balance', round(s.balance, 2),
+           'last_payment_date', (SELECT max(p.payment_date) FROM pos_supplier_payments p WHERE p.supplier_id = s.id)
+         ) ORDER BY s.balance DESC, s.id), '[]'::jsonb)
+    FROM pos_suppliers s
+   WHERE s.store_id = p_store_id AND round(s.balance, 2) > 0;
+$$;
+
 REVOKE EXECUTE ON FUNCTION public.pos_customer_create_offline(uuid, uuid, text, text, text, text, numeric, uuid) FROM public, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.pos_record_customer_payment_offline(uuid, uuid, uuid, numeric, text, timestamptz, uuid, uuid) FROM public, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.pos_write_off_customer_debt_offline(uuid, uuid, uuid, numeric, text, timestamptz, uuid, uuid) FROM public, anon, authenticated;
 REVOKE EXECUTE ON FUNCTION public.pos_finance_category_create_offline(uuid, text, uuid, text) FROM public, anon, authenticated;
+REVOKE EXECUTE ON FUNCTION public.pos_debt_suppliers(uuid) FROM public, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.pos_debt_suppliers(uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.pos_customer_create_offline(uuid, uuid, text, text, text, text, numeric, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.pos_record_customer_payment_offline(uuid, uuid, uuid, numeric, text, timestamptz, uuid, uuid) TO service_role;
 GRANT EXECUTE ON FUNCTION public.pos_write_off_customer_debt_offline(uuid, uuid, uuid, numeric, text, timestamptz, uuid, uuid) TO service_role;
