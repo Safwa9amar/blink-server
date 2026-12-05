@@ -344,3 +344,42 @@ export async function afterRescueReview(deps: SyncDeps, device: DeviceRef, since
     console.error("[pos offline] after rescue", e instanceof Error ? e.message : e);
   }
 }
+
+// ─── Running the check without a dedicated cron job ──────────────────
+// The check must not depend on one extra scheduled job being set up by hand: it also runs, at most once every
+// 15 minutes per server process, whenever any other /cron/* endpoint is called (those are pinged every minute),
+// whenever a till sends a heartbeat, and from the in-process scheduler on always-on hosts. Overlapping runs —
+// two processes, or this and the dedicated route — are safe: each alert is claimed with a conditional update.
+
+export const AUTO_CHECK_EVERY_MS = 15 * 60_000;
+let lastAutoCheckAt = 0;
+
+/** Pure: is a run due? */
+export function autoCheckDue(lastAt: number, nowMs: number): boolean {
+  return nowMs - lastAt >= AUTO_CHECK_EVERY_MS;
+}
+
+/** The dedicated route ran the check: the next automatic run waits a full interval. */
+export function noteOfflineCheckRan(nowMs = Date.now()): void {
+  lastAutoCheckAt = nowMs;
+}
+
+/**
+ * Starts the check in the background when one is due. Never throws, never waits. Like the route, it refuses to
+ * run without CRON_SECRET (it sends SMS, so the server must be deliberately configured for it).
+ */
+export function maybeRunOfflineCheck(nowMs = Date.now()): boolean {
+  if (!env.CRON_SECRET || !autoCheckDue(lastAutoCheckAt, nowMs)) return false;
+  lastAutoCheckAt = nowMs;
+  void runOfflineCheck(liveAlertDeps())
+    .then((r) => {
+      if (r.fired.length) console.log("[pos offline] automatic check fired", JSON.stringify(r.fired));
+    })
+    .catch((e) => console.error("[pos offline] automatic check", e instanceof Error ? e.message : e));
+  return true;
+}
+
+/** In-process variant (ENABLE_INPROCESS_CRON hosts only). */
+export function startOfflineCheckCron(): void {
+  setInterval(() => maybeRunOfflineCheck(), 60_000).unref();
+}

@@ -30,7 +30,7 @@ import { bodyLimit } from "hono/body-limit";
 import { RESCUE_MAX_BYTES, rescueDeviceNow, summarize } from "../../../lib/pos-sync-rescue";
 import { PosSyncRescueResponse, posSyncRescueBody } from "../../../validators/pos-sync";
 import { heartbeatPatch, splitStage4 } from "../../../lib/pos-offline-alerts";
-import { afterHeartbeat, afterPush, afterRescueReview, liveSyncDeps, loadPrevDevice } from "../../../lib/pos-offline-notify";
+import { afterHeartbeat, afterPush, afterRescueReview, liveSyncDeps, loadPrevDevice, maybeRunOfflineCheck } from "../../../lib/pos-offline-notify";
 
 const app = router();
 
@@ -84,6 +84,8 @@ app.openapi(
     const prev = await loadPrevDevice(device.id);
     await updateDevice(device.id, heartbeatPatch(body, at));
     // The end of an outage ("Till 2 synced 143 records") is announced after the answer is built; never throws.
+    // Any till's heartbeat also gives the offline check a chance to run (at most once per 15 minutes).
+    maybeRunOfflineCheck();
     void afterHeartbeat(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.pending);
     return c.json({ server_now: now, limits: await loadStoreOfflineLimits(storeId), device }, 200);
   }

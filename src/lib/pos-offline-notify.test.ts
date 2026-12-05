@@ -228,3 +228,18 @@ describe("afterPush", () => {
     assert.equal(again.log.notes.length, 0);
   });
 });
+
+describe("automatic check", () => {
+  it("is due once the interval has passed, not before", async () => {
+    const { autoCheckDue, AUTO_CHECK_EVERY_MS } = await import("./pos-offline-notify");
+    assert.equal(autoCheckDue(0, Date.now()), true);
+    assert.equal(autoCheckDue(1_000_000, 1_000_000 + AUTO_CHECK_EVERY_MS - 1), false);
+    assert.equal(autoCheckDue(1_000_000, 1_000_000 + AUTO_CHECK_EVERY_MS), true);
+  });
+  it("after the dedicated route ran, the automatic run waits a full interval", async () => {
+    const { maybeRunOfflineCheck, noteOfflineCheckRan, AUTO_CHECK_EVERY_MS } = await import("./pos-offline-notify");
+    const t = Date.now() + 10 * AUTO_CHECK_EVERY_MS;
+    noteOfflineCheckRan(t);
+    assert.equal(maybeRunOfflineCheck(t + 60_000), false);
+  });
+});

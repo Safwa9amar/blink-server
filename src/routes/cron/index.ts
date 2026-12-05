@@ -10,13 +10,20 @@ import { processBundleTimeouts } from "../../lib/bundle-timeouts";
 import { expireStale } from "../../lib/payments/service";
 import { processSearchTimeouts } from "../../lib/search-timeouts";
 import { reconcileOpenOrders } from "../../lib/flexy-orders";
-import { liveAlertDeps, runOfflineCheck } from "../../lib/pos-offline-notify";
+import { liveAlertDeps, maybeRunOfflineCheck, noteOfflineCheckRan, runOfflineCheck } from "../../lib/pos-offline-notify";
 
 // External cron entrypoints. NOT behind `auth` (a cron caller has no JWT) —
 // guarded by CRON_SECRET via the `x-cron-secret` header instead. Driven by
 // cPanel Cron Jobs (Passenger spins down idle, so in-process node-cron is
 // unreliable in production).
 const app = new Hono();
+
+// Every successful cron call also gives the POS offline check a chance to run (at most once per 15 minutes), so
+// owner alerts do not depend on its own scheduled job existing. See maybeRunOfflineCheck.
+app.use("*", async (c, next) => {
+  await next();
+  if (c.res.status === 200 && !c.req.path.endsWith("/pos-offline-check")) maybeRunOfflineCheck();
+});
 
 // POST /cron/scheduled-notifications — fire every scheduled broadcast whose time
 // has come. Idempotent + safe to overlap (rows are claimed atomically). Wire a
@@ -108,6 +115,7 @@ app.post("/pos-offline-check", async (c, next) => {
   if (!env.CRON_SECRET) return c.json({ error: "CRON_SECRET is not configured on this server.", code: "cron_secret_not_configured" }, 503);
   await next();
 }, requireCronSecret, async (c) => {
+  noteOfflineCheckRan();
   return c.json(await runOfflineCheck(liveAlertDeps()));
 });
 

@@ -8,6 +8,7 @@ import { startScheduledNotificationsCron } from "./lib/scheduled-notifications";
 import { startNewsCron } from "./lib/news-cron";
 import { startAlertsEvaluator } from "./lib/alerts";
 import { startSearchTimeoutsCron } from "./lib/search-timeouts";
+import { startOfflineCheckCron } from "./lib/pos-offline-notify";
 
 // Mirror console output into an in-memory ring buffer (super-admin Live Logs view).
 // Installed first so it captures everything the process prints from here on.
@@ -27,6 +28,7 @@ if (env.ENABLE_INPROCESS_CRON) {
   startNewsCron();
   startAlertsEvaluator();
   startSearchTimeoutsCron();
+  startOfflineCheckCron();
 } else {
   console.log(
     "[cron] in-process scheduler disabled (set ENABLE_INPROCESS_CRON=true to enable)"
