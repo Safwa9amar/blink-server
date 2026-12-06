@@ -3,12 +3,13 @@
 // owner | manager | repair here. Stored balances (paid_amount, customer balance, stock) change only
 // inside the pos_repair_* SQL functions (migration 20261129121050_pos_repairs.sql).
 import { notifyLowStock } from "../../../lib/low-stock";
-import { SETTABLE_STATUSES, isOpenStatus } from "../../../lib/pos-repairs";
+import { SETTABLE_STATUSES, collectCredit, creditExceeds, isOpenStatus } from "../../../lib/pos-repairs";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, OkSchema, router, z } from "../../../openapi";
 import {
   RepairCollectResponse,
+  RepairCreditExceededResponse,
   RepairDetailResponse,
   RepairJobIdResponse,
   RepairListResponse,
@@ -413,7 +414,7 @@ app.openapi(
     security: bearer,
     middleware: [requirePosRole("manager", "repair")] as const,
     request: { params: IdParam, body: { ...json(repairCollectSchema), required: true } },
-    responses: { 200: json(RepairCollectResponse), 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
+    responses: { 200: json(RepairCollectResponse), 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404], 409: json(RepairCreditExceededResponse, "More than max_credit would go on the customer's account") },
   }),
   async (c) => {
     const { storeId, staffId, actorId } = who(c);
@@ -424,6 +425,42 @@ app.openapi(
       const d = parseDateInput(body.due_date);
       if (!d) return c.json({ error: "The due date is not a valid date." }, 400);
       due = d.toISOString();
+    }
+    if (body.max_credit !== undefined) {
+      // Not atomic with the RPC below (pos_repair_collect has no parameter to cap the credit): read the
+      // ticket right before the call so the window is one round trip. A closed / missing job is left to the
+      // function to refuse with its own error.
+      const [{ data: job }, { data: parts }] = await Promise.all([
+        supabaseAdmin
+          .from("pos_repair_jobs")
+          .select("status, labor_cost, discount, paid_amount, credit_amount")
+          .eq("id", id)
+          .eq("store_id", storeId)
+          .maybeSingle(),
+        supabaseAdmin.from("pos_repair_parts").select("quantity, unit_price").eq("job_id", id),
+      ]);
+      if (job && job.status !== "COLLECTED" && job.status !== "CANCELLED") {
+        const partsPrice = (parts ?? []).reduce((a, p) => a + Number(p.quantity) * Number(p.unit_price), 0);
+        const wouldCredit = collectCredit({
+          laborCost: Number(job.labor_cost),
+          discount: Number(job.discount),
+          partsPrice,
+          paidAmount: Number(job.paid_amount),
+          creditAmount: Number(job.credit_amount),
+          amountNow: body.amount_now,
+        });
+        if (creditExceeds(wouldCredit, body.max_credit)) {
+          return c.json(
+            {
+              error: `This repair would leave ${wouldCredit.toFixed(2)} on the customer's account, more than the ${body.max_credit.toFixed(2)} allowed. Nothing was collected.`,
+              code: "repair_credit_exceeded" as const,
+              would_credit: wouldCredit,
+              max_credit: body.max_credit,
+            },
+            409
+          );
+        }
+      }
     }
     const out = await rpc<{ credit: number; refund: number }>("pos_repair_collect", {
       p_store: storeId, p_staff: staffId, p_actor: actorId, p_job: id, p_amount_now: body.amount_now, p_method: body.method, p_due_date: due,

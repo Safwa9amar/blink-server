@@ -77,6 +77,30 @@ export function computeRepairTotals(input: RepairMoneyInput): RepairTotals {
   return { partsPrice, partsCost, total, paid, credit, balanceDue: round2(total - paid - credit), profit: round2(total - partsCost) };
 }
 
+/**
+ * What `pos_repair_collect` would put on the customer's account if the device were collected now with
+ * `amountNow` taken at the counter. Mirrors the SQL function: `owing = total - paid_amount - credit_amount`
+ * (stored columns, so refunds and deposits are already netted into `paid_amount`); a negative `owing` is a
+ * deposit that covers the bill (refund, no credit); otherwise `credit = owing - amount_now`.
+ * Never negative: an `amountNow` above what is owed makes the function itself refuse, not go on credit.
+ */
+export function collectCredit(input: {
+  laborCost: number;
+  discount: number;
+  partsPrice: number;
+  paidAmount: number;
+  creditAmount: number;
+  amountNow: number;
+}): number {
+  const total = Math.max(0, round2(input.laborCost + round2(input.partsPrice) - input.discount));
+  const owing = round2(total - input.paidAmount - input.creditAmount);
+  if (owing < 0) return 0;
+  return Math.max(0, round2(owing - round2(input.amountNow)));
+}
+
+/** True when `credit` is more than `maxCredit` by more than the 0.005 rounding tolerance. */
+export const creditExceeds = (credit: number, maxCredit: number) => credit > maxCredit + 0.005;
+
 export function warrantyStatus(
   job: { collectedAt: Date | string | null; warrantyDays: number },
   now: Date = new Date()

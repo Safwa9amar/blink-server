@@ -23183,6 +23183,32 @@
           "refund"
         ]
       },
+      "PosRepairCreditExceeded": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "repair_credit_exceeded"
+            ]
+          },
+          "would_credit": {
+            "type": "number"
+          },
+          "max_credit": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "error",
+          "code",
+          "would_credit",
+          "max_credit"
+        ]
+      },
       "PosRepairCollectBody": {
         "type": "object",
         "properties": {
@@ -23200,6 +23226,11 @@
           "due_date": {
             "type": "string",
             "description": "YYYY-MM-DD; default 30 days"
+          },
+          "max_credit": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Refuse (409) if more than this would go on the customer's account"
           }
         },
         "required": [
@@ -55116,6 +55147,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "More than max_credit would go on the customer's account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosRepairCreditExceeded"
                 }
               }
             }

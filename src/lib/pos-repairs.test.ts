@@ -3,7 +3,9 @@ import { describe, it } from "node:test";
 import {
   MAX_RECEIPT_BYTES,
   computeRepairStats,
+  collectCredit,
   computeRepairTotals,
+  creditExceeds,
   formatTicket,
   isOpenStatus,
   median,
@@ -243,5 +245,47 @@ describe("computeRepairStats", () => {
       60
     );
     assert.equal(s.series.find((b) => b.key === "2026-09-03")?.collected, 1);
+  });
+});
+
+describe("collectCredit", () => {
+  const job = { laborCost: 1000, discount: 0, partsPrice: 500, paidAmount: 0, creditAmount: 0, amountNow: 0 };
+  it("is 0 when the ticket is fully paid at the counter", () => {
+    assert.equal(collectCredit({ ...job, amountNow: 1500 }), 0);
+    assert.equal(collectCredit({ ...job, paidAmount: 1500 }), 0);
+  });
+  it("is the remainder when part-paid", () => {
+    assert.equal(collectCredit({ ...job, paidAmount: 400, amountNow: 600 }), 500);
+    assert.equal(collectCredit({ ...job, discount: 100 }), 1400);
+  });
+  it("is 0 when a deposit covers everything (refund instead)", () => {
+    assert.equal(collectCredit({ ...job, paidAmount: 2000 }), 0);
+  });
+  it("refund-only ticket: net-negative paid is owed as credit, a discount-wiped bill is 0", () => {
+    assert.equal(collectCredit({ laborCost: 0, discount: 0, partsPrice: 0, paidAmount: -50, creditAmount: 0, amountNow: 0 }), 50);
+    assert.equal(collectCredit({ laborCost: 100, discount: 500, partsPrice: 0, paidAmount: 0, creditAmount: 0, amountNow: 0 }), 0);
+  });
+  it("counts credit already on the ticket as settled", () => {
+    assert.equal(collectCredit({ ...job, creditAmount: 1500 }), 0);
+  });
+  it("rounds to cents like the SQL function", () => {
+    assert.equal(collectCredit({ ...job, partsPrice: 0.1 + 0.2, laborCost: 0, amountNow: 0.1 }), 0.2);
+  });
+  it("never goes negative when amount_now exceeds what is owed", () => {
+    assert.equal(collectCredit({ ...job, amountNow: 9999 }), 0);
+  });
+});
+
+describe("creditExceeds", () => {
+  it("max_credit 0 refuses any real credit but tolerates rounding noise", () => {
+    assert.equal(creditExceeds(0, 0), false);
+    assert.equal(creditExceeds(0.005, 0), false);
+    assert.equal(creditExceeds(0.01, 0), true);
+  });
+  it("max_credit > 0 allows up to it", () => {
+    assert.equal(creditExceeds(50, 50), false);
+    assert.equal(creditExceeds(50.005, 50), false);
+    assert.equal(creditExceeds(50.01, 50), true);
+    assert.equal(creditExceeds(20, 50), false);
   });
 });

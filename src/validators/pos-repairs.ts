@@ -92,6 +92,11 @@ export const repairCollectSchema = z
     amount_now: money,
     method,
     due_date: z.string().optional().describe("YYYY-MM-DD; default 30 days"),
+    /**
+     * Guard for replayed (offline) collections: refuse with 409 `repair_credit_exceeded` when more than this
+     * would be left on the customer's account. Omit for no guard.
+     */
+    max_credit: z.number().nonnegative().finite().optional().describe("Refuse (409) if more than this would go on the customer's account"),
   })
   .openapi("PosRepairCollectBody");
 
@@ -188,6 +193,10 @@ export const RepairOptionsResponse = z
   .openapi("PosRepairOptionsResponse");
 
 export const RepairJobIdResponse = z.object({ job_id: z.string() }).openapi("PosRepairJobId");
+export const RepairCreditExceededResponse = z
+  .object({ error: z.string(), code: z.literal("repair_credit_exceeded"), would_credit: z.number(), max_credit: z.number() })
+  .openapi("PosRepairCreditExceeded");
+
 export const RepairCollectResponse = z.object({ credit: z.number(), refund: z.number() }).openapi("PosRepairCollectResponse");
 
 export const RepairStatsResponse = z
