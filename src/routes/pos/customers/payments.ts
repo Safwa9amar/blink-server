@@ -1,11 +1,16 @@
 // Money in / forgiven / voided. Balances move ONLY inside the SQL functions
 // (supabase/migrations/20261129121030_pos_customers.sql).
+import { createDailyCap, debtReminderSms, remindedRecently, type ReminderLang } from "../../../lib/pos-debt-reminder";
+import { isSmsAvailable, sendSmsTo } from "../../../lib/sms-gate";
+import { smsPhone } from "../../../lib/sms-text";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, OkSchema, router } from "../../../openapi";
 import {
   PosCustomerBalanceResponse,
   posCustomerPaymentBodySchema,
+  posCustomerRemindSmsBodySchema,
+  PosCustomerRemindSmsResponse,
   posCustomerVoidBodySchema,
   posCustomerWriteOffBodySchema,
 } from "../../../validators/pos-customers";
@@ -130,6 +135,65 @@ app.openapi(remindRoute, async (c) => {
     .select("id");
   if (error || !data?.length) return c.json(NOT_FOUND, 404);
   return c.json({ success: true }, 200);
+});
+
+// ─── POST /pos/customers/{id}/remind-sms ─────────────────────────────
+// Sends the reminder as a real SMS through the server's gateway (the till's "Send SMS").
+// The server writes the text from the customer's row; the till only picks the language.
+const dailyCap = createDailyCap();
+const remindSmsRoute = createRoute({
+  method: "post",
+  path: "/{id}/remind-sms",
+  operationId: "posSendCustomerReminderSms",
+  tags: ["pos"],
+  security: bearer,
+  middleware: [requirePosRole(...ANY_POS_ROLE)] as const,
+  request: { params: IdParam, body: { ...json(posCustomerRemindSmsBodySchema), required: true } },
+  responses: {
+    200: json(PosCustomerRemindSmsResponse),
+    401: errorResponses[401],
+    403: errorResponses[403],
+    404: errorResponses[404],
+    409: errorResponses[409],
+    429: errorResponses[429],
+  },
+});
+app.openapi(remindSmsRoute, async (c) => {
+  const { storeId } = getPos(c);
+  const { id } = c.req.valid("param");
+  const lang: ReminderLang = c.req.valid("json").lang ?? "ar";
+
+  const [customerRes, storeRes] = await Promise.all([
+    supabaseAdmin.from("pos_customers").select("id, name, phone, balance, last_reminded_at").eq("id", id).eq("store_id", storeId).maybeSingle(),
+    supabaseAdmin.from("stores").select("name").eq("id", storeId).maybeSingle(),
+  ]);
+  const customer = customerRes.data as { id: string; name: string; phone: string | null; balance: number; last_reminded_at: string | null } | null;
+  if (customerRes.error || !customer) return c.json(NOT_FOUND, 404);
+
+  const balance = Math.round(Number(customer.balance ?? 0) * 100) / 100;
+  if (!(balance > 0)) return c.json({ error: "This customer owes nothing.", code: "no_debt" }, 409);
+  const phone = smsPhone(customer.phone);
+  if (!phone) return c.json({ error: "This customer has no mobile number that can receive an SMS.", code: "no_phone" }, 409);
+
+  const now = new Date();
+  if (remindedRecently(customer.last_reminded_at, now)) {
+    return c.json({ error: "This customer was reminded less than an hour ago.", code: "reminded_recently" }, 429);
+  }
+  if (!(await isSmsAvailable())) return c.json({ error: "SMS sending is not set up on the server.", code: "sms_unavailable" }, 409);
+  if (!dailyCap.take(storeId, now)) return c.json({ error: "Today's SMS reminders are used up.", code: "daily_cap" }, 429);
+
+  const text = debtReminderSms({ name: customer.name, balance, shop: (storeRes.data as { name: string } | null)?.name ?? null }, lang);
+  try {
+    await sendSmsTo([phone], text);
+  } catch (e) {
+    dailyCap.release(storeId, now);
+    console.error("[pos] debt reminder sms failed:", (e as Error).message);
+    return c.json({ error: "The SMS could not be sent. Try again in a moment.", code: "sms_failed" }, 409);
+  }
+
+  const at = now.toISOString();
+  await supabaseAdmin.from("pos_customers").update({ last_reminded_at: at }).eq("id", id).eq("store_id", storeId);
+  return c.json({ success: true, last_reminded_at: at }, 200);
 });
 
 export default app;

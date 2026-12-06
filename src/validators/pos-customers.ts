@@ -128,6 +128,14 @@ export const posCustomerVoidBodySchema = z
   .object({ reason: z.string().trim().min(1, "Give a reason for voiding this entry.").max(190) })
   .openapi("PosCustomerVoidBody");
 
+export const posCustomerRemindSmsBodySchema = z
+  .object({ lang: z.enum(["ar", "fr", "en"]).optional().describe("Language of the SMS; Arabic when left out") })
+  .openapi("PosCustomerRemindSmsBody");
+
+export const PosCustomerRemindSmsResponse = z
+  .object({ success: z.boolean(), last_reminded_at: z.string() })
+  .openapi("PosCustomerRemindSmsResponse");
+
 export const PosCustomerBalanceResponse = z
   .object({
     success: z.boolean(),
