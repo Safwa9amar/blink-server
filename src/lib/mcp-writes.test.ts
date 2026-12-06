@@ -154,10 +154,16 @@ test("MCP_WRITES=off hides write tools, keeps reads", async () => {
   }
 });
 
-test("assistant never gets write tools", () => {
+test("assistant gets write tools only when MCP writes are on, and only as proposals", async () => {
+  const { assistantToolSet } = await import("./assistant");
+  assert.equal(assistantToolSet({ MCP_WRITES: "off" }), READ_TOOLS);
+  assert.equal(assistantToolSet({}), ALL_TOOLS);
   const { tool, read } = fakeWrite();
-  const names = buildAssistantTools("super_admin", [tool, read]).map((t) => (t.type === "function" ? t.function.name : ""));
-  assert.deepEqual(names, ["fake_read"]);
+  const tools = buildAssistantTools("super_admin", [tool, read]);
+  const w = tools.find((t) => t.type === "function" && t.function.name === "fake_write");
+  assert.ok(w && w.type === "function");
+  const props = (w.function.parameters as { properties: Record<string, unknown> }).properties;
+  assert.deepEqual(Object.keys(props).sort(), ["reason", "thing_id"]);
   assert.ok(READ_TOOLS.every((t) => !t.write));
 });
 

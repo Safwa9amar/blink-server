@@ -1,6 +1,6 @@
 # Staff MCP server
 
-A [Model Context Protocol](https://modelcontextprotocol.io) endpoint for Blink ops/admin staff to use from AI clients (Claude Desktop, Claude Code, any MCP client): **81 read tools** and **42 write tools** (dry-run first, see [Write tools](#write-tools)). It is not used by the in-app support bot, and the dashboard assistant only gets the read tools.
+A [Model Context Protocol](https://modelcontextprotocol.io) endpoint for Blink ops/admin staff to use from AI clients (Claude Desktop, Claude Code, any MCP client): **81 read tools** and **42 write tools** (dry-run first, see [Write tools](#write-tools)). It is not used by the in-app support bot. The dashboard assistant gets the same tools, but its write calls only ever produce proposals that the staff member confirms in the chat (see [Dashboard assistant](#dashboard-assistant)).
 
 - Endpoint (Streamable HTTP, stateless): `https://blink-server-q4ey.onrender.com/mcp`
 - Hot spare: `https://blink-server-spare.onrender.com/mcp`
@@ -185,7 +185,7 @@ Built with `defineWriteTool` (`src/mcp/registry.ts`). Every write tool:
 - re-validates on apply (state may have moved since the preview) and acts as the calling staff member;
 - is annotated `readOnlyHint: false` (+ `destructiveHint` for money, rejections, deletes, publishing);
 - counts against a separate budget of **10 applied writes per minute** per token and server instance (~20 across both Render instances), and its audit row is written synchronously;
-- is **never given to the dashboard assistant** (it auto-runs tools; it gets `READ_TOOLS`).
+- in the **dashboard assistant** can only be *proposed*: see [Dashboard assistant](#dashboard-assistant).
 
 **Kill switch:** set `MCP_WRITES=off` on the server to hide every write tool; reads keep working.
 
@@ -203,3 +203,13 @@ Descriptions are kept ≤ 300 chars (enforced by `src/lib/assistant.test.ts`): e
 - **Revocation:** set `revoked_at` on the token (dashboard) or remove the owner's staff role.
 
 Migration: `supabase/migrations/20261019210000_staff_mcp_tokens.sql` (apply with `npm run db:push`).
+
+## Dashboard assistant
+
+The dashboard chat (`/assistant/*`, `src/lib/assistant.ts`) runs the same role-filtered tools as the logged-in staff member. Read tools run as soon as the model calls them. Write tools work differently (`src/lib/assistant-actions.ts`):
+
+- The model sees write tools **without** `confirm`/`confirm_token`, and each one's description says it **PROPOSES** a change. Every call is forced to a dry run, whatever arguments the model sends.
+- The dry run becomes a **proposal** stored in that tool-result row (`{"proposal": {status, tool, args, reason, preview, confirm_token, ...}, "note"}`). The chat streams it as an SSE `action` event, and `GET /threads/:id/messages` returns it as `actions` on the answer. The client never receives the `confirm_token`.
+- `POST /assistant/threads/:id/actions/:callId {decision: "confirm"|"cancel"}` decides a proposal. It works only on the caller's own thread, only while the proposal is `pending`, and claims the row with a compare-and-set so two confirms apply once. Confirming also re-checks `MCP_WRITES` and the caller's role, and is limited to 10 applies per minute per instance. It then applies through `defineWriteTool`'s token check, so if the data changed since the preview the proposal is marked `failed` and nothing is applied. Applied confirms are audited (`source: "assistant"`).
+- The row is updated in place (`applied` / `failed` / `cancelled`, with the result or error), so on later turns the model reads what actually happened.
+- At most 10 proposals per answer. `MCP_WRITES=off` hides write tools from the assistant too and refuses confirms.

@@ -1,15 +1,18 @@
 // Staff AI assistant core: tool schemas, system prompt, history rebuild and the
-// streaming tool-calling loop. Runs the SAME read-only tools as the staff MCP
-// server, as the logged-in staff member (role-filtered, re-checked per call).
+// streaming tool-calling loop. Runs the SAME tools as the staff MCP server, as
+// the logged-in staff member (role-filtered, re-checked per call). Read tools run
+// immediately; write tools only ever dry-run here and become proposals the staff
+// member confirms in the chat (see assistant-actions.ts).
 // No DB access here except the fire-and-forget audit insert, so it is unit-tested
 // with a fake OpenAI client.
 import { z } from "zod";
 import type OpenAI from "openai";
 import type { AIProvider } from "./ai";
-import { MCP_INSTRUCTIONS } from "../mcp/server";
+import { ASSISTANT_BASE_INSTRUCTIONS } from "../mcp/server";
 import { auditToolCall } from "../mcp/audit";
-import { toolAllowed, toolsForRole, type McpContext, type StaffRole, type ToolDef } from "../mcp/registry";
-import { READ_TOOLS } from "../mcp/tools";
+import { toolAllowed, toolsForRole, writesEnabled, type McpContext, type StaffRole, type ToolDef } from "../mcp/registry";
+import { ALL_TOOLS, READ_TOOLS } from "../mcp/tools";
+import { MAX_PROPOSAL_CHARS, MAX_PROPOSALS_PER_TURN, makeProposal, publicAction, type PublicAction } from "./assistant-actions";
 
 export const DEFAULT_ASSISTANT_MODEL = "anthropic/claude-haiku-5.5";
 export const MAX_TOOL_ROUNDS = 8;
@@ -37,8 +40,12 @@ function stripFormatPatterns(node: unknown): void {
   Object.values(obj).forEach(stripFormatPatterns);
 }
 
-export function toolJsonSchema(def: Pick<ToolDef, "input">): Record<string, unknown> {
-  const schema = z.toJSONSchema(z.object(def.input), { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
+// The model never confirms: write tools are offered without confirm/confirm_token.
+const CONFIRM_INPUTS = new Set(["confirm", "confirm_token"]);
+
+export function toolJsonSchema(def: Pick<ToolDef, "input" | "write">): Record<string, unknown> {
+  const input = def.write ? Object.fromEntries(Object.entries(def.input).filter(([k]) => !CONFIRM_INPUTS.has(k))) : def.input;
+  const schema = z.toJSONSchema(z.object(input), { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
   delete schema.$schema;
   stripFormatPatterns(schema);
   schema.type = "object";
@@ -46,11 +53,23 @@ export function toolJsonSchema(def: Pick<ToolDef, "input">): Record<string, unkn
   return schema;
 }
 
-export function buildAssistantTools(role: StaffRole, tools: readonly ToolDef<any>[] = READ_TOOLS): OpenAITool[] {
-  // The assistant auto-runs tool calls, so it never gets write tools (MCP clients only).
-  return toolsForRole(tools, role).filter((def) => !def.write).map((def) => ({
+/** Every tool when MCP writes are on (writes become proposals), else read tools only. */
+export function assistantToolSet(env: Record<string, string | undefined> = process.env): readonly ToolDef<any>[] {
+  return writesEnabled(env) ? ALL_TOOLS : READ_TOOLS;
+}
+
+export function proposalDescription(description: string): string {
+  return `${description.replace(/ Dry-run unless confirm=true\.$/, "")} PROPOSES the change: the staff member reviews it and presses Confirm in the chat; nothing changes before that.`;
+}
+
+export function buildAssistantTools(role: StaffRole, tools: readonly ToolDef<any>[] = assistantToolSet()): OpenAITool[] {
+  return toolsForRole(tools, role).map((def) => ({
     type: "function" as const,
-    function: { name: def.name, description: def.description, parameters: toolJsonSchema(def) },
+    function: {
+      name: def.name,
+      description: def.write ? proposalDescription(def.description) : def.description,
+      parameters: toolJsonSchema(def),
+    },
   }));
 }
 
@@ -78,18 +97,23 @@ export function buildSystemPrompt(p: {
   staffRole: StaffRole;
   locale?: AssistantLocale;
   now?: Date;
+  /** The staff member can be offered write proposals (MCP writes on + a write tool for their role). */
+  writes?: boolean;
 }): string {
   const locale = p.locale ?? "en";
+  const actionRule = p.writes
+    ? `- Read tools run immediately. Tools whose description says PROPOSES never change anything when you call them: each call becomes a card the staff member reviews and confirms in the chat. Only propose changes the staff member asked for, one call per item, each with a short factual reason. After proposing, list briefly what you proposed and ask them to review and press Confirm. Never say a change was made unless a tool result shows status "applied". If no tool covers the change, explain where in the dashboard to do it.`
+    : `- Your tools are READ-ONLY. You cannot change data. If asked to change something (refund, cancel, assign, ban, edit...), explain where in the dashboard to do it. Never pretend to have acted.`;
   return `You are Blink Assistant, an internal ops assistant inside the Blink admin dashboard.
 
-${MCP_INSTRUCTIONS}
+${ASSISTANT_BASE_INSTRUCTIONS}
 Money is shown to people as "Da" (Algerian dinars).
 
 Current date and time: ${algiersNow(p.now ?? new Date())}. Use it to resolve "today", "yesterday", "this week" (dates are Africa/Algiers calendar days).
 You are talking to ${p.staffName || "a staff member"}, staff role: ${p.staffRole}. You can only use the tools their role allows.
 
 Rules:
-- Your tools are READ-ONLY. You cannot change data. If asked to change something (refund, cancel, assign, ban, edit...), explain where in the dashboard to do it. Never pretend to have acted.
+${actionRule}
 - Prefer find_users to get ids, then the detail tools. Use ops_summary for counts instead of paging through lists.
 - Never invent numbers, ids, names or statuses. If a tool did not return it, say you don't know or call another tool.
 - Say clearly when a list was limited or truncated (limit, next_offset, "[truncated]") and offer to narrow or page.
@@ -191,7 +215,8 @@ export class AssistantError extends Error {
 export type AssistantEvent =
   | { type: "delta"; text: string }
   | { type: "tool"; id: string; name: string; title: string; status: "start" }
-  | { type: "tool"; id: string; name: string; title: string; status: "done" | "error"; row_count?: number; ms: number };
+  | { type: "tool"; id: string; name: string; title: string; status: "done" | "error"; row_count?: number; ms: number }
+  | { type: "action"; action: PublicAction };
 
 export interface NewMessage {
   role: "assistant" | "tool";
@@ -213,8 +238,9 @@ async function executeTool(
   tools: readonly ToolDef<any>[],
   call: StoredToolCall,
   signal: AbortSignal,
-  audit: typeof auditToolCall
-): Promise<{ content: string; ok: boolean; rowCount?: number; title: string; ms: number }> {
+  audit: typeof auditToolCall,
+  turn: { proposals: number }
+): Promise<{ content: string; ok: boolean; rowCount?: number; title: string; ms: number; action?: PublicAction }> {
   const started = performance.now();
   const def = tools.find((t) => t.name === call.name);
   const title = def?.title ?? call.name;
@@ -239,16 +265,26 @@ async function executeTool(
     const msg = parsed.error.issues.map((i) => `${i.path.join(".") || "args"}: ${i.message}`).join("; ");
     return finish(false, { error: `Invalid arguments: ${msg}` }, undefined, "bad_arguments");
   }
+  if (def.write && ++turn.proposals > MAX_PROPOSALS_PER_TURN) {
+    return finish(false, { error: `Too many changes proposed in one answer (max ${MAX_PROPOSALS_PER_TURN}). Ask the staff member to confirm these first.` }, undefined, "too_many_proposals");
+  }
+  // Write tools: always a dry run here, whatever the model sent.
+  const runArgs = def.write ? { ...parsed.data, confirm: false, confirm_token: undefined } : parsed.data;
   try {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const res = await Promise.race([
-      def.handler(parsed.data, ctx),
+      def.handler(runArgs, ctx),
       new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new Error(`Tool timed out after ${TOOL_TIMEOUT_MS / 1000}s`)), TOOL_TIMEOUT_MS);
         signal.addEventListener("abort", () => reject(new Error("Cancelled")), { once: true });
       }),
     ]).finally(() => clearTimeout(timer));
-    return finish(true, res.data, res.rowCount);
+    if (!def.write) return finish(true, res.data, res.rowCount);
+    const stored = makeProposal(def, parsed.data as Record<string, unknown>, res.data);
+    if (JSON.stringify(stored).length > MAX_PROPOSAL_CHARS) {
+      return finish(false, { error: "This change is too large to preview in the chat. Use the dashboard or an MCP client." }, undefined, "proposal_too_large");
+    }
+    return { ...finish(true, stored, 0), action: publicAction(call.id, stored.proposal) };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return finish(false, { error: message }, undefined, message);
@@ -272,8 +308,10 @@ export interface RunTurnParams {
   locale?: AssistantLocale;
   emit: (e: AssistantEvent) => void;
   signal?: AbortSignal;
-  /** Test seam; defaults to READ_TOOLS. Write tools are dropped regardless. */
+  /** Test seam; defaults to every tool. Write tools are dropped when MCP writes are off. */
   tools?: readonly ToolDef<any>[];
+  /** Test seam for the MCP_WRITES kill switch. */
+  env?: Record<string, string | undefined>;
   now?: Date;
   /** Test seam; defaults to the DB-backed auditToolCall. */
   audit?: typeof auditToolCall;
@@ -282,15 +320,18 @@ export interface RunTurnParams {
 export async function runAssistantTurn(p: RunTurnParams): Promise<TurnResult> {
   const client = p.provider.getClient?.();
   if (!client) throw new AssistantError("provider_error", "This provider does not support the assistant.");
-  const allTools = (p.tools ?? READ_TOOLS).filter((t) => !t.write);
+  const writes = writesEnabled(p.env);
+  const allTools = (p.tools ?? ALL_TOOLS).filter((t) => writes || !t.write);
   const oaTools = buildAssistantTools(p.ctx.staffRole, allTools);
+  const canPropose = toolsForRole(allTools, p.ctx.staffRole).some((t) => t.write);
+  const turn = { proposals: 0 };
   const name = [p.ctx.user.first_name, p.ctx.user.last_name].filter(Boolean).join(" ");
 
   const timeout = AbortSignal.timeout(TURN_TIMEOUT_MS);
   const signal = p.signal ? AbortSignal.any([p.signal, timeout]) : timeout;
 
   const messages: ChatMsg[] = [
-    { role: "system", content: buildSystemPrompt({ staffName: name, staffRole: p.ctx.staffRole, locale: p.locale, now: p.now }) },
+    { role: "system", content: buildSystemPrompt({ staffName: name, staffRole: p.ctx.staffRole, locale: p.locale, now: p.now, writes: canPropose }) },
     ...historyToMessages(p.history),
     { role: "user", content: p.userMessage },
   ];
@@ -371,7 +412,7 @@ export async function runAssistantTurn(p: RunTurnParams): Promise<TurnResult> {
           ? new AssistantError("timeout", "The assistant took too long to answer.")
           : new AssistantError("aborted", "Request cancelled.");
       }
-      const r = await executeTool(p.ctx, allTools, call, signal, p.audit ?? auditToolCall);
+      const r = await executeTool(p.ctx, allTools, call, signal, p.audit ?? auditToolCall, turn);
       p.emit({
         type: "tool",
         id: call.id,
@@ -381,6 +422,7 @@ export async function runAssistantTurn(p: RunTurnParams): Promise<TurnResult> {
         ...(r.rowCount != null ? { row_count: r.rowCount } : {}),
         ms: r.ms,
       });
+      if (r.action) p.emit({ type: "action", action: r.action });
       out.push({
         role: "tool",
         content: r.content,

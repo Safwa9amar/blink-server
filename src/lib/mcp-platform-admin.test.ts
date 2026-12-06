@@ -49,7 +49,7 @@ test("platform-admin tools: role gates", () => {
   }
   assert.ok(hr.includes("list_mcp_tokens") && hr.includes("revoke_mcp_token"));
   assert.ok(names("support_admin").includes("list_deep_links") && !names("ops_admin").includes("list_deep_links"));
-  assert.ok(buildAssistantTools("hr_admin").length < 15);
+  assert.ok(buildAssistantTools("hr_admin", READ_TOOLS).length < 15);
   assert.ok(READ_TOOLS.every((t) => !t.write));
 });
 

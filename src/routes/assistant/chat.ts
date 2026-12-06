@@ -91,6 +91,7 @@ app.post("/threads/:id/chat", async (c) => {
         signal: ac.signal,
         emit: (e) => {
           if (e.type === "delta") void send("delta", { text: e.text });
+          else if (e.type === "action") void send("action", e.action);
           else {
             const { type: _t, ...rest } = e;
             void send("tool", rest);

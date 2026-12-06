@@ -5,14 +5,26 @@ import { toolAllowed, toolsForRole, writesEnabled, type McpContext, type ToolDef
 import { ALL_TOOLS } from "./tools";
 import { VERSION } from "./version";
 
-export const MCP_INSTRUCTIONS = `Blink is an Algerian delivery super-app (all money is in Algerian dinars, DZD; timezone Africa/Algiers). \
+const MCP_INTRO = `Blink is an Algerian delivery super-app (all money is in Algerian dinars, DZD; timezone Africa/Algiers). \
 App users have a role: customer, rider, merchant or agent (agents run Blink Cash deposit/withdraw shops); staff have a separate staff_role. \
-Orders cover merchant store deliveries, shopper, courier parcels and rides; riders get a trip per accepted job.
+Orders cover merchant store deliveries, shopper, courier parcels and rides; riders get a trip per accepted job.`;
 
-Read tools are curated and side-effect free. WRITE tools (readOnlyHint=false) change live data: they need a reason and are a DRY RUN unless confirm=true. \
-Always dry-run first, show the user exactly what will change, and only confirm after they explicitly agree. Every call is audited and limited to your staff role. \
-Start with find_users (name, phone, email or BK-xx-###### id) to get uuids, then use the detail tools (get_user, list_orders, get_order, get_wallet, ...). \
+const MCP_WRITES_TEXT = `Read tools are curated and side-effect free. WRITE tools (readOnlyHint=false) change live data: they need a reason and are a DRY RUN unless confirm=true. \
+Always dry-run first, show the user exactly what will change, and only confirm after they explicitly agree. Every call is audited and limited to your staff role.`;
+
+/** How to find things — shared by MCP clients and the dashboard assistant. */
+export const MCP_USAGE = `Start with find_users (name, phone, email or BK-xx-###### id) to get uuids, then use the detail tools (get_user, list_orders, get_order, get_wallet, ...). \
 Lists return newest first with limit (max 50) and offset/next_offset paging. Use ops_summary for counts instead of paging through lists.`;
+
+export const MCP_INSTRUCTIONS = `${MCP_INTRO}
+
+${MCP_WRITES_TEXT} \
+${MCP_USAGE}`;
+
+/** MCP_INSTRUCTIONS without the confirm=true protocol (the dashboard assistant confirms through its own UI). */
+export const ASSISTANT_BASE_INSTRUCTIONS = `${MCP_INTRO}
+
+${MCP_USAGE}`;
 
 const MAX_CALLS_PER_MIN = 120;
 const limiter = new RateLimiter(MAX_CALLS_PER_MIN, 60_000);

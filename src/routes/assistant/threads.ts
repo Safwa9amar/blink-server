@@ -3,7 +3,9 @@ import { z } from "zod";
 import { supabaseAdmin } from "../../lib/supabase";
 import { toolsForRole } from "../../mcp/registry";
 import { toolCatalog } from "../../mcp/catalog";
-import { ALL_TOOLS, READ_TOOLS } from "../../mcp/tools";
+import { ALL_TOOLS } from "../../mcp/tools";
+import { assistantToolSet } from "../../lib/assistant";
+import { parseProposal, publicAction, type PublicAction } from "../../lib/assistant-actions";
 import type { AuthEnv } from "../../middleware/auth";
 import { getAssistantSettings } from "./settings";
 
@@ -35,7 +37,7 @@ app.get("/config", async (c) => {
     enabled: s.enabled,
     provider: s.provider,
     model: s.model,
-    tools: toolsForRole(READ_TOOLS, role).map((t) => ({ name: t.name, title: t.title })),
+    tools: toolsForRole(assistantToolSet(), role).map((t) => ({ name: t.name, title: t.title, write: Boolean(t.write) })),
   });
 });
 
@@ -95,13 +97,17 @@ export interface FoldRow {
   role: string;
   content: string | null;
   tool_calls?: unknown;
+  tool_call_id?: string | null;
   tool_name?: string | null;
   tool_ok?: boolean | null;
   row_count?: number | null;
   created_at: string;
 }
 
-/** Fold stored rows into UI messages: tool rows become the `tools` summary of the assistant message that follows. */
+/**
+ * Fold stored rows into UI messages: tool rows become the `tools` summary of the
+ * assistant message that follows; write proposals become its `actions` cards.
+ */
 export function foldMessages(rows: readonly FoldRow[]) {
   const titleOf = (n: string) => ALL_TOOLS.find((t) => t.name === n)?.title ?? n;
   const out: {
@@ -109,22 +115,37 @@ export function foldMessages(rows: readonly FoldRow[]) {
     role: "user" | "assistant";
     content: string;
     tools: { name: string; title: string; ok: boolean; row_count: number | null }[] | null;
+    actions: PublicAction[] | null;
     created_at: string;
   }[] = [];
   let tools: NonNullable<(typeof out)[number]["tools"]> = [];
+  let actions: PublicAction[] = [];
   let text = "";
   for (const r of rows) {
     if (r.role === "user") {
-      out.push({ id: r.id, role: "user", content: r.content ?? "", tools: null, created_at: r.created_at });
+      out.push({ id: r.id, role: "user", content: r.content ?? "", tools: null, actions: null, created_at: r.created_at });
     } else if (r.role === "tool") {
+      const proposal = parseProposal(r.content);
+      if (proposal && r.tool_call_id) {
+        actions.push(publicAction(r.tool_call_id, proposal.proposal));
+        continue;
+      }
       const name = r.tool_name ?? "tool";
       tools.push({ name, title: titleOf(name), ok: r.tool_ok ?? true, row_count: r.row_count ?? null });
     } else if (r.role === "assistant") {
       text += (text && r.content ? "\n\n" : "") + (r.content ?? "");
       const hasCalls = Array.isArray(r.tool_calls) && r.tool_calls.length > 0;
       if (hasCalls) continue; // keep folding until the final answer
-      out.push({ id: r.id, role: "assistant", content: text, tools: tools.length ? tools : null, created_at: r.created_at });
+      out.push({
+        id: r.id,
+        role: "assistant",
+        content: text,
+        tools: tools.length ? tools : null,
+        actions: actions.length ? actions : null,
+        created_at: r.created_at,
+      });
       tools = [];
+      actions = [];
       text = "";
     }
   }
@@ -136,7 +157,7 @@ app.get("/threads/:id/messages", async (c) => {
   if (!t) return c.json({ error: "Thread not found" }, 404);
   const { data, error } = await supabaseAdmin
     .from("staff_assistant_messages")
-    .select("id, role, content, tool_calls, tool_name, tool_ok, row_count, created_at")
+    .select("id, role, content, tool_calls, tool_call_id, tool_name, tool_ok, row_count, created_at")
     .eq("thread_id", t.id)
     .order("id", { ascending: true });
   if (error) return c.json({ error: error.message }, 500);

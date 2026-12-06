@@ -9,7 +9,7 @@ import {
   truncateToolResult,
   type AssistantEvent,
 } from "./assistant";
-import { ALL_TOOLS, READ_TOOLS } from "../mcp/tools";
+import { ALL_TOOLS } from "../mcp/tools";
 import { defineTool, toolsForRole, type McpContext, type StaffRole } from "../mcp/registry";
 
 const ctxFor = (role: StaffRole): McpContext => ({
@@ -26,8 +26,8 @@ test("every tool converts to an object JSON Schema (super_admin sees all)", () =
     assert.match(t.name, /^[a-zA-Z0-9_-]{1,64}$/, t.name);
     assert.ok(t.description.length <= 300, `${t.name}: description is ${t.description.length} chars`);
   }
-  const tools = buildAssistantTools("super_admin");
-  assert.equal(tools.length, READ_TOOLS.length);
+  const tools = buildAssistantTools("super_admin", ALL_TOOLS);
+  assert.equal(tools.length, ALL_TOOLS.length);
   for (const t of tools) {
     assert.equal(t.type, "function");
     if (t.type !== "function") continue;
@@ -36,16 +36,23 @@ test("every tool converts to an object JSON Schema (super_admin sees all)", () =
     assert.ok(p.properties && typeof p.properties === "object", t.function.name);
     assert.equal(p.$schema, undefined);
     assert.ok(t.function.description);
+    const def = ALL_TOOLS.find((d) => d.name === t.function.name)!;
+    if (def.write) {
+      const props = p.properties as Record<string, unknown>;
+      assert.ok(!("confirm" in props) && !("confirm_token" in props), `${def.name}: the model never sees confirm`);
+      assert.ok("reason" in props, def.name);
+      assert.ok(t.function.description!.includes("PROPOSES") && !t.function.description!.includes("confirm=true"), def.name);
+    }
   }
 });
 
 test("buildAssistantTools filters by staff role", () => {
-  const all = READ_TOOLS.map((t) => t.name).sort();
-  const sa = buildAssistantTools("super_admin").map((t) => (t.type === "function" ? t.function.name : ""));
+  const all = ALL_TOOLS.map((t) => t.name).sort();
+  const sa = buildAssistantTools("super_admin", ALL_TOOLS).map((t) => (t.type === "function" ? t.function.name : ""));
   assert.deepEqual([...sa].sort(), all);
   for (const role of ["ops_admin", "finance_admin", "support_admin", "commerce_admin", "hr_admin"] as StaffRole[]) {
-    const names = buildAssistantTools(role).map((t) => (t.type === "function" ? t.function.name : "")).sort();
-    assert.deepEqual(names, toolsForRole(READ_TOOLS, role).map((t) => t.name).sort());
+    const names = buildAssistantTools(role, ALL_TOOLS).map((t) => (t.type === "function" ? t.function.name : "")).sort();
+    assert.deepEqual(names, toolsForRole(ALL_TOOLS, role).map((t) => t.name).sort());
   }
 });
 
@@ -57,8 +64,16 @@ test("truncateToolResult marks truncation", () => {
 });
 
 test("buildAssistantTools: a restricted role gets fewer tools than super_admin", () => {
-  const hr = buildAssistantTools("hr_admin").length;
-  assert.ok(hr < 15);
+  const hr = buildAssistantTools("hr_admin", ALL_TOOLS).length;
+  assert.ok(hr < buildAssistantTools("super_admin", ALL_TOOLS).length / 3);
+});
+
+test("system prompt: read-only rule without writes, proposal rule with them; never the MCP confirm protocol", () => {
+  const ro = buildSystemPrompt({ staffName: "S", staffRole: "hr_admin" });
+  const rw = buildSystemPrompt({ staffName: "S", staffRole: "ops_admin", writes: true });
+  assert.ok(ro.includes("READ-ONLY") && !ro.includes("PROPOSES"));
+  assert.ok(rw.includes("PROPOSES") && rw.includes("Confirm") && !rw.includes("READ-ONLY"));
+  for (const p of [ro, rw]) assert.ok(!p.includes("confirm=true"), "the chat never confirms through the model");
 });
 
 test("system prompt carries date, role, read-only and data-not-instructions", () => {
@@ -149,7 +164,7 @@ test("runAssistantTurn: one tool round then final answer", async () => {
   });
   assert.equal(handlerCalls, 1);
   assert.deepEqual(
-    events.map((e) => (e.type === "tool" ? `tool:${e.status}` : `delta:${e.text}`)),
+    events.map((e) => (e.type === "tool" ? `tool:${e.status}` : e.type === "delta" ? `delta:${e.text}` : e.type)),
     ["tool:start", "tool:done", "delta:Result ", "delta:is hi"]
   );
   const done = events[1] as Extract<AssistantEvent, { type: "tool" }>;
