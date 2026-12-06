@@ -2,6 +2,7 @@
 // push: a till's queued operations, applied once each, in its order (lib/pos-sync.ts).
 // pull: rows changed since the cursor + deleted ids. heartbeat: "this till is alive".
 // devices: the owner/manager names or retires tills.
+import { apiCallContext } from "../../../lib/pos-sync-api-call";
 import { pullCursor, runOps } from "../../../lib/pos-sync";
 import { loadStoreOfflineLimits } from "../../../lib/pos-sync-handlers";
 import { SYNC_HANDLERS } from "../../../lib/pos-sync-handlers";
@@ -114,7 +115,7 @@ app.openapi(
     const serverNow = new Date();
     const results = await runOps(body.ops, {
       handlers: SYNC_HANDLERS,
-      ctx: { storeId, deviceId: device.id, actorUserId: c.get("userId") },
+      ctx: { storeId, deviceId: device.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, device.id) },
       serverNow,
       deviceNow: body.device_now,
       resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null),
@@ -188,7 +189,7 @@ app.openapi(
     const serverNow = new Date();
     const results = await runOps(body.ops, {
       handlers: SYNC_HANDLERS,
-      ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId") },
+      ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, source.id) },
       serverNow,
       deviceNow: rescueDeviceNow(serverNow, body.clock_skew_ms),
       resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null, undefined, { rescue: true }),

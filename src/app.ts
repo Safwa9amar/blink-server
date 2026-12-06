@@ -42,6 +42,7 @@ import pricingRoutes from "./routes/pricing";
 import appPreferencesRoutes from "./routes/app-preferences";
 import paymentRoutes from "./routes/payments";
 import posRoutes from "./routes/pos";
+import { registerPosApp } from "./lib/pos-sync-api-call";
 import flexyWebhookRoutes from "./routes/flexy-webhook";
 import { metricsMiddleware } from "./middleware/metrics";
 
@@ -94,6 +95,8 @@ app.route("/perks/admin", perksAdminRoutes);
 app.route("/favorites", favoriteRoutes);
 app.route("/merchant", merchantRoutes);
 app.route("/pos", posRoutes);
+// The offline sync `api.call` kind replays POS calls through this very app, in-process (lib/pos-sync-api-call.ts).
+registerPosApp(app);
 app.route("/webhooks", flexyWebhookRoutes);
 app.route("/earnings", earningsRoutes);
 app.route("/agents", agentRoutes);

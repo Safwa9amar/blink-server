@@ -37,7 +37,10 @@ export const PosSyncHeartbeatResponse = z
 const op = z.object({
   op_id: z.string().uuid(),
   seq: z.number().int().positive(),
-  kind: z.string().min(1).max(60).regex(/^[a-zA-Z][a-zA-Z0-9_.]*$/),
+  kind: z.string().min(1).max(60).regex(/^[a-zA-Z][a-zA-Z0-9_.]*$/).openapi({
+    description:
+      'The operation kind, e.g. "sale.create". "api.call" replays an allowlisted POS API write: payload { method: "POST"|"PUT"|"PATCH"|"DELETE", path: "/pos/...", body? }; "{{op:<op_id>:<field>}}" in the path or any body string is replaced by a field of that earlier op\'s stored result.',
+  }),
   occurred_at: iso,
   payload: z.unknown().optional(),
   staff_id: z.string().uuid().nullable().optional(),

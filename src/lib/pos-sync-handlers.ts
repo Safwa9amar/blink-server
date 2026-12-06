@@ -8,6 +8,7 @@ import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, saleCreatePayload, s
 import { mapSaleProductIds, resolveAlias, resolveAliases } from "./pos-sync-aliases";
 import { MONEY_HANDLERS } from "./pos-sync-money-handlers";
 import { SUPPLIER_SYNC_HANDLERS } from "./pos-sync-supplier-handlers";
+import { API_CALL_HANDLER } from "./pos-sync-api-call";
 import { supabaseAdmin } from "./supabase";
 
 /** The offline limits of one store (its own, else the global default). A failed read falls back to the default. */
@@ -93,4 +94,7 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
 
   // Customers, payments, expenses, income and their categories (stage 2).
   ...MONEY_HANDLERS,
+
+  // Generic replay of an allowlisted POS API write (repairs, settings, saved reports, zakat records).
+  "api.call": API_CALL_HANDLER,
 };
