@@ -17,6 +17,12 @@
 //   reports   POST /pos/reports/history, DELETE /pos/reports/history/:id            saving / deleting an already-generated report
 //   zakat     PUT /pos/zakat/settings, POST|DELETE /pos/zakat/assessments[/:id], POST|DELETE /pos/zakat/payments[/:id]
 //             records only ("Blink never moves the money")
+//   merchant  PATCH /notifications/read-all, PATCH /notifications/:id/read           (no body)
+//             PATCH /merchant/suggestions/:id            body exactly { status: new|applied|dismissed }
+//             PATCH /merchant/stores/:id                 body exactly { weekly_goal: number >= 0 } (the store's general update
+//                                                        route: nothing else may ride along)
+//             All four accept the POS token ("manage": owner or manager, session store only), are idempotent absolute writes
+//             (mark read / set a status / set a number), move no money and call nothing outside.
 // DENIED (api_call_not_allowed), by family:
 //   /pos/auth/*                       login / OTP / OAuth / refresh / logout / store switch / onboarding: credentials and sessions
 //   /pos/staff/*                      staff CRUD needs a PIN (a secret hashed at call time: would sit in clear text in the till's queue)
@@ -34,16 +40,23 @@
 //                                     image-from-url which fetches an outside URL, are not offline)
 //   /pos/suppliers/*                  dedicated kinds: supplier.*, supplier.payment.*, po.*, directPurchase.* (credits belong to the
 //                                     same supplier ledger)
-//   everything else, and every GET    reads are cached by the front-end, not queued; unknown paths are refused
+//   everything else, and every GET    reads are cached by the front-end, not queued; unknown paths (outside /pos too) are refused
 // Account deletion and the pricing / notifications / stores / earnings areas do not exist under /pos in this server.
 //
 // ─── Contract ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 //   payload  { method: "POST"|"PUT"|"PATCH"|"DELETE", path: "/pos/...", body?: unknown }
-//   2xx                -> applied, result = response JSON (> 16 KB: only its top-level scalar fields and `id`)
+//   2xx                -> applied, result = response JSON (> 16 KB: only its top-level scalar fields, `id` / `*_id` / `*id` fields,
+//                         and `{ id }` of top-level objects, so `{{op:..:ticket.id}}` still works)
 //   other 4xx          -> rejected, code = response.code ?? "http_<status>", error = response.error / message
-//   401, 408, 429, 5xx, thrown error, in-process app missing -> TRANSIENT: this handler THROWS, so runOps releases the claim and
+//   401 code session_ended -> SessionEndedError: runOps releases the claim and re-throws, the push/rescue answers 401 session_ended
+//                         (exactly what the auth middleware answers a push sent on a dead session); nothing is recorded.
+//   401 (token_expired, stale_token), 408, 423 (till locked), 429, 5xx, thrown error, in-process app missing -> TRANSIENT: this handler THROWS, so runOps releases the claim and
 //                         answers `retry` (nothing recorded); after MAX_HANDLER_ATTEMPTS tries the op is recorded handler_failed.
 //   not on the allowlist / bad payload -> rejected api_call_not_allowed / invalid_payload
+//   idempotency: every dispatch carries `Idempotency-Key: <op_id>`. Routes that insert a row with a client-suppliable id
+//     (POST /pos/reports/history, POST /pos/zakat/payments) use it as the row id, so a re-dispatch after a crash returns the same
+//     row instead of a second one; POST /pos/zakat/assessments is an upsert on (store, hawl_date). The repair routes go through
+//     SQL functions that generate their own ids: they cannot honour it without a migration (see the commit message).
 //   placeholder `{{op:<op_id>:<field>}}` (path and every string in body, deep): replaced by the dot-path `field` of the stored
 //     `result` of that earlier op of the SAME till (same store + device); it must be `applied`, else rejected dependency_failed.
 // ─── Trust model ───────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -52,7 +65,7 @@
 //   whoever is unlocked on the pushing till. Records written by the route are attributed to the token's staff/actor (as an online
 //   call would be), not to the op's author.
 import { env } from "../config/env";
-import type { ApiCaller, OpContext, OpHandler, OpOutcome, OpResultsLookup } from "./pos-sync";
+import { SessionEndedError, type ApiCaller, type OpContext, type OpHandler, type OpOutcome, type OpResultsLookup } from "./pos-sync";
 import type { PosStaffRole } from "./pos-auth";
 import { supabaseAdmin } from "./supabase";
 
@@ -67,7 +80,17 @@ export interface ApiCallRule {
   /** Staff roles the op's author may have (the owner, null, always passes); mirrors the route's own requirePosRole. */
   roles: readonly PosStaffRole[];
   why: string;
+  /** Extra check on the (final, placeholder-substituted) body; the call is refused api_call_not_allowed when it returns false. */
+  body?: (body: unknown) => boolean;
 }
+
+const isPlain = (v: unknown): v is Record<string, unknown> => !!v && typeof v === "object" && !Array.isArray(v);
+/** No body at all, or an empty object. */
+const noBody = (b: unknown) => b === undefined || b === null || (isPlain(b) && Object.keys(b).length === 0);
+/** Exactly the listed keys (nothing else may ride along on a call that is allowed for one purpose only). */
+const onlyKeys = (b: unknown, keys: string[]) => isPlain(b) && Object.keys(b).length === keys.length && keys.every((k) => Object.prototype.hasOwnProperty.call(b, k));
+const goalBody = (b: unknown) => onlyKeys(b, ["weekly_goal"]) && typeof (b as { weekly_goal: unknown }).weekly_goal === "number" && Number.isFinite((b as { weekly_goal: number }).weekly_goal) && (b as { weekly_goal: number }).weekly_goal >= 0 && (b as { weekly_goal: number }).weekly_goal <= 99_999_999_999;
+const suggestionBody = (b: unknown) => onlyKeys(b, ["status"]) && ["new", "applied", "dismissed"].includes((b as { status: string }).status);
 
 export const API_CALL_ALLOWLIST: readonly ApiCallRule[] = [
   { method: "POST", pattern: "/pos/repairs", roles: R_REPAIR, why: "open a repair ticket" },
@@ -93,6 +116,11 @@ export const API_CALL_ALLOWLIST: readonly ApiCallRule[] = [
   { method: "DELETE", pattern: "/pos/zakat/assessments/:id", roles: R_MANAGER, why: "delete a zakat calculation" },
   { method: "POST", pattern: "/pos/zakat/payments", roles: R_MANAGER, why: "record a zakat payment (record only)" },
   { method: "DELETE", pattern: "/pos/zakat/payments/:id", roles: R_MANAGER, why: "delete a zakat payment record" },
+  // Blink merchant endpoints the POS also calls. They accept the POS token (posMerchantAccess "manage": owner or manager, session store only).
+  { method: "PATCH", pattern: "/notifications/read-all", roles: R_MANAGER, why: "mark the merchant feed as read", body: noBody },
+  { method: "PATCH", pattern: "/notifications/:id/read", roles: R_MANAGER, why: "mark one notification as read", body: noBody },
+  { method: "PATCH", pattern: "/merchant/suggestions/:id", roles: R_MANAGER, why: "apply / dismiss a strategy suggestion", body: suggestionBody },
+  { method: "PATCH", pattern: "/merchant/stores/:id", roles: R_MANAGER, why: "set the weekly sales goal (only that field)", body: goalBody },
 ];
 
 const SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;
@@ -108,7 +136,7 @@ export const MAX_RESULT_CHARS = 16 * 1024;
  */
 export function matchAllowlist(method: unknown, path: unknown): ApiCallRule | null {
   if (typeof method !== "string" || !METHODS.has(method)) return null;
-  if (typeof path !== "string" || path.length > MAX_PATH || !/^\/pos\/[A-Za-z0-9_\-/]+$/.test(path)) return null;
+  if (typeof path !== "string" || path.length > MAX_PATH || !/^\/[A-Za-z0-9_\-/]+$/.test(path)) return null;
   const segs = path.split("/").slice(1);
   if (segs.some((s) => s === "" || s === "." || s === "..")) return null;
   for (const rule of API_CALL_ALLOWLIST) {
@@ -190,7 +218,11 @@ export function trimResult(body: unknown): unknown {
   if (size <= MAX_RESULT_CHARS) return body;
   if (!body || typeof body !== "object" || Array.isArray(body)) return { truncated: true };
   const out: Record<string, unknown> = { truncated: true };
-  for (const [k, v] of Object.entries(body)) if (k === "id" || v === null || ["string", "number", "boolean"].includes(typeof v)) out[k] = typeof v === "string" ? v.slice(0, 500) : v;
+  for (const [k, v] of Object.entries(body)) {
+    if (v === null || ["string", "number", "boolean"].includes(typeof v)) out[k] = typeof v === "string" ? v.slice(0, 500) : v;
+    else if (isPlain(v) && (typeof v.id === "string" || typeof v.id === "number")) out[k] = { id: typeof v.id === "string" ? v.id.slice(0, 500) : v.id }; // `ticket.id` survives
+    else if (/ids?$/i.test(k) && v !== undefined && JSON.stringify(v).length <= 1024) out[k] = v; // `job_id`, `part_ids`, `jobId`…
+  }
   return out;
 }
 
@@ -203,7 +235,11 @@ const messageOf = (body: unknown, status: number): string => {
 /** 2xx applied; 401/408/429/5xx throw (transient); every other status is a refusal. */
 export function mapResponse(status: number, body: unknown): OpOutcome {
   if (status >= 200 && status < 300) return { status: "applied", result: trimResult(body) };
-  if (status === 401 || status === 408 || status === 429 || status >= 500) throw new Error(`api.call: transient ${status}`);
+  const code0 = isPlain(body) && typeof body.code === "string" ? body.code : null;
+  // The till's session is over (revoked / expired for good): retrying cannot help. runOps turns this into the push's own 401 session_ended.
+  if (status === 401 && code0 === "session_ended") throw new SessionEndedError();
+  // Other 401s (token_expired, stale_token: the till refreshes its token) and a locked till (423 till_locked: until a PIN unlocks it) pass.
+  if (status === 401 || status === 408 || status === 423 || status === 429 || status >= 500) throw new Error(`api.call: transient ${status}`);
   const code = body && typeof body === "object" && typeof (body as Record<string, unknown>).code === "string" ? ((body as Record<string, unknown>).code as string) : `http_${status}`;
   return { status: "rejected", code, error: messageOf(body, status) };
 }
@@ -240,11 +276,14 @@ export const API_CALL_HANDLER: OpHandler = async (ctx: OpContext, payload: unkno
       if (e instanceof DependencyError) return reject("dependency_failed", e.message);
       throw e;
     }
-    // The substituted path must still be a permitted one.
-    if (!matchAllowlist(method, finalPath)) return reject("api_call_not_allowed", "This call cannot be replayed offline.");
   }
+  // The final path must be a permitted one (a placeholder cannot turn a denied path into a call) and the final author / body rules hold.
+  const finalRule = matchAllowlist(method, finalPath);
+  if (!finalRule || (finalRule.body && !finalRule.body(body))) return reject("api_call_not_allowed", "This call cannot be replayed offline.");
+  if (ctx.staffRole !== null && !finalRule.roles.includes(ctx.staffRole)) return reject("pos_role_denied", `This call needs the owner or a ${finalRule.roles.join(" | ")}.`);
   if (!ctx.callApi) throw new Error("api.call: dispatcher not available");
-  const res = await ctx.callApi({ method, path: finalPath, body });
+  // The op id rides along as an idempotency key: create routes that can honour it (see lib/pos-idempotency.ts) never create twice.
+  const res = await ctx.callApi({ method, path: finalPath, body, idempotencyKey: ctx.opId });
   return mapResponse(res.status, res.body);
 };
 
@@ -258,12 +297,12 @@ export function registerPosApp(app: { request: (input: string, init?: RequestIni
 
 /** An ApiCaller that replays through the registered app with the push request's own Authorization header. */
 export function inProcessCaller(authorization: string | undefined): ApiCaller {
-  return async ({ method, path, body }) => {
+  return async ({ method, path, body, idempotencyKey }) => {
     if (!posApp) throw new Error("api.call: app not registered");
     if (!authorization) throw new Error("api.call: no Authorization header");
     const res = await posApp.request(`http://pos.internal${env.BASE_PATH}${path}`, {
       method,
-      headers: { authorization, ...(body !== undefined ? { "content-type": "application/json" } : {}) },
+      headers: { authorization, ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     const text = await res.text();

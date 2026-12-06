@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { runOps, type OpContext, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
+import { runOps, SessionEndedError, type OpContext, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
 import { API_CALL_ALLOWLIST, API_CALL_HANDLER, MAX_RESULT_CHARS, mapResponse, matchAllowlist, trimResult } from "./pos-sync-api-call";
+import { createOnce, idempotencyKey } from "./pos-idempotency";
 import { SYNC_HANDLERS } from "./pos-sync-handlers";
 
 const U1 = "11111111-1111-4111-8111-111111111111";
@@ -137,7 +138,7 @@ describe("api.call outcome mapping", () => {
   });
   it("sends method, path and body unchanged", async () => {
     const { calls } = await run({ method: "PATCH", path: `/pos/repairs/${U1}`, body: { x: [1, { y: "z" }] } });
-    assert.deepEqual(calls, [{ method: "PATCH", path: `/pos/repairs/${U1}`, body: { x: [1, { y: "z" }] } }]);
+    assert.deepEqual(calls, [{ method: "PATCH", path: `/pos/repairs/${U1}`, body: { x: [1, { y: "z" }] }, idempotencyKey: "99999999-9999-4999-8999-999999999999" }]);
   });
   it("trims a big result to top-level scalars and id", () => {
     const big = { id: "i", name: "n", count: 3, flag: false, nothing: null, rows: Array.from({ length: 5000 }, (_, k) => ({ k, pad: "x".repeat(20) })), nested: { id: "no" } };
@@ -147,7 +148,7 @@ describe("api.call outcome mapping", () => {
     assert.equal(t.count, 3);
     assert.equal(t.truncated, true);
     assert.equal("rows" in t, false);
-    assert.equal("nested" in t, false);
+    assert.deepEqual(t.nested, { id: "no" });
     assert.ok(JSON.stringify(t).length < MAX_RESULT_CHARS);
     assert.deepEqual(trimResult({ small: 1 }), { small: 1 });
     assert.deepEqual(trimResult(Array.from({ length: 5000 }, () => "xxxxxxxxxx")), { truncated: true });
@@ -162,7 +163,7 @@ describe("api.call placeholders", () => {
       { known }
     );
     assert.equal(out.status, "applied");
-    assert.deepEqual(calls[0], { method: "POST", path: "/pos/repairs/job-1/events", body: { note: "see t-9!", list: [{ ref: "job-1" }], n: 4, keep: 5 } });
+    assert.deepEqual({ ...calls[0], idempotencyKey: undefined }, { method: "POST", path: "/pos/repairs/job-1/events", body: { note: "see t-9!", list: [{ ref: "job-1" }], n: 4, keep: 5 }, idempotencyKey: undefined });
   });
   it("dependency_failed when the op is missing, rejected, in review, or the field is missing / not a scalar", async () => {
     const p = (f: string, id = U1) => ({ method: "POST", path: "/pos/repairs", body: { r: `{{op:${id}:${f}}}` } });
@@ -239,5 +240,188 @@ describe("api.call through runOps", () => {
     });
     assert.equal(res[0].status, "retry");
     assert.equal(finished, 0);
+  });
+});
+
+describe("api.call non-/pos allowlist entries", () => {
+  const NOTIF = `/notifications/${U1}/read`;
+  const GOAL = `/merchant/stores/${U1}`;
+  const SUG = `/merchant/suggestions/${U1}`;
+  it("allows exactly the four listed calls", () => {
+    for (const [m, p] of [["PATCH", "/notifications/read-all"], ["PATCH", NOTIF], ["PATCH", SUG], ["PATCH", GOAL]] as const) assert.ok(matchAllowlist(m, p), `${m} ${p}`);
+    for (const r of API_CALL_ALLOWLIST) assert.ok(matchAllowlist(r.method, r.pattern.replace(/:[a-zA-Z]+/g, U1)), r.pattern);
+  });
+  it("refuses other methods, other paths and other merchant / notification routes", () => {
+    for (const [m, p] of [
+      ["GET", "/notifications/read-all"], ["POST", "/notifications/read-all"], ["DELETE", `/notifications/${U1}`], ["PATCH", `/notifications/${U1}`], ["POST", "/notifications/devices"],
+      ["DELETE", "/notifications/devices"], ["POST", `/notifications/${U1}/restore`], ["GET", GOAL], ["PUT", GOAL], ["DELETE", GOAL], ["POST", "/merchant/stores"],
+      ["PATCH", `/merchant/stores/${U1}/categories`], ["POST", `/merchant/stores/${U1}/resubmit`], ["PATCH", `/merchant/products/${U1}`], ["DELETE", `/merchant/products/${U1}`],
+      ["POST", "/merchant/strategy/chat"], ["POST", "/merchant/dues/pay"], ["POST", "/merchant/orders/x/action"], ["PATCH", "/merchant/stores"], ["PATCH", "/merchant/suggestions"],
+      ["PATCH", "/auth/profile"], ["POST", "/payments/x/cancel"], ["POST", "/blink-cash/settings"],
+    ] as const) assert.equal(matchAllowlist(m, p), null, `${m} ${p}`);
+  });
+  it("denies path tricks on the non-/pos entries", () => {
+    for (const p of [
+      `/notifications/${U1}/read?x=1`, `/notifications/${U1}/read#x`, "/notifications/read-all?all=1", "/notifications/read-all/", "/notifications//read-all", `/notifications/${U1}//read`,
+      "/notifications/../merchant/dues/pay", "/notifications/./read-all", `/notifications/%2e%2e/read`, `/notifications/${U1}%2Fread`, `/notifications${"%2F"}read-all`,
+      "/Notifications/read-all", "/NOTIFICATIONS/read-all", "/notifications/Read-all", `/notifications/${U1}/READ`, `/merchant/stores/${U1}/`, `/merchant/stores/${U1}?weekly_goal=1`,
+      `/merchant/stores/../orders/${U1}`, `/merchant/stores/${U1}/../x`, `/Merchant/stores/${U1}`, `/merchant/Stores/${U1}`, `/merchant/suggestions/${U1}\\x`, `/merchant/suggestions/${"a".repeat(65)}`,
+      `/merchant/suggestions/${U1} `, ` /merchant/suggestions/${U1}`, `/merchant/suggestions/${U1}\\n`, "merchant/suggestions/x", "//merchant/suggestions/x", `http://x/merchant/suggestions/${U1}`,
+      `/merchant/stores/${"a".repeat(300)}`,
+    ]) assert.equal(matchAllowlist("PATCH", p), null, p);
+  });
+  it("weekly goal: only { weekly_goal: number >= 0 }, nothing else on the store route", async () => {
+    const ok = (body: unknown) => run({ method: "PATCH", path: GOAL, body });
+    assert.equal((await ok({ weekly_goal: 50000 })).out.status, "applied");
+    assert.equal((await ok({ weekly_goal: 0 })).out.status, "applied");
+    for (const body of [undefined, {}, { weekly_goal: -1 }, { weekly_goal: "5" }, { weekly_goal: null }, { weekly_goal: 1e15 }, { weekly_goal: 5, name: "x" }, { weekly_goal: 5, is_open: false }, { name: "x" }, [5], { status: "active" }, { weekly_goal: Number.NaN }]) {
+      const r = await ok(body);
+      assert.equal(r.out.code, "api_call_not_allowed", JSON.stringify(body));
+      assert.equal(r.calls.length, 0);
+    }
+  });
+  it("suggestion status: only { status: new|applied|dismissed }; notifications carry no body", async () => {
+    const sug = (body: unknown) => run({ method: "PATCH", path: SUG, body });
+    for (const status of ["new", "applied", "dismissed"]) assert.equal((await sug({ status })).out.status, "applied");
+    for (const body of [undefined, {}, { status: "deleted" }, { status: "applied", merchant_id: "x" }, { status: 1 }]) assert.equal((await sug(body)).out.code, "api_call_not_allowed");
+    assert.equal((await run({ method: "PATCH", path: "/notifications/read-all" })).out.status, "applied");
+    assert.equal((await run({ method: "PATCH", path: NOTIF, body: {} })).out.status, "applied");
+    assert.equal((await run({ method: "PATCH", path: NOTIF, body: { is_unread: true } })).out.code, "api_call_not_allowed");
+  });
+  it("author role: manager and owner only (cashier and repair are refused before any dispatch)", async () => {
+    for (const [p, body] of [[GOAL, { weekly_goal: 1 }], [SUG, { status: "applied" }], ["/notifications/read-all", undefined], [NOTIF, undefined]] as const) {
+      for (const role of ["cashier", "repair"] as const) {
+        const r = await run({ method: "PATCH", path: p, body }, { staffRole: role });
+        assert.equal(r.out.code, "pos_role_denied");
+        assert.equal(r.calls.length, 0);
+      }
+      assert.equal((await run({ method: "PATCH", path: p, body }, { staffRole: "manager" })).out.status, "applied");
+      assert.equal((await run({ method: "PATCH", path: p, body }, { staffRole: null })).out.status, "applied");
+    }
+  });
+  it("a placeholder cannot redirect a non-/pos call to another route", async () => {
+    const k = { [U1]: { status: "applied", result: { id: "orders" } } };
+    const r = await run({ method: "PATCH", path: `/merchant/{{op:${U1}:id}}/${U1}`, body: { status: "applied" } }, { known: k });
+    assert.equal(r.out.code, "api_call_not_allowed");
+    assert.equal(r.calls.length, 0);
+  });
+});
+
+describe("api.call dead session", () => {
+  it("401 session_ended throws SessionEndedError; other 401s stay a plain transient error", () => {
+    assert.throws(() => mapResponse(401, { error: "POS session ended", code: "session_ended" }), SessionEndedError);
+    for (const code of ["token_expired", "stale_token", undefined]) assert.throws(() => mapResponse(401, { error: "x", code }), (e: unknown) => e instanceof Error && !(e instanceof SessionEndedError) && /transient/.test(e.message));
+    assert.throws(() => mapResponse(423, { code: "till_locked" }), /transient/);
+  });
+  it("runOps releases the claim and re-throws it (the push then answers 401 session_ended), recording nothing", async () => {
+    const o: SyncOp = { op_id: U1, seq: 1, kind: "api.call", occurred_at: "2026-12-06T10:00:00.000Z", payload: { method: "POST", path: "/pos/repairs", body: {} } };
+    let finished = 0;
+    let released = 0;
+    await assert.rejects(
+      runOps([o], {
+        handlers: SYNC_HANDLERS,
+        ctx: { storeId: "s", deviceId: "d", actorUserId: "u", callApi: async () => ({ status: 401, body: { code: "session_ended" } }) },
+        serverNow: new Date("2026-12-06T10:00:30.000Z"),
+        deviceNow: "2026-12-06T10:00:30.000Z",
+        resolveStaff: async () => ({ staffId: null, staffRole: null }),
+        claim: async () => ({ state: "new" }),
+        finish: async () => void finished++,
+        release: async () => void released++,
+        statusOf: async () => ({}),
+      }),
+      SessionEndedError
+    );
+    assert.equal(finished, 0);
+    assert.equal(released, 1);
+  });
+});
+
+describe("api.call trimmed results keep ids", () => {
+  const pad = Array.from({ length: 5000 }, (_, k) => ({ k, pad: "x".repeat(20) }));
+  it("keeps *_id / *id fields and one level of { id } of top-level objects", () => {
+    const t = trimResult({ job_id: "j", jobId: "J", purchase_id: "p", ticket: { id: "t-1", rows: pad, name: "n" }, supplier: { id: 7 }, part_ids: ["a", "b"], rows: pad, word: "w", notid: "z", deep: { inner: { id: "no" } }, noId: { name: "x" } }) as Record<string, any>;
+    assert.equal(t.truncated, true);
+    assert.equal(t.job_id, "j");
+    assert.equal(t.jobId, "J");
+    assert.equal(t.purchase_id, "p");
+    assert.deepEqual(t.ticket, { id: "t-1" });
+    assert.deepEqual(t.supplier, { id: 7 });
+    assert.deepEqual(t.part_ids, ["a", "b"]);
+    assert.equal(t.word, "w");
+    assert.equal(t.notid, "z");
+    assert.equal("rows" in t, false);
+    assert.equal("deep" in t, false);
+    assert.deepEqual(t.noId, { name: "x" }); // a small field NAMED *id is kept whole
+    assert.ok(JSON.stringify(t).length < MAX_RESULT_CHARS);
+  });
+  it("drops an oversized *_ids array and a non-scalar id", () => {
+    const t = trimResult({ job_ids: Array.from({ length: 500 }, (_, k) => `id-${k}-xxxxxxxxxxxx`), weird: { id: { a: 1 } }, rows: pad }) as Record<string, unknown>;
+    assert.equal("job_ids" in t, false);
+    assert.equal("weird" in t, false);
+  });
+  it("a trimmed ticket.id still feeds a later placeholder", async () => {
+    const stored = trimResult({ job_id: "j-1", ticket: { id: "t-9", rows: pad }, rows: pad });
+    const { calls } = await run({ method: "POST", path: `/pos/repairs/{{op:${U1}:ticket.id}}/events`, body: { n: `{{op:${U1}:job_id}}` } }, { known: { [U1]: { status: "applied", result: stored } } });
+    assert.equal(calls[0].path, "/pos/repairs/t-9/events");
+    assert.deepEqual(calls[0].body, { n: "j-1" });
+  });
+});
+
+describe("api.call idempotency", () => {
+  it("every dispatch carries the op id as idempotency key", async () => {
+    const { calls } = await run({ method: "POST", path: "/pos/zakat/payments", body: { amount: 5 } });
+    assert.equal((calls[0] as any).idempotencyKey, "99999999-9999-4999-8999-999999999999");
+  });
+  it("idempotencyKey accepts only a uuid", () => {
+    assert.equal(idempotencyKey(U1.toUpperCase()), U1);
+    for (const v of [undefined, null, "", "x", "1", `${U1}; drop`, "../" + U1]) assert.equal(idempotencyKey(v as any), null);
+  });
+  // A fake table keyed by id; each row remembers its store.
+  const table = (rows: Map<string, { store_id: string; n: number }>, store: string, key: string | null) => ({
+    key,
+    exists: async (id: string) => (rows.has(id) ? (rows.get(id)!.store_id === store ? ("mine" as const) : ("other" as const)) : null),
+    load: async (id: string) => (rows.get(id)?.store_id === store ? rows.get(id)! : null),
+    insert: async (id: string | undefined) => {
+      const rid = id ?? `gen-${rows.size}`;
+      if (rows.has(rid)) return { data: null, error: { message: "duplicate key", code: "23505" } };
+      const row = { store_id: store, n: rows.size };
+      rows.set(rid, row);
+      return { data: row, error: null };
+    },
+  });
+  it("the same key creates once and replays the same row (a stuck op dispatched twice)", async () => {
+    const rows = new Map<string, { store_id: string; n: number }>();
+    const a = await createOnce(table(rows, "s1", U1));
+    const b = await createOnce(table(rows, "s1", U1));
+    assert.equal(a.kind, "created");
+    assert.equal(b.kind, "replayed");
+    assert.equal(rows.size, 1);
+    assert.deepEqual((a as any).data, (b as any).data);
+  });
+  it("different keys create different rows; no key behaves as before (always creates)", async () => {
+    const rows = new Map<string, { store_id: string; n: number }>();
+    await createOnce(table(rows, "s1", U1));
+    await createOnce(table(rows, "s1", U2));
+    await createOnce(table(rows, "s1", null));
+    await createOnce(table(rows, "s1", null));
+    assert.equal(rows.size, 4);
+  });
+  it("a key that names another store's row is a conflict, never read or overwritten", async () => {
+    const rows = new Map<string, { store_id: string; n: number }>([[U1, { store_id: "other", n: 9 }]]);
+    const r = await createOnce(table(rows, "s1", U1));
+    assert.equal(r.kind, "conflict");
+    assert.equal(rows.get(U1)!.store_id, "other");
+  });
+  it("losing a race on the primary key returns the winner's row", async () => {
+    const rows = new Map<string, { store_id: string; n: number }>();
+    const t = table(rows, "s1", U1);
+    const racing = { ...t, exists: async () => null as null, insert: async (id: string | undefined) => (rows.set(id!, { store_id: "s1", n: 0 }), { data: null, error: { message: "dup", code: "23505" } }) };
+    const r = await createOnce(racing);
+    assert.equal(r.kind, "replayed");
+    assert.equal(rows.size, 1);
+  });
+  it("other insert errors surface unchanged", async () => {
+    const r = await createOnce({ key: U1, exists: async () => null, load: async () => null, insert: async () => ({ data: null, error: { message: "boom" } }) });
+    assert.deepEqual(r, { kind: "error", message: "boom" });
   });
 });

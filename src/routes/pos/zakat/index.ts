@@ -14,6 +14,7 @@ import {
   todayAlgiers,
   ZAKAT_RATES,
 } from "../../../lib/pos-zakat";
+import { createOnce, IDEMPOTENCY_CONFLICT, idempotencyKey } from "../../../lib/pos-idempotency";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, OkSchema, router } from "../../../openapi";
@@ -263,22 +264,35 @@ app.openapi(
       const { data: a } = await supabaseAdmin.from("pos_zakat_assessments").select("id").eq("id", body.assessment_id).eq("store_id", storeId).maybeSingle();
       if (!a) return c.json({ error: "Zakat year not found.", code: "assessment_not_found" }, 400);
     }
-    const { data, error } = await supabaseAdmin
-      .from("pos_zakat_payments")
-      .insert({
-        store_id: storeId,
-        assessment_id: body.assessment_id ?? null,
-        amount: round2(body.amount),
-        paid_at: new Date(body.paid_at).toISOString(),
-        channel: body.channel,
-        recipient: body.recipient || null,
-        note: body.note || null,
-        staff_id: staff?.id ?? null,
-        actor_user_id: c.get("userId"),
-      })
-      .select(PAYMENT_COLS)
-      .single();
-    if (error || !data) return c.json({ error: error?.message ?? "Could not record the payment." }, 400);
+    // A replayed offline call carries its op id as Idempotency-Key and is recorded once: the key becomes the row's id.
+    const out = await createOnce({
+      key: idempotencyKey(c.req.header("Idempotency-Key")),
+      exists: async (id) => {
+        const { data } = await supabaseAdmin.from("pos_zakat_payments").select("store_id").eq("id", id).maybeSingle();
+        return data ? (data.store_id === storeId ? "mine" : "other") : null;
+      },
+      load: async (id) => (await supabaseAdmin.from("pos_zakat_payments").select(PAYMENT_COLS).eq("id", id).eq("store_id", storeId).maybeSingle()).data,
+      insert: async (id) =>
+        supabaseAdmin
+          .from("pos_zakat_payments")
+          .insert({
+            ...(id ? { id } : {}),
+            store_id: storeId,
+            assessment_id: body.assessment_id ?? null,
+            amount: round2(body.amount),
+            paid_at: new Date(body.paid_at).toISOString(),
+            channel: body.channel,
+            recipient: body.recipient || null,
+            note: body.note || null,
+            staff_id: staff?.id ?? null,
+            actor_user_id: c.get("userId"),
+          })
+          .select(PAYMENT_COLS)
+          .single(),
+    });
+    if (out.kind === "conflict") return c.json(IDEMPOTENCY_CONFLICT, 409 as any);
+    if (out.kind === "error") return c.json({ error: out.message || "Could not record the payment." }, 400);
+    const data = out.data;
     return c.json({ payment: data as any }, 201);
   }
 );

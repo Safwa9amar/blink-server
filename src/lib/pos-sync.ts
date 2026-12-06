@@ -27,6 +27,14 @@ export interface SyncOp {
 /** A handler that THROWS this many times for one operation is given up on: it is recorded as rejected. */
 export const MAX_HANDLER_ATTEMPTS = 10;
 
+/** Thrown by a handler when the till's session itself is over (not a passing fault): runOps stops, releases the claim and re-throws it, so the push answers 401 `session_ended` like any other call on a dead session. */
+export class SessionEndedError extends Error {
+  constructor() {
+    super("POS session ended");
+    this.name = "SessionEndedError";
+  }
+}
+
 export interface OpIssue {
   kind: string;
   severity: "info" | "review" | "rejected";
@@ -53,7 +61,7 @@ export interface OpResult {
 }
 
 /** Replays one POS API call in-process (see pos-sync-api-call.ts). Resolves with the HTTP status and parsed JSON body; THROWS when it cannot be asked at all. */
-export type ApiCaller = (req: { method: string; path: string; body?: unknown }) => Promise<{ status: number; body: unknown }>;
+export type ApiCaller = (req: { method: string; path: string; body?: unknown; idempotencyKey?: string }) => Promise<{ status: number; body: unknown }>;
 /** What this till's earlier operations stored (status + `result`), by op_id. Only ops of the same store AND device are visible. */
 export type OpResultsLookup = (opIds: string[]) => Promise<Record<string, { status: string; result?: unknown }>>;
 
@@ -312,6 +320,14 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
       try {
         outcome = await handler({ ...deps.ctx, ...who, opId: op.op_id, occurredAt }, op.payload);
       } catch (e) {
+        if (e instanceof SessionEndedError) {
+          try {
+            await deps.release(op);
+          } catch (re) {
+            console.error("[pos sync] release failed", op.op_id, re instanceof Error ? re.message : re);
+          }
+          throw e;
+        }
         const message = e instanceof Error ? e.message : String(e);
         console.error("[pos sync] handler failed", op.kind, op.op_id, message);
         if ((op.attempts ?? 0) >= MAX_HANDLER_ATTEMPTS) {

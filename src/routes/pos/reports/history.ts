@@ -1,3 +1,4 @@
+import { createOnce, IDEMPOTENCY_CONFLICT, idempotencyKey } from "../../../lib/pos-idempotency";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, OkSchema, router } from "../../../openapi";
@@ -44,12 +45,24 @@ app.openapi(
   async (c) => {
     const { storeId, staff } = getPos(c);
     const body = c.req.valid("json");
-    const { data, error } = await supabaseAdmin
-      .from("pos_reports")
-      .insert({ store_id: storeId, title: body.title, content: body.content, staff_id: staff?.id ?? null, actor_user_id: c.get("userId") })
-      .select(COLUMNS)
-      .single();
-    if (error || !data) return c.json({ error: error?.message ?? "Failed to save report." }, 400);
+    // A replayed offline call carries its op id as Idempotency-Key and is saved once: the key becomes the row's id.
+    const out = await createOnce({
+      key: idempotencyKey(c.req.header("Idempotency-Key")),
+      exists: async (id) => {
+        const { data } = await supabaseAdmin.from("pos_reports").select("store_id").eq("id", id).maybeSingle();
+        return data ? (data.store_id === storeId ? "mine" : "other") : null;
+      },
+      load: async (id) => (await supabaseAdmin.from("pos_reports").select(COLUMNS).eq("id", id).eq("store_id", storeId).maybeSingle()).data,
+      insert: async (id) =>
+        supabaseAdmin
+          .from("pos_reports")
+          .insert({ ...(id ? { id } : {}), store_id: storeId, title: body.title, content: body.content, staff_id: staff?.id ?? null, actor_user_id: c.get("userId") })
+          .select(COLUMNS)
+          .single(),
+    });
+    if (out.kind === "conflict") return c.json(IDEMPOTENCY_CONFLICT, 409 as any);
+    if (out.kind === "error") return c.json({ error: out.message || "Failed to save report." }, 400);
+    const data = out.data;
     return c.json({ report: data }, 201);
   }
 );

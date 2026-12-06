@@ -3,7 +3,7 @@
 // pull: rows changed since the cursor + deleted ids. heartbeat: "this till is alive".
 // devices: the owner/manager names or retires tills.
 import { apiCallContext } from "../../../lib/pos-sync-api-call";
-import { pullCursor, runOps } from "../../../lib/pos-sync";
+import { pullCursor, runOps, SessionEndedError, type RunDeps, type SyncOp } from "../../../lib/pos-sync";
 import { loadStoreOfflineLimits } from "../../../lib/pos-sync-handlers";
 import { SYNC_HANDLERS } from "../../../lib/pos-sync-handlers";
 import { keepMineProduct, keepMineSupplier, mineFromIssue } from "../../../lib/pos-sync-conflicts";
@@ -56,6 +56,17 @@ async function updateDevice(id: string, patch: Record<string, unknown>): Promise
 
 const DEVICE_COLS = "id, code, name, last_seen_at, last_sync_at, pending_count, oldest_pending_at, retired_at";
 const RETIRED = { error: "This till was retired by the store owner.", code: "device_retired" } as const;
+const ENDED = { error: "POS session ended", code: "session_ended" } as const;
+/** runOps, or null when a replayed call found the till's session over (answer 401 session_ended, exactly as the auth middleware does for a push on a dead session). */
+async function runOpsOrEnded(ops: SyncOp[], deps: RunDeps) {
+  try {
+    return await runOps(ops, deps);
+  } catch (e) {
+    if (e instanceof SessionEndedError) return null;
+    throw e;
+  }
+}
+
 const MISMATCH = {
   error: "This till belongs to another store. Sign in to that store, or clear this browser's site data.",
   code: "device_store_mismatch",
@@ -113,7 +124,7 @@ app.openapi(
 
     const prev = await loadPrevDevice(device.id);
     const serverNow = new Date();
-    const results = await runOps(body.ops, {
+    const results = await runOpsOrEnded(body.ops, {
       handlers: SYNC_HANDLERS,
       ctx: { storeId, deviceId: device.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, device.id) },
       serverNow,
@@ -121,6 +132,7 @@ app.openapi(
       resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null),
       ...opStore(storeId, device.id, c.get("userId")),
     });
+    if (!results) return c.json(ENDED, 401);
     const now = serverNow.toISOString();
     await updateDevice(device.id, { last_seen_at: now, last_sync_at: now, closed_cleanly: false, quiet_open_min: 0 });
     void afterPush(liveSyncDeps(), { id: device.id, store_id: storeId, name: device.name }, prev, body.ops, results, serverNow);
@@ -187,7 +199,7 @@ app.openapi(
     }
 
     const serverNow = new Date();
-    const results = await runOps(body.ops, {
+    const results = await runOpsOrEnded(body.ops, {
       handlers: SYNC_HANDLERS,
       ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, source.id) },
       serverNow,
@@ -195,6 +207,7 @@ app.openapi(
       resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null, undefined, { rescue: true }),
       ...opStore(storeId, source.id, c.get("userId"), uploaderId),
     });
+    if (!results) return c.json(ENDED, 401);
     const summary = summarize(results);
     const { error: logErr } = await supabaseAdmin.from("pos_rescue_uploads").insert({
       store_id: storeId,
