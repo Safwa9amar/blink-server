@@ -35,6 +35,18 @@ export class SessionEndedError extends Error {
   }
 }
 
+/**
+ * Thrown by a handler for a PASSING condition that is not the operation's fault (a refreshable token, a till that is busy, a rate
+ * limit): runOps releases the claim and answers `retry`, like any thrown error, but it does NOT count towards MAX_HANDLER_ATTEMPTS
+ * (an op can never become handler_failed because of it). Genuine faults (5xx, thrown errors, timeouts) keep counting.
+ */
+export class TransientDeferral extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "TransientDeferral";
+  }
+}
+
 export interface OpIssue {
   kind: string;
   severity: "info" | "review" | "rejected";
@@ -61,7 +73,7 @@ export interface OpResult {
 }
 
 /** Replays one POS API call in-process (see pos-sync-api-call.ts). Resolves with the HTTP status and parsed JSON body; THROWS when it cannot be asked at all. */
-export type ApiCaller = (req: { method: string; path: string; body?: unknown; idempotencyKey?: string }) => Promise<{ status: number; body: unknown }>;
+export type ApiCaller = (req: { method: string; path: string; body?: unknown; idempotencyKey?: string; author?: { staffId: string | null; role: PosStaffRole | null } }) => Promise<{ status: number; body: unknown }>;
 /** What this till's earlier operations stored (status + `result`), by op_id. Only ops of the same store AND device are visible. */
 export type OpResultsLookup = (opIds: string[]) => Promise<Record<string, { status: string; result?: unknown }>>;
 
@@ -69,6 +81,8 @@ export interface OpContext {
   /** Set by the push / rescue routes for the generic `api.call` kind. Absent in unit tests of other handlers. */
   callApi?: ApiCaller;
   opResults?: OpResultsLookup;
+  /** Rescue uploads only: the uploading session's own staff/role. An `api.call` author never exceeds it (null role = the owner). */
+  authorCap?: { staffId: string | null; staffRole: PosStaffRole | null };
   storeId: string;
   deviceId: string;
   /** The staff member who made the operation (null = the owner, or a staff member deleted since). */
@@ -330,7 +344,7 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
         }
         const message = e instanceof Error ? e.message : String(e);
         console.error("[pos sync] handler failed", op.kind, op.op_id, message);
-        if ((op.attempts ?? 0) >= MAX_HANDLER_ATTEMPTS) {
+        if (!(e instanceof TransientDeferral) && (op.attempts ?? 0) >= MAX_HANDLER_ATTEMPTS) {
           // Tried too many times: stop blocking the till's queue behind it and show it to the owner.
           outcome = { status: "rejected", code: "handler_failed", error: message.slice(0, 200) };
         } else {

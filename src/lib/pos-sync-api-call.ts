@@ -50,8 +50,11 @@
 //   other 4xx          -> rejected, code = response.code ?? "http_<status>", error = response.error / message
 //   401 code session_ended -> SessionEndedError: runOps releases the claim and re-throws, the push/rescue answers 401 session_ended
 //                         (exactly what the auth middleware answers a push sent on a dead session); nothing is recorded.
-//   401 (token_expired, stale_token), 408, 423 (till locked), 429, 5xx, thrown error, in-process app missing -> TRANSIENT: this handler THROWS, so runOps releases the claim and
-//                         answers `retry` (nothing recorded); after MAX_HANDLER_ATTEMPTS tries the op is recorded handler_failed.
+//   401 (token_expired, stale_token), 423 (till locked; should not happen: a trusted replay skips the lock), 429 -> DEFERRED: the
+//                         handler throws TransientDeferral: runOps releases the claim and answers `retry` WITHOUT counting an attempt.
+//   408, 5xx, a timeout (IN_PROCESS_TIMEOUT_MS), a thrown error, in-process app missing -> TRANSIENT: this handler THROWS, so runOps
+//                         releases the claim and answers `retry` (nothing recorded); after MAX_HANDLER_ATTEMPTS tries the op is
+//                         recorded handler_failed.
 //   not on the allowlist / bad payload -> rejected api_call_not_allowed / invalid_payload
 //   idempotency: every dispatch carries `Idempotency-Key: <op_id>`. Routes that insert a row with a client-suppliable id
 //     (POST /pos/reports/history, POST /pos/zakat/payments) use it as the row id, so a re-dispatch after a crash returns the same
@@ -60,12 +63,21 @@
 //   placeholder `{{op:<op_id>:<field>}}` (path and every string in body, deep): replaced by the dot-path `field` of the stored
 //     `result` of that earlier op of the SAME till (same store + device); it must be `applied`, else rejected dependency_failed.
 // ─── Trust model ───────────────────────────────────────────────────────────────────────────────────────────────────────────
-//   TWO checks, the stricter wins: (1) the op's recorded author (staff_id, resolved by runOps exactly as for the other kinds) must
-//   be in the allowlist entry's roles; (2) the real route then runs under the TOKEN's session, so its own requirePosRole applies to
-//   whoever is unlocked on the pushing till. Records written by the route are attributed to the token's staff/actor (as an online
-//   call would be), not to the op's author.
+//   The replay is authorised as the OP'S AUTHOR, not as whoever is unlocked on the till at sync time (lib/pos-replay-trust.ts):
+//   (1) the op's recorded author (staff_id, resolved by runOps exactly as for the other kinds; in a rescue upload capped at the
+//       uploader's own role) must be in the allowlist entry's roles;
+//   (2) the in-process request carries a per-process secret plus that author's role / staff id. The auth layer then still verifies
+//       the token, the live session, the store and the stale-token check, but skips the till-lock (423) refusal and evaluates the
+//       route's own requirePosRole and the record attribution (staff_id) against the AUTHOR. Network requests cannot supply these.
+//   Known residue: a till is trusted to say who authored an op (same as every other op kind); see docs / the commit message.
+//   NOT replay-safe, DO NOT SWITCH THE REPAIRS FEATURE ON before docs/pos-offline-repairs-idempotency.md is done: every /pos/repairs*
+//   entry below creates rows without an idempotency key (a re-dispatch after a crash / a slow push / a 5xx after commit duplicates
+//   the ticket, part, note or CASH PAYMENT).
+//   Scope notes: PATCH /merchant/suggestions/:id is scoped by merchant_id (not by the session store), and PATCH /notifications/read-all
+//   marks the owner's whole merchant feed (all stores) as read: both behave exactly as the online POS does today.
 import { env } from "../config/env";
-import { SessionEndedError, type ApiCaller, type OpContext, type OpHandler, type OpOutcome, type OpResultsLookup } from "./pos-sync";
+import { replayHeaders } from "./pos-replay-trust";
+import { SessionEndedError, TransientDeferral, type ApiCaller, type OpContext, type OpHandler, type OpOutcome, type OpResultsLookup } from "./pos-sync";
 import type { PosStaffRole } from "./pos-auth";
 import { supabaseAdmin } from "./supabase";
 
@@ -93,6 +105,9 @@ const goalBody = (b: unknown) => onlyKeys(b, ["weekly_goal"]) && typeof (b as { 
 const suggestionBody = (b: unknown) => onlyKeys(b, ["status"]) && ["new", "applied", "dismissed"].includes((b as { status: string }).status);
 
 export const API_CALL_ALLOWLIST: readonly ApiCallRule[] = [
+  // !!! I3 — the /pos/repairs* entries below are NOT exactly-once (plain inserts through SQL functions that make their own ids):
+  // POST /pos/repairs, /:id/parts, /:id/payments, /pos/repairs/purchases can duplicate on a re-dispatch. The repairs feature is
+  // switched off in the app; it MUST NOT be switched on before the migration in docs/pos-offline-repairs-idempotency.md is applied.
   { method: "POST", pattern: "/pos/repairs", roles: R_REPAIR, why: "open a repair ticket" },
   { method: "PATCH", pattern: "/pos/repairs/:id", roles: R_REPAIR, why: "edit a repair ticket" },
   { method: "POST", pattern: "/pos/repairs/:id/status", roles: R_REPAIR, why: "change a ticket's status" },
@@ -116,6 +131,8 @@ export const API_CALL_ALLOWLIST: readonly ApiCallRule[] = [
   { method: "DELETE", pattern: "/pos/zakat/assessments/:id", roles: R_MANAGER, why: "delete a zakat calculation" },
   { method: "POST", pattern: "/pos/zakat/payments", roles: R_MANAGER, why: "record a zakat payment (record only)" },
   { method: "DELETE", pattern: "/pos/zakat/payments/:id", roles: R_MANAGER, why: "delete a zakat payment record" },
+  // Scope notes (behaviour as online): PATCH /merchant/suggestions/:id is scoped by merchant_id, not by the session store;
+  // PATCH /notifications/read-all marks the whole merchant feed (every store of the owner) as read.
   // Blink merchant endpoints the POS also calls. They accept the POS token (posMerchantAccess "manage": owner or manager, session store only).
   { method: "PATCH", pattern: "/notifications/read-all", roles: R_MANAGER, why: "mark the merchant feed as read", body: noBody },
   { method: "PATCH", pattern: "/notifications/:id/read", roles: R_MANAGER, why: "mark one notification as read", body: noBody },
@@ -127,6 +144,13 @@ const SEGMENT = /^[A-Za-z0-9_-]{1,64}$/;
 const METHODS = new Set<string>(["POST", "PUT", "PATCH", "DELETE"]);
 const MAX_PATH = 300;
 const MAX_BODY_CHARS = 2_000_000;
+/** Placeholders in one op (path + body strings), and how deep the body may nest, checked before anything walks it. */
+export const MAX_PLACEHOLDERS = 50;
+export const MAX_BODY_DEPTH = 32;
+/** An in-process call that takes longer is a transient retry (kept below PROCESSING_STALE_MS so a claim is not taken over while it runs). */
+export const IN_PROCESS_TIMEOUT_MS = 25_000;
+/** trimResult keeps at most this many keys. */
+export const MAX_RESULT_KEYS = 40;
 /** A stored result above this many JSON characters is cut down to its top-level scalars and `id`. */
 export const MAX_RESULT_CHARS = 16 * 1024;
 
@@ -151,19 +175,28 @@ export function matchAllowlist(method: unknown, path: unknown): ApiCallRule | nu
 // ─── placeholders ────────────────────────────────────────────────────────────────────────────────────────────────────────
 const PLACEHOLDER = /\{\{op:([0-9a-fA-F-]{36}):([A-Za-z0-9_.-]{1,100})\}\}/g;
 
-/** Every referenced op id in the path and (deep) in the body's strings. */
+/** The payload itself is unusable (too deep, too many placeholders): a final refusal, never a retry. */
+export class PayloadError extends Error {}
+
+/** Every referenced op id in the path and (deep) in the body's strings. Throws PayloadError past MAX_BODY_DEPTH / MAX_PLACEHOLDERS. */
 export function placeholderOps(path: string, body: unknown): string[] {
   const ids = new Set<string>();
+  let count = 0;
   const scan = (s: string) => {
-    for (const m of s.matchAll(PLACEHOLDER)) ids.add(m[1].toLowerCase());
+    for (const m of s.matchAll(PLACEHOLDER)) {
+      if (++count > MAX_PLACEHOLDERS) throw new PayloadError(`A record can use at most ${MAX_PLACEHOLDERS} placeholders.`);
+      ids.add(m[1].toLowerCase());
+    }
   };
-  const walk = (v: unknown): void => {
+  const walk = (v: unknown, depth: number): void => {
     if (typeof v === "string") scan(v);
-    else if (Array.isArray(v)) v.forEach(walk);
-    else if (v && typeof v === "object") Object.values(v).forEach(walk);
+    else if (Array.isArray(v) || (v && typeof v === "object")) {
+      if (depth >= MAX_BODY_DEPTH) throw new PayloadError("The body is nested too deeply.");
+      for (const x of Array.isArray(v) ? v : Object.values(v as object)) walk(x, depth + 1);
+    }
   };
   scan(path);
-  walk(body);
+  walk(body, 0);
   return [...ids];
 }
 
@@ -218,10 +251,22 @@ export function trimResult(body: unknown): unknown {
   if (size <= MAX_RESULT_CHARS) return body;
   if (!body || typeof body !== "object" || Array.isArray(body)) return { truncated: true };
   const out: Record<string, unknown> = { truncated: true };
-  for (const [k, v] of Object.entries(body)) {
-    if (v === null || ["string", "number", "boolean"].includes(typeof v)) out[k] = typeof v === "string" ? v.slice(0, 500) : v;
-    else if (isPlain(v) && (typeof v.id === "string" || typeof v.id === "number")) out[k] = { id: typeof v.id === "string" ? v.id.slice(0, 500) : v.id }; // `ticket.id` survives
-    else if (/ids?$/i.test(k) && v !== undefined && JSON.stringify(v).length <= 1024) out[k] = v; // `job_id`, `part_ids`, `jobId`…
+  let used = 20;
+  let keys = 0;
+  const keep = (k: string, v: unknown) => {
+    const cost = k.length + (JSON.stringify(v)?.length ?? 4) + 4;
+    if (keys >= MAX_RESULT_KEYS || used + cost > MAX_RESULT_CHARS) return;
+    out[k] = v;
+    keys++;
+    used += cost;
+  };
+  // id-like keys first, so `{{op:..:ticket.id}}` / `job_id` survive however wide the response is
+  const idLike = ([k, v]: [string, unknown]) => /ids?$/i.test(k) || (isPlain(v) && (typeof v.id === "string" || typeof v.id === "number"));
+  const entries = Object.entries(body).sort((a, b) => Number(idLike(b)) - Number(idLike(a)));
+  for (const [k, v] of entries) {
+    if (v === null || ["string", "number", "boolean"].includes(typeof v)) keep(k, typeof v === "string" ? v.slice(0, 500) : v);
+    else if (isPlain(v) && (typeof v.id === "string" || typeof v.id === "number")) keep(k, { id: typeof v.id === "string" ? v.id.slice(0, 500) : v.id }); // `ticket.id` survives
+    else if (/ids?$/i.test(k) && v !== undefined && JSON.stringify(v).length <= 1024) keep(k, v); // `job_id`, `part_ids`, `jobId`…
   }
   return out;
 }
@@ -232,19 +277,36 @@ const messageOf = (body: unknown, status: number): string => {
   return (typeof m === "string" && m ? m : `The server answered ${status}.`).slice(0, 300);
 };
 
-/** 2xx applied; 401/408/429/5xx throw (transient); every other status is a refusal. */
+/** 2xx applied; 401/423/429 throw TransientDeferral (retry, no attempt counted); 408/5xx throw (retry, counted); every other status is a refusal. */
 export function mapResponse(status: number, body: unknown): OpOutcome {
   if (status >= 200 && status < 300) return { status: "applied", result: trimResult(body) };
   const code0 = isPlain(body) && typeof body.code === "string" ? body.code : null;
   // The till's session is over (revoked / expired for good): retrying cannot help. runOps turns this into the push's own 401 session_ended.
   if (status === 401 && code0 === "session_ended") throw new SessionEndedError();
   // Other 401s (token_expired, stale_token: the till refreshes its token) and a locked till (423 till_locked: until a PIN unlocks it) pass.
-  if (status === 401 || status === 408 || status === 423 || status === 429 || status >= 500) throw new Error(`api.call: transient ${status}`);
+  if (status === 401 || status === 423 || status === 429) throw new TransientDeferral(`api.call: deferred ${status}`);
+  if (status === 408 || status >= 500) throw new Error(`api.call: transient ${status}`);
   const code = body && typeof body === "object" && typeof (body as Record<string, unknown>).code === "string" ? ((body as Record<string, unknown>).code as string) : `http_${status}`;
   return { status: "rejected", code, error: messageOf(body, status) };
 }
 
 const reject = (code: string, error: string): OpOutcome => ({ status: "rejected", code, error });
+
+// Authority rank: the owner (null) > manager > repair > cashier.
+const RANK: Record<string, number> = { manager: 3, repair: 2, cashier: 1 };
+const rank = (role: PosStaffRole | null) => (role === null ? 4 : (RANK[role] ?? 0));
+
+/**
+ * The author a replayed call runs as. Normally the op's own (as runOps resolved it). In a rescue upload (ctx.authorCap = the
+ * uploading session) it is the LOWER of the claimed author and the uploader: a rescue file is an unauthenticated artifact, so
+ * `staff_id: null` (the owner) in it never gives more than the uploader has.
+ */
+export function effectiveAuthor(ctx: Pick<OpContext, "staffId" | "staffRole" | "authorCap">): { staffId: string | null; role: PosStaffRole | null } {
+  const claimed = { staffId: ctx.staffId, role: ctx.staffRole };
+  const cap = ctx.authorCap;
+  if (!cap) return claimed;
+  return rank(claimed.role) <= rank(cap.staffRole) ? claimed : { staffId: cap.staffId, role: cap.staffRole };
+}
 
 export const API_CALL_HANDLER: OpHandler = async (ctx: OpContext, payload: unknown) => {
   const p = payload && typeof payload === "object" ? (payload as Record<string, unknown>) : {};
@@ -252,19 +314,30 @@ export const API_CALL_HANDLER: OpHandler = async (ctx: OpContext, payload: unkno
   const method = p.method;
   const rule = matchAllowlist(method, p.path.replace(PLACEHOLDER, "x"));
   if (!rule) return reject("api_call_not_allowed", "This call cannot be replayed offline.");
-  // The op's author must be allowed to make this call (the route checks the token's session on top of this).
-  if (ctx.staffRole !== null && !rule.roles.includes(ctx.staffRole)) return reject("pos_role_denied", `This call needs the owner or a ${rule.roles.join(" | ")}.`);
-  let bodyChars = 0;
+  // The op's author must be allowed to make this call (the route checks the same author again, as the in-process request's principal).
+  const author = effectiveAuthor(ctx);
+  if (author.role !== null && !rule.roles.includes(author.role)) return reject("pos_role_denied", `This call needs the owner or a ${rule.roles.join(" | ")}.`);
+  // Depth and placeholder count first: nothing may recurse over a hostile body (JSON.stringify, the scan and the substitution all do).
+  let refs: string[];
   try {
-    bodyChars = p.body === undefined ? 0 : (JSON.stringify(p.body)?.length ?? 0);
-  } catch {
-    return reject("invalid_payload", "The body is not valid JSON.");
+    refs = placeholderOps(p.path, p.body);
+  } catch (e) {
+    if (e instanceof PayloadError) return reject("invalid_payload", e.message);
+    throw e;
   }
+  const sizeOf = (b: unknown): number | null => {
+    try {
+      return b === undefined ? 0 : (JSON.stringify(b)?.length ?? 0);
+    } catch {
+      return null;
+    }
+  };
+  const bodyChars = sizeOf(p.body);
+  if (bodyChars === null) return reject("invalid_payload", "The body is not valid JSON.");
   if (bodyChars > MAX_BODY_CHARS) return reject("invalid_payload", "The body is too large.");
 
   let finalPath = p.path;
   let body = p.body;
-  const refs = placeholderOps(p.path, p.body);
   if (refs.length) {
     if (refs.includes(ctx.opId.toLowerCase())) return reject("dependency_failed", "A record cannot use its own result.");
     if (!ctx.opResults) throw new Error("api.call: op result lookup not available");
@@ -276,14 +349,18 @@ export const API_CALL_HANDLER: OpHandler = async (ctx: OpContext, payload: unkno
       if (e instanceof DependencyError) return reject("dependency_failed", e.message);
       throw e;
     }
+    // The size limit applies to what is actually sent: a token expands to a stored value, so a small body can grow a lot.
+    const expanded = sizeOf(body);
+    if (expanded === null) return reject("invalid_payload", "The body is not valid JSON.");
+    if (expanded > MAX_BODY_CHARS) return reject("invalid_payload", "The body is too large once the earlier records' values are filled in.");
   }
   // The final path must be a permitted one (a placeholder cannot turn a denied path into a call) and the final author / body rules hold.
   const finalRule = matchAllowlist(method, finalPath);
   if (!finalRule || (finalRule.body && !finalRule.body(body))) return reject("api_call_not_allowed", "This call cannot be replayed offline.");
-  if (ctx.staffRole !== null && !finalRule.roles.includes(ctx.staffRole)) return reject("pos_role_denied", `This call needs the owner or a ${finalRule.roles.join(" | ")}.`);
+  if (author.role !== null && !finalRule.roles.includes(author.role)) return reject("pos_role_denied", `This call needs the owner or a ${finalRule.roles.join(" | ")}.`);
   if (!ctx.callApi) throw new Error("api.call: dispatcher not available");
   // The op id rides along as an idempotency key: create routes that can honour it (see lib/pos-idempotency.ts) never create twice.
-  const res = await ctx.callApi({ method, path: finalPath, body, idempotencyKey: ctx.opId });
+  const res = await ctx.callApi({ method, path: finalPath, body, idempotencyKey: ctx.opId, author });
   return mapResponse(res.status, res.body);
 };
 
@@ -295,26 +372,58 @@ export function registerPosApp(app: { request: (input: string, init?: RequestIni
   posApp = app;
 }
 
-/** An ApiCaller that replays through the registered app with the push request's own Authorization header. */
-export function inProcessCaller(authorization: string | undefined): ApiCaller {
-  return async ({ method, path, body, idempotencyKey }) => {
-    if (!posApp) throw new Error("api.call: app not registered");
+export interface InProcessOptions {
+  timeoutMs?: number;
+  /** Defaults to env.BASE_PATH. */
+  basePath?: string;
+  /** Defaults to the app registered by src/app.ts. */
+  app?: { request: (input: string, init?: RequestInit) => Response | Promise<Response> };
+}
+
+/**
+ * An ApiCaller that replays through the app, in-process, with the push request's own Authorization header plus the trusted-replay
+ * headers (secret + the op author, lib/pos-replay-trust.ts). A call that outlives `timeoutMs` throws (transient, counted): the
+ * route may still finish in the background, which is why replays of non-idempotent routes are documented as I3.
+ */
+export function inProcessCaller(authorization: string | undefined, opts: InProcessOptions = {}): ApiCaller {
+  return async ({ method, path, body, idempotencyKey, author }) => {
+    const target = opts.app ?? posApp;
+    if (!target) throw new Error("api.call: app not registered");
     if (!authorization) throw new Error("api.call: no Authorization header");
-    const res = await posApp.request(`http://pos.internal${env.BASE_PATH}${path}`, {
-      method,
-      headers: { authorization, ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}), ...(body !== undefined ? { "content-type": "application/json" } : {}) },
-      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    if (!author) throw new Error("api.call: no author");
+    const timeoutMs = opts.timeoutMs ?? IN_PROCESS_TIMEOUT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`api.call: no answer within ${timeoutMs} ms`)), timeoutMs);
     });
-    const text = await res.text();
-    let parsed: unknown = null;
-    if (text) {
-      try {
-        parsed = JSON.parse(text);
-      } catch {
-        parsed = { error: text.slice(0, 300) };
+    const call = (async () => {
+      const res = await target.request(`http://pos.internal${opts.basePath ?? env.BASE_PATH}${path}`, {
+        method,
+        headers: {
+          authorization,
+          ...replayHeaders(author),
+          ...(idempotencyKey ? { "idempotency-key": idempotencyKey } : {}),
+          ...(body !== undefined ? { "content-type": "application/json" } : {}),
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+      });
+      const text = await res.text();
+      let parsed: unknown = null;
+      if (text) {
+        try {
+          parsed = JSON.parse(text);
+        } catch {
+          parsed = { error: text.slice(0, 300) };
+        }
       }
+      return { status: res.status, body: parsed };
+    })();
+    call.catch(() => {}); // a call that lost the race must not become an unhandled rejection
+    try {
+      return await Promise.race([call, timeout]);
+    } finally {
+      clearTimeout(timer);
     }
-    return { status: res.status, body: parsed };
   };
 }
 
@@ -330,6 +439,6 @@ export function deviceOpResults(storeId: string, deviceId: string): OpResultsLoo
 }
 
 /** The `api.call` additions to a sync request's OpContext. */
-export function apiCallContext(authorization: string | undefined, storeId: string, deviceId: string): Pick<OpContext, "callApi" | "opResults"> {
-  return { callApi: inProcessCaller(authorization), opResults: deviceOpResults(storeId, deviceId) };
+export function apiCallContext(authorization: string | undefined, storeId: string, deviceId: string, authorCap?: OpContext["authorCap"]): Pick<OpContext, "callApi" | "opResults" | "authorCap"> {
+  return { callApi: inProcessCaller(authorization), opResults: deviceOpResults(storeId, deviceId), ...(authorCap ? { authorCap } : {}) };
 }

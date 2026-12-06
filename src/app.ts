@@ -43,6 +43,7 @@ import appPreferencesRoutes from "./routes/app-preferences";
 import paymentRoutes from "./routes/payments";
 import posRoutes from "./routes/pos";
 import { registerPosApp } from "./lib/pos-sync-api-call";
+import { replayGate } from "./lib/pos-replay-trust";
 import flexyWebhookRoutes from "./routes/flexy-webhook";
 import { metricsMiddleware } from "./middleware/metrics";
 
@@ -58,6 +59,8 @@ export const VERSION =
 const app = new OpenAPIHono().basePath(env.BASE_PATH);
 
 // ─── Global middleware ───────────────────────────────────────────────
+// OUTERMOST: marks a trusted in-process api.call replay (secret check) and strips the internal replay headers from every other request.
+app.use("/*", replayGate);
 app.use("/*", cors());
 app.use("/*", logger());
 // Time every request into the rolling metrics window (Blink Server → Health).

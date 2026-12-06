@@ -33,6 +33,9 @@ import { PosSyncRescueResponse, posSyncRescueBody } from "../../../validators/po
 import { heartbeatPatch, splitStage4 } from "../../../lib/pos-offline-alerts";
 import { afterHeartbeat, afterPush, afterRescueReview, liveSyncDeps, loadPrevDevice, maybeRunOfflineCheck } from "../../../lib/pos-offline-notify";
 
+/** Largest accepted /pos/sync/push body (bytes): see the arithmetic at the route. */
+export const PUSH_MAX_BYTES = 8_000_000;
+
 const app = router();
 
 const tillAgent = (c: { req: { header(n: string): string | undefined } }) =>
@@ -111,6 +114,12 @@ app.openapi(
     operationId: "posSyncPush",
     tags: ["pos"],
     security: bearer,
+    // Largest legitimate push: the POS's own front proxy caps a request at 4.5 MB (see RESCUE_MAX_BYTES), and one api.call body is
+    // capped at 2,000,000 characters (<= 4 MB even at 2 bytes per character) plus the envelope of the other (small) ops. 8 MB
+    // therefore never refuses anything the till can actually send, yet bounds a hostile 50 x 2 MB (100 MB) push.
+    middleware: [
+      bodyLimit({ maxSize: PUSH_MAX_BYTES, onError: (c) => c.json({ error: "This push is too big. Update the POS and try again.", code: "too_large" }, 413) }),
+    ] as const,
     request: { body: { ...json(posSyncPushBody), required: true } },
     responses: { 200: json(PosSyncPushResponse), 400: errorResponses[400], 401: errorResponses[401], 403: errorResponses[403] },
   }),
@@ -201,7 +210,7 @@ app.openapi(
     const serverNow = new Date();
     const results = await runOpsOrEnded(body.ops, {
       handlers: SYNC_HANDLERS,
-      ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, source.id) },
+      ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, source.id, { staffId: staff?.id ?? null, staffRole: staff?.role ?? null }) },
       serverNow,
       deviceNow: rescueDeviceNow(serverNow, body.clock_skew_ms),
       resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null, undefined, { rescue: true }),

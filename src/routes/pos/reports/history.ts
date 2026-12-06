@@ -1,4 +1,5 @@
 import { createOnce, IDEMPOTENCY_CONFLICT, idempotencyKey } from "../../../lib/pos-idempotency";
+import { trustedIdempotencyHeader } from "../../../lib/pos-replay-trust";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, OkSchema, router } from "../../../openapi";
@@ -47,7 +48,7 @@ app.openapi(
     const body = c.req.valid("json");
     // A replayed offline call carries its op id as Idempotency-Key and is saved once: the key becomes the row's id.
     const out = await createOnce({
-      key: idempotencyKey(c.req.header("Idempotency-Key")),
+      key: idempotencyKey(trustedIdempotencyHeader(c)),
       exists: async (id) => {
         const { data } = await supabaseAdmin.from("pos_reports").select("store_id").eq("id", id).maybeSingle();
         return data ? (data.store_id === storeId ? "mine" : "other") : null;

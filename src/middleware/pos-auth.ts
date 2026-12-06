@@ -12,6 +12,8 @@ import {
   type PosContext,
   type PosStaffRole,
 } from "../lib/pos-auth";
+import { supabaseAdmin } from "../lib/supabase";
+import { replayOf, replayStaff, type ReplayAuthor } from "../lib/pos-replay-trust";
 import type { AuthEnv } from "./auth";
 
 /** Verify a POS bearer token and load the principal. Returns the response to send on failure. */
@@ -24,6 +26,31 @@ export async function resolvePosToken(
   if (!claims) return { res: c.json({ error: "Invalid or expired token", code: "token_expired" }, 401) };
   const state = await posPrincipal(claims.sid, claims.sub, claims.store_id);
   if (state === "error") return { res: c.json({ error: "Service temporarily unavailable, please retry" }, 503) };
+  return finishPosToken(c, claims, state);
+}
+
+/** The display name of a replayed op's author (the role and id come from runOps; this only labels the principal). Never throws. */
+async function authorName(storeId: string, author: ReplayAuthor): Promise<string> {
+  if (!author.staffId) return "";
+  try {
+    const { data } = await supabaseAdmin.from("pos_staff").select("name").eq("id", author.staffId).eq("store_id", storeId).maybeSingle();
+    return (data?.name as string | undefined) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+/**
+ * Everything after the session lookup. A TRUSTED in-process replay (lib/pos-replay-trust.ts: per-process secret, checked by the
+ * outermost middleware) skips ONLY the till-lock refusal and carries the op author's staff/role instead of the unlocked staff's.
+ * The token, the live session, the store and the stale-token check apply to it exactly as to any request.
+ */
+export async function finishPosToken(
+  c: Context<AuthEnv>,
+  claims: PosClaims,
+  state: Exclude<Awaited<ReturnType<typeof posPrincipal>>, "error">,
+  nameOf: (storeId: string, author: ReplayAuthor) => Promise<string> = authorName
+): Promise<{ res: Response } | { claims: PosClaims; user: NonNullable<AuthEnv["Variables"]["user"]>; pos: PosContext }> {
   if (!state.ok) {
     return state.reason === "not_merchant"
       ? { res: c.json({ error: "This account is not a merchant", code: "not_merchant" }, 403) }
@@ -33,11 +60,13 @@ export async function resolvePosToken(
   if ((claims.staff_id ?? null) !== state.staffId) {
     return { res: c.json({ error: "Stale POS token, refresh it", code: "stale_token" }, 401) };
   }
-  // Till locked: only the lock screen's endpoints answer until a PIN unlocks it.
-  if (state.locked && !allowedWhileLocked(c.req.path, env.BASE_PATH)) {
+  const replay = replayOf(c);
+  // Till locked: only the lock screen's endpoints answer until a PIN unlocks it (a trusted replay is the author's call, made when they were unlocked).
+  if (state.locked && !replay && !allowedWhileLocked(c.req.path, env.BASE_PATH)) {
     return { res: c.json({ error: "The till is locked, unlock it with a PIN", code: "till_locked" }, 423 as any) };
   }
-  return { claims, user: state.user, pos: { storeId: claims.store_id, sessionId: claims.sid, staff: state.staff } };
+  const staff = replay ? replayStaff(replay, await nameOf(claims.store_id, replay)) : state.staff;
+  return { claims, user: state.user, pos: { storeId: claims.store_id, sessionId: claims.sid, staff } };
 }
 
 /** Bearer = POS access token. Sets c.var.user / userId / pos. */

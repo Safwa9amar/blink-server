@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { runOps, SessionEndedError, type OpContext, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
+import { runOps, SessionEndedError, TransientDeferral, type OpContext, type OpOutcome, type RunDeps, type SyncOp } from "./pos-sync";
 import { API_CALL_ALLOWLIST, API_CALL_HANDLER, MAX_RESULT_CHARS, mapResponse, matchAllowlist, trimResult } from "./pos-sync-api-call";
 import { createOnce, idempotencyKey } from "./pos-idempotency";
 import { SYNC_HANDLERS } from "./pos-sync-handlers";
@@ -118,8 +118,9 @@ describe("api.call outcome mapping", () => {
     assert.deepEqual(out(409, { message: "Conflict" }), { status: "rejected", code: "http_409", error: "Conflict" });
     assert.equal(out(422, null).error, "The server answered 422.");
   });
-  it("401, 408, 429, 5xx are transient (thrown)", () => {
-    for (const s of [401, 408, 429, 500, 502, 503]) assert.throws(() => out(s, { error: "x" }), /transient/);
+  it("401, 423, 429 are deferred (TransientDeferral); 408 and 5xx are transient (thrown, counted)", () => {
+    for (const s of [401, 423, 429]) assert.throws(() => out(s, { error: "x" }), TransientDeferral);
+    for (const s of [408, 500, 502, 503]) assert.throws(() => out(s, { error: "x" }), (e: unknown) => e instanceof Error && !(e instanceof TransientDeferral) && /transient/.test(e.message));
   });
   it("a thrown dispatcher error stays thrown (transient) through the handler", async () => {
     const { c } = ctx();
@@ -138,7 +139,7 @@ describe("api.call outcome mapping", () => {
   });
   it("sends method, path and body unchanged", async () => {
     const { calls } = await run({ method: "PATCH", path: `/pos/repairs/${U1}`, body: { x: [1, { y: "z" }] } });
-    assert.deepEqual(calls, [{ method: "PATCH", path: `/pos/repairs/${U1}`, body: { x: [1, { y: "z" }] }, idempotencyKey: "99999999-9999-4999-8999-999999999999" }]);
+    assert.deepEqual(calls, [{ method: "PATCH", path: `/pos/repairs/${U1}`, body: { x: [1, { y: "z" }] }, idempotencyKey: "99999999-9999-4999-8999-999999999999", author: { staffId: null, role: null } }]);
   });
   it("trims a big result to top-level scalars and id", () => {
     const big = { id: "i", name: "n", count: 3, flag: false, nothing: null, rows: Array.from({ length: 5000 }, (_, k) => ({ k, pad: "x".repeat(20) })), nested: { id: "no" } };
@@ -163,7 +164,7 @@ describe("api.call placeholders", () => {
       { known }
     );
     assert.equal(out.status, "applied");
-    assert.deepEqual({ ...calls[0], idempotencyKey: undefined }, { method: "POST", path: "/pos/repairs/job-1/events", body: { note: "see t-9!", list: [{ ref: "job-1" }], n: 4, keep: 5 }, idempotencyKey: undefined });
+    assert.deepEqual({ ...calls[0], idempotencyKey: undefined, author: undefined }, { method: "POST", path: "/pos/repairs/job-1/events", body: { note: "see t-9!", list: [{ ref: "job-1" }], n: 4, keep: 5 }, idempotencyKey: undefined, author: undefined });
   });
   it("dependency_failed when the op is missing, rejected, in review, or the field is missing / not a scalar", async () => {
     const p = (f: string, id = U1) => ({ method: "POST", path: "/pos/repairs", body: { r: `{{op:${id}:${f}}}` } });
@@ -310,8 +311,8 @@ describe("api.call non-/pos allowlist entries", () => {
 describe("api.call dead session", () => {
   it("401 session_ended throws SessionEndedError; other 401s stay a plain transient error", () => {
     assert.throws(() => mapResponse(401, { error: "POS session ended", code: "session_ended" }), SessionEndedError);
-    for (const code of ["token_expired", "stale_token", undefined]) assert.throws(() => mapResponse(401, { error: "x", code }), (e: unknown) => e instanceof Error && !(e instanceof SessionEndedError) && /transient/.test(e.message));
-    assert.throws(() => mapResponse(423, { code: "till_locked" }), /transient/);
+    for (const code of ["token_expired", "stale_token", undefined]) assert.throws(() => mapResponse(401, { error: "x", code }), (e: unknown) => e instanceof TransientDeferral);
+    assert.throws(() => mapResponse(423, { code: "till_locked" }), TransientDeferral);
   });
   it("runOps releases the claim and re-throws it (the push then answers 401 session_ended), recording nothing", async () => {
     const o: SyncOp = { op_id: U1, seq: 1, kind: "api.call", occurred_at: "2026-12-06T10:00:00.000Z", payload: { method: "POST", path: "/pos/repairs", body: {} } };

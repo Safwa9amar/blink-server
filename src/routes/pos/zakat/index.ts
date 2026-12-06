@@ -15,6 +15,7 @@ import {
   ZAKAT_RATES,
 } from "../../../lib/pos-zakat";
 import { createOnce, IDEMPOTENCY_CONFLICT, idempotencyKey } from "../../../lib/pos-idempotency";
+import { trustedIdempotencyHeader } from "../../../lib/pos-replay-trust";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, IdParam, json, OkSchema, router } from "../../../openapi";
@@ -260,20 +261,25 @@ app.openapi(
   async (c) => {
     const { storeId, staff } = getPos(c);
     const body = c.req.valid("json");
-    if (body.assessment_id) {
-      const { data: a } = await supabaseAdmin.from("pos_zakat_assessments").select("id").eq("id", body.assessment_id).eq("store_id", storeId).maybeSingle();
-      if (!a) return c.json({ error: "Zakat year not found.", code: "assessment_not_found" }, 400);
-    }
+    let assessmentMissing = false;
     // A replayed offline call carries its op id as Idempotency-Key and is recorded once: the key becomes the row's id.
     const out = await createOnce({
-      key: idempotencyKey(c.req.header("Idempotency-Key")),
+      key: idempotencyKey(trustedIdempotencyHeader(c)),
       exists: async (id) => {
         const { data } = await supabaseAdmin.from("pos_zakat_payments").select("store_id").eq("id", id).maybeSingle();
         return data ? (data.store_id === storeId ? "mine" : "other") : null;
       },
       load: async (id) => (await supabaseAdmin.from("pos_zakat_payments").select(PAYMENT_COLS).eq("id", id).eq("store_id", storeId).maybeSingle()).data,
-      insert: async (id) =>
-        supabaseAdmin
+      insert: async (id) => {
+        // Checked only when a row is really about to be written: a replay after the assessment was deleted still finds its payment above.
+        if (body.assessment_id) {
+          const { data: a } = await supabaseAdmin.from("pos_zakat_assessments").select("id").eq("id", body.assessment_id).eq("store_id", storeId).maybeSingle();
+          if (!a) {
+            assessmentMissing = true;
+            return { data: null, error: { message: "Zakat year not found." } };
+          }
+        }
+        return supabaseAdmin
           .from("pos_zakat_payments")
           .insert({
             ...(id ? { id } : {}),
@@ -288,8 +294,10 @@ app.openapi(
             actor_user_id: c.get("userId"),
           })
           .select(PAYMENT_COLS)
-          .single(),
+          .single();
+      },
     });
+    if (out.kind === "error" && assessmentMissing) return c.json({ error: "Zakat year not found.", code: "assessment_not_found" }, 400);
     if (out.kind === "conflict") return c.json(IDEMPOTENCY_CONFLICT, 409 as any);
     if (out.kind === "error") return c.json({ error: out.message || "Could not record the payment." }, 400);
     const data = out.data;
