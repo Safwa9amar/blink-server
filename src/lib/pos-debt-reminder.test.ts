@@ -5,14 +5,19 @@ import { createDailyCap, debtReminderSms, remindedRecently, reminderAmount } fro
 
 describe("debt reminder SMS", () => {
   it("writes the amount the way each language reads it", () => {
-    assert.equal(reminderAmount(11510, "ar"), "11 510,00 دج");
+    assert.equal(reminderAmount(11510, "ar"), "11\u00a0510,00\u00a0دج");
     assert.equal(reminderAmount(11510, "fr"), "11 510,00 DA");
     assert.equal(reminderAmount(1234567.5, "en"), "1,234,567.50 DA");
-    assert.equal(reminderAmount(20, "ar"), "20,00 دج");
+    // Arabic: no ordinary space inside an amount, so a phone cannot wrap or reorder it.
+    assert.equal(reminderAmount(14630, "ar"), "14\u00a0630,00\u00a0دج");
+    assert.equal(/ /.test(reminderAmount(14630, "ar")), false);
+    // French and English stay plain GSM text (one SMS part).
+    assert.equal(/\u00a0/.test(reminderAmount(14630, "fr") + reminderAmount(14630, "en")), false);
+    assert.equal(reminderAmount(20, "ar"), "20,00\u00a0دج");
   });
   it("names the customer, the amount and the shop, in Arabic by default wording", () => {
     const t = debtReminderSms({ name: " hamza ", balance: 750, shop: "Sinta tmtm" }, "ar");
-    assert.equal(t, "مرحبا hamza، نذكّركم بلطف أن المبلغ الباقي عليكم لدى «Sinta tmtm» هو 750,00 دج. شكرا لكم.");
+    assert.equal(t, "مرحبا hamza، نذكّركم بلطف أن المبلغ الباقي عليكم لدى «Sinta tmtm» هو 750,00\u00a0دج. شكرا لكم.");
   });
   it("still reads well without a shop name, in French and English", () => {
     assert.equal(debtReminderSms({ name: "Ali", balance: 100, shop: null }, "fr"), "Bonjour Ali, petit rappel : il vous reste 100,00 DA à régler chez nous. Merci.");

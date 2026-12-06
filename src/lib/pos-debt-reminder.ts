@@ -10,11 +10,22 @@ export const REMINDER_MIN_GAP_MS = 60 * 60 * 1000;
 /** Most reminders one store may send per day from one server process (each one costs an SMS). */
 export const REMINDER_DAILY_CAP = 100;
 
-/** 11510 -> "11 510,00" / "11,510.00": plain digits, no currency symbol the phone may not have. */
+/**
+ * 11510 -> "11 510,00" / "11,510.00": plain digits, no currency symbol the phone may not have.
+ *
+ * Arabic: the thousands gap and the gap before the unit are NO-BREAK spaces. With an ordinary space a phone
+ * wraps the amount over two lines ("14" / "630,00") and, in right-to-left text, shows the two halves in the
+ * wrong order; a no-break space keeps it on one line as one left-to-right number. The Arabic text is a
+ * Unicode SMS already, so this costs nothing. French and English keep ordinary spaces: a no-break space
+ * would turn a one-part GSM text into a two-part Unicode one.
+ */
+const NBSP = "\u00a0";
 export function reminderAmount(amount: number, lang: ReminderLang): string {
   const [int, dec] = (Math.round(amount * 100) / 100).toFixed(2).split(".");
-  const grouped = int.replace(/\B(?=(\d{3})+(?!\d))/g, lang === "en" ? "," : " ");
-  return lang === "en" ? `${grouped}.${dec} DA` : lang === "fr" ? `${grouped},${dec} DA` : `${grouped},${dec} دج`;
+  const group = (sep: string) => int.replace(/\B(?=(\d{3})+(?!\d))/g, sep);
+  if (lang === "en") return `${group(",")}.${dec} DA`;
+  if (lang === "fr") return `${group(" ")},${dec} DA`;
+  return `${group(NBSP)},${dec}${NBSP}دج`;
 }
 
 /** Friendly, short, no technical words: who, how much, at which shop. */
