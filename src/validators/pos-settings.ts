@@ -2,6 +2,20 @@ import { z } from "../openapi";
 
 const text = (max: number) => z.string().trim().max(max);
 
+
+/** Till behaviour keys (VAT, line price edits, shop scale, favourites). All optional and independent. */
+const tillShape = {
+  vat_mode: z.enum(["none", "included"]),
+  vat_rate: z.number().min(0).max(100).refine((n) => Math.abs(n * 100 - Math.round(n * 100)) < 1e-6, "at most 2 decimals"),
+  till_price_edit: z.enum(["managers", "everyone"]),
+  till_max_discount_percent: z.number().int().min(0).max(100),
+  scale_enabled: z.boolean(),
+  scale_prefixes: z.string().trim().regex(/^2\d(,2\d)*$/, "comma-separated 2-digit prefixes between 20 and 29"),
+  scale_value: z.enum(["weight", "price"]),
+  till_favorites: z.array(z.string().uuid()).max(40),
+};
+const TillFields = z.object(tillShape).partial();
+
 /** `stores.pos_settings` — the invoice header/footer printed on receipts and invoices. */
 export const PosSettingsFields = z
   .object({
@@ -15,6 +29,7 @@ export const PosSettingsFields = z
     email: z.string().optional(),
     website: z.string().optional(),
   })
+  .extend(TillFields.shape)
   .openapi("PosSettingsFields");
 
 export const PosSettingsResponse = z
@@ -37,6 +52,7 @@ export const posSettingsBody = z
     website: z.union([z.literal(""), z.string().trim().url().max(200)]),
   })
   .partial()
+  .extend(TillFields.shape)
   .openapi("PosSettingsBody");
 
 const OfflinePair = z.object({ warn_h: z.number(), block_h: z.number() });

@@ -25017,6 +25017,52 @@
           },
           "website": {
             "type": "string"
+          },
+          "vat_mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "included"
+            ]
+          },
+          "vat_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "till_price_edit": {
+            "type": "string",
+            "enum": [
+              "managers",
+              "everyone"
+            ]
+          },
+          "till_max_discount_percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "scale_enabled": {
+            "type": "boolean"
+          },
+          "scale_prefixes": {
+            "type": "string",
+            "pattern": "^2\\d(,2\\d)*$"
+          },
+          "scale_value": {
+            "type": "string",
+            "enum": [
+              "weight",
+              "price"
+            ]
+          },
+          "till_favorites": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 40
           }
         }
       },
@@ -25080,6 +25126,52 @@
                 "format": "uri"
               }
             ]
+          },
+          "vat_mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "included"
+            ]
+          },
+          "vat_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "till_price_edit": {
+            "type": "string",
+            "enum": [
+              "managers",
+              "everyone"
+            ]
+          },
+          "till_max_discount_percent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "scale_enabled": {
+            "type": "boolean"
+          },
+          "scale_prefixes": {
+            "type": "string",
+            "pattern": "^2\\d(,2\\d)*$"
+          },
+          "scale_value": {
+            "type": "string",
+            "enum": [
+              "weight",
+              "price"
+            ]
+          },
+          "till_favorites": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "maxItems": 40
           }
         }
       },

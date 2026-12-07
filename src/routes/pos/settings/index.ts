@@ -5,6 +5,7 @@ import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router } from "../../../openapi";
 import { env } from "../../../config/env";
+import { TILL_SETTING_KEYS, tillFields } from "../../../lib/pos-till-settings";
 import { OFFLINE_LIMIT_BOUNDS, offlineLimits, offlineLimitsError, ownOfflineLimits } from "../../../lib/pos-sync";
 import { PosOfflineSettingsResponse, PosSettingsResponse, posOfflineSettingsBody, posSettingsBody } from "../../../validators/pos-settings";
 
@@ -13,14 +14,14 @@ const app = router();
 const OFFLINE_KEYS = ["offline_warn_h", "offline_block_h"] as const;
 
 /** Invoice fields only: the numeric offline limits live in the same jsonb but are not part of the invoice settings. */
-function invoiceFields(raw: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
+function invoiceFields(raw: unknown): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return out;
   for (const [k, v] of Object.entries(raw)) {
-    if ((OFFLINE_KEYS as readonly string[]).includes(k)) continue;
+    if ((OFFLINE_KEYS as readonly string[]).includes(k) || (TILL_SETTING_KEYS as readonly string[]).includes(k)) continue;
     if (typeof v === "string") out[k] = v;
   }
-  return out;
+  return { ...out, ...tillFields(raw) };
 }
 
 function offlineView(posSettings: unknown) {

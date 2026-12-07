@@ -12,6 +12,10 @@ const productLine = z
     quantity: z.number().min(0.001).max(999_999),
     price: z.number().nonnegative().max(99_999_999),
     title: z.string().max(300).default(""),
+    /** The cashier changed this line's price on purpose: no price_differs review item for it. */
+    manual: z.enum(["discount", "override"]).optional(),
+    /** The unit price before the change. */
+    list_price: z.number().nonnegative().max(99_999_999).optional(),
   })
   .strict();
 const packLine = z
@@ -62,13 +66,31 @@ export interface OfflineSaleResult {
   renumbered?: boolean;
 }
 
-/** A duplicate answer carries the flags stored with the sale, so the issues come out the same as the first time. */
-export function saleOutcome(r: OfflineSaleResult, ctx: { occurredAt: string; serverNow: Date; blockHours: number }): OpOutcome {
+/** Products whose every product line in the sale carries `manual` (a product on one line with and one without still counts as differing). */
+export function manualProductIds(items: readonly object[]): Set<string> {
+  const manual = new Set<string>();
+  const plain = new Set<string>();
+  for (const line of items) {
+    const it = line as { product_id?: unknown; manual?: unknown };
+    if (typeof it.product_id !== "string") continue;
+    (it.manual ? manual : plain).add(it.product_id);
+  }
+  for (const id of plain) manual.delete(id);
+  return manual;
+}
+
+/**
+ * A duplicate answer carries the flags stored with the sale, so the issues come out the same as the first time.
+ * `ctx.manualProductIds` (from the payload, after alias mapping) hides price_diffs of lines the cashier priced on purpose;
+ * the stored flags stay unfiltered, so a replay with the same payload gives the same issues.
+ */
+export function saleOutcome(r: OfflineSaleResult, ctx: { occurredAt: string; serverNow: Date; blockHours: number; manualProductIds?: ReadonlySet<string> }): OpOutcome {
   const result = { sale_id: r.sale_id, receipt_no: r.receipt_no };
 
   const about = { sale_id: r.sale_id, receipt_no: r.receipt_no, final_amount: r.final_amount ?? 0 };
   const issues: OpIssue[] = [];
-  if (r.price_diffs?.length) issues.push({ kind: "price_differs", severity: "review", details: { ...about, lines: r.price_diffs } });
+  const diffs = ctx.manualProductIds?.size ? r.price_diffs?.filter((d) => !ctx.manualProductIds!.has(d.product_id)) : r.price_diffs;
+  if (diffs?.length) issues.push({ kind: "price_differs", severity: "review", details: { ...about, lines: diffs } });
   if (r.missing_products?.length) issues.push({ kind: "product_deleted", severity: "review", details: { ...about, lines: r.missing_products } });
   if (r.over_limit) issues.push({ kind: "credit_limit_passed", severity: "review", details: { ...about, debt: r.debt ?? 0, balance_after: r.balance_after ?? null, credit_limit: r.credit_limit ?? null } });
   if (r.customer_missing) issues.push({ kind: "customer_missing", severity: "review", details: { ...about, debt: r.debt ?? 0 } });

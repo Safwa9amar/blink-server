@@ -4,7 +4,7 @@ import { notifyLowStock } from "./low-stock";
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { storeOfflineLimits, type OfflineLimits, type OpHandler } from "./pos-sync";
 import { CATALOG_SYNC_HANDLERS } from "./pos-sync-catalog-handlers";
-import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
+import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, manualProductIds, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 import { mapSaleProductIds, resolveAlias, resolveAliases } from "./pos-sync-aliases";
 import { MONEY_HANDLERS } from "./pos-sync-money-handlers";
 import { SUPPLIER_SYNC_HANDLERS } from "./pos-sync-supplier-handlers";
@@ -42,6 +42,8 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
     // A due date in the past is fine here: it was in the future when the sale was made.
     const due = p.payment_type === "credit" && p.due_date ? parseDueDateInput(p.due_date) : null;
 
+    // A product made on a till and merged into an existing one is found through its alias (else no stock would move).
+    const items = await mapSaleProductIds(p.items, (ids) => resolveAliases(ctx.storeId, "product", ids));
     const { data, error } = await supabaseAdmin.rpc("pos_complete_sale_offline", {
       p_store_id: ctx.storeId,
       p_staff_id: ctx.staffId,
@@ -50,8 +52,7 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       p_sale_id: p.sale_id,
       p_occurred_at: ctx.occurredAt,
       p_receipt_no: p.receipt_no,
-      // A product made on a till and merged into an existing one is found through its alias (else no stock would move).
-      p_items: await mapSaleProductIds(p.items, (ids) => resolveAliases(ctx.storeId, "product", ids)),
+      p_items: items,
       p_payment_type: p.payment_type,
       // A customer made on a till and merged into an existing one is found through its alias.
       p_customer_id: p.payment_type === "credit" && p.customer_id ? await resolveAlias(ctx.storeId, "customer", p.customer_id) : null,
@@ -67,7 +68,7 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       // Same low-stock alert as the online till; it never throws.
       await notifyLowStock(ctx.storeId, (result.stock_before ?? []).map((s) => ({ productId: s.product_id, before: Number(s.before) })));
     }
-    return saleOutcome(result, { occurredAt: ctx.occurredAt, serverNow: new Date(), blockHours: (await loadStoreOfflineLimits(ctx.storeId)).block_h });
+    return saleOutcome(result, { occurredAt: ctx.occurredAt, serverNow: new Date(), blockHours: (await loadStoreOfflineLimits(ctx.storeId)).block_h, manualProductIds: manualProductIds(items) });
   },
 
   /** Cancel / refund a sale. Queued after its sale.create on the same till, so the sale is always there first. */
