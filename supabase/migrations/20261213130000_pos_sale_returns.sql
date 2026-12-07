@@ -160,7 +160,7 @@ BEGIN
     -- A second return of the same lines lands here: returned_quantity already counts the first one.
     IF rl.qty > round(it.quantity - it.returned_quantity, 3) THEN
       RAISE EXCEPTION 'POS|over_return|You cannot return more than was sold (% left to return of "%").',
-        strip_scale(round(it.quantity - it.returned_quantity, 3)), it.product_title;
+        trim_scale(round(it.quantity - it.returned_quantity, 3)), it.product_title;
     END IF;
 
     v_line_amt := round(round(rl.qty * it.price, 2) * v_ratio, 2);
