@@ -1,15 +1,31 @@
 // Shared helpers for the POS sales routes: the sale view model (receipt, lists).
 import { normalizeSaleUnit } from "../../../lib/pos-catalog";
 import { roundMoney } from "../../../lib/pos-sales";
+import { isMissingReturnsSchema } from "../../../lib/pos-sale-returns-db";
 import { supabaseAdmin } from "../../../lib/supabase";
 import type { POS_CANCEL_REASONS } from "../../../validators/pos-sales";
 
-export const SALE_SELECT = `id, receipt_no, sale_date, total_amount, discount, payment_type, amount_paid, due_date,
+const RETURN_COLUMNS = "id, created_at, staff_name, reason, note, restock, lines, amount, refund_cash, refund_credit";
+
+/** The sale columns; `returned` adds the partial-return columns, `returns` embeds the returns (migration 20261213130000). */
+const saleSelect = (opts: { returned: boolean; returns: boolean }) => `id, receipt_no, sale_date, total_amount, discount, payment_type, amount_paid, due_date,
   customer_id, staff_id, created_at,
-  cancelled_at, cancelled_by_name, cancel_reason, cancel_note, refund_cash, refund_credit,
+  cancelled_at, cancelled_by_name, cancel_reason, cancel_note, refund_cash, refund_credit${opts.returned ? ", returned_amount" : ""},
   customer:pos_customers(id, name, phone),
   staff:pos_staff!staff_id(name),
-  items:pos_sale_items(id, product_id, pack_id, pack_items, product_title, quantity, price, discount, unit_cost, created_at, product:store_products(sale_unit))`;
+  items:pos_sale_items(id, product_id, pack_id, pack_items, product_title, quantity, price, discount, unit_cost${opts.returned ? ", returned_quantity" : ""}, created_at, product:store_products(sale_unit))${opts.returns ? `,
+  returns:pos_sale_returns(${RETURN_COLUMNS})` : ""}`;
+
+/** Works before the returns migration is applied (used by the sale-completing route). */
+export const SALE_SELECT = saleSelect({ returned: false, returns: false });
+/** List shape: + returned_amount / returned_quantity. Fall back to SALE_SELECT on isMissingReturnsSchema. */
+export const SALE_SELECT_RETURNED = saleSelect({ returned: true, returns: false });
+/** Detail shape: + the returns. Fall back to SALE_SELECT on isMissingReturnsSchema. */
+export const SALE_SELECT_WITH_RETURNS = saleSelect({ returned: true, returns: true });
+
+/** The store owner's display name (snapshot on a cancelled sale / a return). */
+export const ownerDisplayName = (u: { first_name?: string | null; last_name?: string | null } | undefined) =>
+  [u?.first_name, u?.last_name].filter(Boolean).join(" ").trim() || "Owner";
 
 const num = (v: unknown) => Number(v ?? 0);
 
@@ -27,6 +43,41 @@ export function toCancellation(row: any) {
     refund_cash: row.refund_cash == null ? null : num(row.refund_cash),
     refund_credit: row.refund_credit == null ? null : num(row.refund_credit),
   };
+}
+
+/** The pos_sale_returns rows of a sale (oldest first); [] when not selected / migration not applied. */
+export function toSaleReturns(rows: unknown) {
+  if (!Array.isArray(rows)) return [];
+  return [...rows]
+    .sort((a: any, b: any) => String(a.created_at).localeCompare(String(b.created_at)))
+    .map((r: any) => ({
+      id: r.id as string,
+      created_at: r.created_at as string,
+      staff_name: (r.staff_name as string | null) ?? null,
+      reason: r.reason as "customer_return" | "wrong_items" | "damaged" | "other",
+      note: (r.note as string | null) ?? null,
+      restock: r.restock !== false,
+      lines: (Array.isArray(r.lines) ? r.lines : []).map((l: any) => ({
+        sale_item_id: String(l.sale_item_id),
+        product_id: (l.product_id as string | null) ?? null,
+        title: String(l.title ?? ""),
+        quantity: num(l.quantity),
+        unit_price: num(l.unit_price),
+        amount: num(l.amount),
+      })),
+      amount: num(r.amount),
+      refund_cash: num(r.refund_cash),
+      refund_credit: num(r.refund_credit),
+    }));
+}
+
+/** One sale of this store with its returns, in the PosSale shape. null when it does not exist. Tolerates the migration not being applied. */
+export async function loadSaleWithReturns(storeId: string, saleId: string) {
+  const run = (select: string) => supabaseAdmin.from("pos_sales").select(select).eq("id", saleId).eq("store_id", storeId).maybeSingle();
+  let { data, error } = await run(SALE_SELECT_WITH_RETURNS);
+  if (error && isMissingReturnsSchema(error)) ({ data, error } = await run(SALE_SELECT));
+  if (error) throw new Error(error.message);
+  return (data as any) ?? null;
 }
 
 /** A pos_sales row (SALE_SELECT) -> the API's PosSale. Cost snapshots only for owner/manager. */
@@ -48,6 +99,7 @@ export function toPosSale(row: any, opts: { showCost: boolean }) {
       price: num(i.price),
       discount: num(i.discount),
       unit_cost: opts.showCost && i.unit_cost != null ? num(i.unit_cost) : null,
+      returned_quantity: num(i.returned_quantity),
     }));
   return {
     id: row.id as string,
@@ -65,6 +117,8 @@ export function toPosSale(row: any, opts: { showCost: boolean }) {
     staff_id: (row.staff_id as string | null) ?? null,
     staff_name: (row.staff?.name as string | undefined) ?? null,
     ...toCancellation(row),
+    returned_amount: num(row.returned_amount),
+    returns: toSaleReturns(row.returns),
     items,
   };
 }

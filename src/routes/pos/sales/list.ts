@@ -1,18 +1,16 @@
 // GET /pos/sales (filters) and GET /pos/sales/{id} (receipt). The finance/reports
 // and customers domains call the list.
+import { isMissingReturnsSchema, saleHasReturns, SALE_HAS_RETURNS_MESSAGE } from "../../../lib/pos-sale-returns-db";
 import { parsePosDbError } from "../../../lib/pos-sales";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router, z } from "../../../openapi";
 import { PosCancelSaleResponse, PosSaleDetailResponse, PosSaleError, PosSaleListResponse, posCancelSaleSchema, posListSalesSchema } from "../../../validators/pos-sales";
 import { canSeeCost, fetchAll } from "../catalog/shared";
-import { loadSaleStore, SALE_SELECT, toPosSale } from "./shared";
+import { loadSaleStore, loadSaleWithReturns, ownerDisplayName, SALE_SELECT, SALE_SELECT_RETURNED, toPosSale } from "./shared";
 
 const app = router();
 
-/** The store owner's display name (snapshot on a cancelled sale). */
-const ownerDisplayName = (u: { first_name?: string | null; last_name?: string | null } | undefined) =>
-  [u?.first_name, u?.last_name].filter(Boolean).join(" ").trim() || "Owner";
 const common = { 401: errorResponses[401], 403: errorResponses[403] } as const;
 
 app.openapi(
@@ -43,8 +41,11 @@ app.openapi(
       return query;
     };
     try {
+      const load = (select: string) =>
+        fetchAll<any>((f, t) => build(select).order("sale_date", { ascending: false }).order("id").range(f, t) as any, q.limit, q.offset);
       const [rows, head] = await Promise.all([
-        fetchAll<any>((f, t) => build(SALE_SELECT).order("sale_date", { ascending: false }).order("id").range(f, t) as any, q.limit, q.offset),
+        // Before the returns migration is applied the new columns do not exist: retry without them (read as 0).
+        load(SALE_SELECT_RETURNED).catch((e) => (isMissingReturnsSchema({ message: e instanceof Error ? e.message : "" }) ? load(SALE_SELECT) : Promise.reject(e))),
         (build("id", { count: "exact", head: true }) as any),
       ]);
       const showCost = canSeeCost(c);
@@ -68,12 +69,7 @@ app.openapi(
   }),
   async (c) => {
     const { storeId, staff } = getPos(c);
-    const { data } = await supabaseAdmin
-      .from("pos_sales")
-      .select(SALE_SELECT)
-      .eq("id", c.req.valid("param").id)
-      .eq("store_id", storeId)
-      .maybeSingle();
+    const data = await loadSaleWithReturns(storeId, c.req.valid("param").id).catch(() => null);
     if (!data || (staff?.role === "cashier" && (data as any).staff_id !== staff.id)) return c.json({ error: "Sale not found" }, 404);
     return c.json({ sale: toPosSale(data, { showCost: canSeeCost(c) }), store: await loadSaleStore(storeId) }, 200);
   }
@@ -97,13 +93,15 @@ app.openapi(
       200: json(PosCancelSaleResponse),
       400: errorResponses[400],
       404: errorResponses[404],
-      409: { description: "The sale is already cancelled", content: { "application/json": { schema: PosSaleError } } },
+      409: { description: "code: already_cancelled | has_returns (some items were already returned: return the rest instead)", content: { "application/json": { schema: PosSaleError } } },
       ...common,
     },
   }),
   async (c) => {
     const { storeId, staff } = getPos(c);
     const body = c.req.valid("json");
+    // Cancelling restocks and refunds the WHOLE sale: after a partial return that would hand some of it back twice.
+    if (await saleHasReturns(storeId, c.req.valid("param").id)) return c.json({ error: SALE_HAS_RETURNS_MESSAGE, code: "has_returns" }, 409);
     const { data, error } = await supabaseAdmin.rpc("pos_cancel_sale", {
       p_store_id: storeId,
       p_sale_id: c.req.valid("param").id,

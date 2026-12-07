@@ -8,6 +8,8 @@ import { SUPPLIER_PULL_TABLES } from "./pos-sync-supplier-pull";
 import { sellablePacks } from "./pos-sellable-packs";
 import type { PosStaffRole } from "./pos-auth";
 import { resolveNames } from "../routes/pos/customers/shared";
+import { toSaleReturns } from "../routes/pos/sales/shared";
+import { isMissingReturnsSchema } from "./pos-sale-returns-db";
 import { supabaseAdmin } from "./supabase";
 
 export const PULL_PAGE = 1000;
@@ -166,9 +168,12 @@ export function tillCustomerSaleRow(s: any, start: Date) {
     cancel_note: (s.cancel_note ?? null) as string | null,
     refund_cash: num(s.refund_cash),
     refund_credit: num(s.refund_credit),
+    // Partial returns (20261213130000): 0 / [] until the migration is applied.
+    returned_amount: num(s.returned_amount),
+    returns: toSaleReturns(s.pos_sale_returns),
     updated_at: s.updated_at as string,
     items: inWindow
-      ? ((s.pos_sale_items ?? []) as any[]).map((i) => ({ id: i.id as string, product_title: i.product_title as string, unit: (i.store_products?.sale_unit ?? "each") as string, quantity: num(i.quantity), price: num(i.price), discount: num(i.discount) }))
+      ? ((s.pos_sale_items ?? []) as any[]).map((i) => ({ id: i.id as string, product_title: i.product_title as string, unit: (i.store_products?.sale_unit ?? "each") as string, quantity: num(i.quantity), returned_quantity: num(i.returned_quantity), price: num(i.price), discount: num(i.discount) }))
       : [],
   };
 }
@@ -195,6 +200,8 @@ function deltaTable(spec: {
   name: string;
   table: string;
   columns: string;
+  /** Columns to retry with when `columns` fails because a migration is not applied yet (new fields then read as 0 / empty). */
+  fallbackColumns?: string;
   /** `false`: deletes of this table are not tracked (its rows are never deleted). */
   tombstones?: false;
   filter?: (q: any) => any;
@@ -204,11 +211,15 @@ function deltaTable(spec: {
     name: spec.name,
     ...(spec.tombstones === false ? {} : { tombstones: spec.table }),
     async load({ storeId, since, after }) {
-      let q: any = supabaseAdmin.from(spec.table).select(spec.columns).eq("store_id", storeId);
-      if (spec.filter) q = spec.filter(q);
-      if (since) q = q.gte("updated_at", since);
-      if (after) q = q.gt("id", after);
-      const { data, error } = await q.order("id").limit(PULL_PAGE);
+      const run = (columns: string) => {
+        let q: any = supabaseAdmin.from(spec.table).select(columns).eq("store_id", storeId);
+        if (spec.filter) q = spec.filter(q);
+        if (since) q = q.gte("updated_at", since);
+        if (after) q = q.gt("id", after);
+        return q.order("id").limit(PULL_PAGE);
+      };
+      let { data, error } = await run(spec.columns);
+      if (error && spec.fallbackColumns && isMissingReturnsSchema(error)) ({ data, error } = await run(spec.fallbackColumns));
       if (error) throw new Error(error.message);
       const rows = data ?? [];
       return spec.map ? spec.map(rows) : rows;
@@ -289,7 +300,10 @@ export const PULL_TABLES: PullTable[] = [
     name: "customerSales",
     table: "pos_sales",
     tombstones: false,
+    // A sale changed by a partial return is picked up like any change: pos_return_sale_items bumps pos_sales.updated_at.
     columns:
+      "id, customer_id, receipt_no, sale_date, payment_type, total_amount, discount, amount_paid, due_date, cancelled_at, cancelled_by_name, cancel_reason, cancel_note, refund_cash, refund_credit, returned_amount, updated_at, pos_sale_items(id, product_title, quantity, returned_quantity, price, discount, store_products(sale_unit)), pos_sale_returns(id, created_at, staff_name, reason, note, restock, lines, amount, refund_cash, refund_credit)",
+    fallbackColumns:
       "id, customer_id, receipt_no, sale_date, payment_type, total_amount, discount, amount_paid, due_date, cancelled_at, cancelled_by_name, cancel_reason, cancel_note, refund_cash, refund_credit, updated_at, pos_sale_items(id, product_title, quantity, price, discount, store_products(sale_unit))",
     filter: (q) => q.not("customer_id", "is", null).or(`payment_type.eq.credit,sale_date.gte."${windowStart().toISOString()}"`),
     map: (rows) => {
