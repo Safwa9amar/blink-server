@@ -12,6 +12,12 @@ describe("pos till settings", () => {
     assert.deepEqual(tillFields(null), {});
     assert.deepEqual(tillFields([]), {});
   });
+  it("till_require_session is a boolean key, returned and accepted", () => {
+    assert.deepEqual(tillFields({ till_require_session: true }), { till_require_session: true });
+    assert.deepEqual(tillFields({ till_require_session: "yes" }), {});
+    assert.ok(posSettingsBody.safeParse({ till_require_session: false }).success);
+    assert.ok(!posSettingsBody.safeParse({ till_require_session: "yes" }).success);
+  });
   it("the PUT body accepts the new keys with their limits", () => {
     const ok = { vat_mode: "included", vat_rate: 19.25, till_price_edit: "everyone", till_max_discount_percent: 0, scale_enabled: true, scale_prefixes: "20,29", scale_value: "price", till_favorites: [U] };
     assert.ok(posSettingsBody.safeParse(ok).success);

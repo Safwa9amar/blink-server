@@ -16514,6 +16514,461 @@
           }
         }
       },
+      "PosCashSessionResponse": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/PosCashSession"
+          }
+        },
+        "required": [
+          "session"
+        ]
+      },
+      "PosCashSession": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "opened_at": {
+            "type": "string"
+          },
+          "opened_by_staff_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "opened_by_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "opening_float": {
+            "type": "number"
+          },
+          "open_note": {
+            "type": "string",
+            "nullable": true
+          },
+          "closed_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "closed_by_staff_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "closed_by_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "counted_cash": {
+            "type": "number",
+            "nullable": true
+          },
+          "expected_cash": {
+            "type": "number",
+            "nullable": true
+          },
+          "difference": {
+            "type": "number",
+            "nullable": true
+          },
+          "summary": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "number"
+            }
+          },
+          "close_note": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "device_id",
+          "opened_at",
+          "opened_by_staff_id",
+          "opened_by_name",
+          "opening_float",
+          "open_note",
+          "closed_at",
+          "closed_by_staff_id",
+          "closed_by_name",
+          "counted_cash",
+          "expected_cash",
+          "difference",
+          "summary",
+          "close_note"
+        ]
+      },
+      "PosCashError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "session": {
+            "$ref": "#/components/schemas/PosCashSession"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "PosCashOpenBody": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "device_id": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "opened_at": {
+            "type": "string",
+            "example": "2026-12-13T08:00:00.000Z"
+          },
+          "opening_float": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "id",
+          "opened_at",
+          "opening_float"
+        ]
+      },
+      "PosCashCloseBody": {
+        "type": "object",
+        "properties": {
+          "closed_at": {
+            "type": "string",
+            "example": "2026-12-13T08:00:00.000Z"
+          },
+          "counted_cash": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "expected_cash": {
+            "type": "number",
+            "minimum": -9999999999,
+            "maximum": 9999999999
+          },
+          "summary": {
+            "$ref": "#/components/schemas/PosCashSummary"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "closed_at",
+          "counted_cash",
+          "expected_cash",
+          "summary"
+        ]
+      },
+      "PosCashSummary": {
+        "type": "object",
+        "properties": {
+          "opening_float": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "cash_sales": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "cash_sales_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "credit_deposits": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "debt_payments": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "cash_in": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "cash_out": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "refunds_cash": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "card_sales": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "credit_sales": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 9999999999
+          },
+          "sales_count": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "expected_cash": {
+            "type": "number",
+            "minimum": -9999999999,
+            "maximum": 9999999999
+          }
+        },
+        "required": [
+          "opening_float",
+          "cash_sales",
+          "cash_sales_count",
+          "credit_deposits",
+          "debt_payments",
+          "cash_in",
+          "cash_out",
+          "refunds_cash",
+          "card_sales",
+          "credit_sales",
+          "sales_count",
+          "expected_cash"
+        ]
+      },
+      "PosCashCurrent": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PosCashSession"
+              },
+              {
+                "nullable": true
+              }
+            ]
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosCashMovement"
+            }
+          }
+        },
+        "required": [
+          "session",
+          "movements"
+        ]
+      },
+      "PosCashMovement": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ]
+          },
+          "amount": {
+            "type": "number"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "change",
+              "supplier",
+              "expense",
+              "bank",
+              "owner",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "staff_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "staff_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_at": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "kind",
+          "amount",
+          "reason",
+          "note",
+          "staff_id",
+          "staff_name",
+          "created_at"
+        ]
+      },
+      "PosCashSessionList": {
+        "type": "object",
+        "properties": {
+          "sessions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosCashSessionListItem"
+            }
+          }
+        },
+        "required": [
+          "sessions"
+        ]
+      },
+      "PosCashSessionListItem": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PosCashSession"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "cash_in": {
+                "type": "number"
+              },
+              "cash_out": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "cash_in",
+              "cash_out"
+            ]
+          }
+        ]
+      },
+      "PosCashSessionDetail": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/PosCashSession"
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosCashMovement"
+            }
+          }
+        },
+        "required": [
+          "session",
+          "movements"
+        ]
+      },
+      "PosCashMovementResponse": {
+        "type": "object",
+        "properties": {
+          "movement": {
+            "$ref": "#/components/schemas/PosCashMovement"
+          }
+        },
+        "required": [
+          "movement"
+        ]
+      },
+      "PosCashMovementBody": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "session_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "in",
+              "out"
+            ]
+          },
+          "amount": {
+            "type": "number",
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 9999999999
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "change",
+              "supplier",
+              "expense",
+              "bank",
+              "owner",
+              "other"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "created_at": {
+            "type": "string",
+            "example": "2026-12-13T08:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "session_id",
+          "kind",
+          "amount",
+          "reason",
+          "created_at"
+        ]
+      },
       "PosProductListResponse": {
         "type": "object",
         "properties": {
@@ -25063,6 +25518,9 @@
               "format": "uuid"
             },
             "maxItems": 40
+          },
+          "till_require_session": {
+            "type": "boolean"
           }
         }
       },
@@ -25172,6 +25630,9 @@
               "format": "uuid"
             },
             "maxItems": 40
+          },
+          "till_require_session": {
+            "type": "boolean"
           }
         }
       },
@@ -48525,6 +48986,520 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/cash/sessions": {
+      "post": {
+        "operationId": "posOpenCashSession",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosCashOpenBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The same session id again: the stored session, unchanged",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashSessionResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "session_open: another session is already open on this till (it is returned)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "not_ready: the cash tables are not created yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "operationId": "posListCashSessions",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 30
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-13T08:00:00.000Z"
+            },
+            "required": false,
+            "name": "before",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashSessionList"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/cash/sessions/{id}/close": {
+      "post": {
+        "operationId": "posCloseCashSession",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosCashCloseBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The closed session (already closed: the stored one, unchanged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashSessionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "session_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "not_ready: the cash tables are not created yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/cash/sessions/current": {
+      "get": {
+        "operationId": "posGetCurrentCashSession",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "required": false,
+            "name": "device_id",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashCurrent"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/cash/sessions/{id}": {
+      "get": {
+        "operationId": "posGetCashSession",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashSessionDetail"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "session_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/cash/movements": {
+      "post": {
+        "operationId": "posCreateCashMovement",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosCashMovementBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The same movement id again: the stored movement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashMovementResponse"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashMovementResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "session_not_found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "session_closed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashError"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "not_ready: the cash tables are not created yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosCashError"
                 }
               }
             }

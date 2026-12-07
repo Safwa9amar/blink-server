@@ -12,6 +12,7 @@ const KEYS = {
   scale_prefixes: z.string().regex(/^2\d(,2\d)*$/),
   scale_value: z.enum(["weight", "price"]),
   till_favorites: z.array(uuid).max(40),
+  till_require_session: z.boolean(),
 } as const;
 
 export const TILL_SETTING_KEYS = Object.keys(KEYS) as (keyof typeof KEYS)[];

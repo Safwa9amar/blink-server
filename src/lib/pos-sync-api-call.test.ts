@@ -47,7 +47,19 @@ describe("api.call allowlist", () => {
       ["PUT", "/pos/settings/offline"],
       ["DELETE", `/pos/reports/history/${U1}`],
       ["POST", "/pos/zakat/payments"],
+      ["POST", "/pos/cash/sessions"],
+      ["POST", `/pos/cash/sessions/${U1}/close`],
+      ["POST", "/pos/cash/movements"],
     ] as const) assert.ok(matchAllowlist(m, p), `${m} ${p}`);
+  });
+  it("the cash drawer writes are for owner, manager and cashier, never repair; its reads are not replayable", () => {
+    for (const p of ["/pos/cash/sessions", `/pos/cash/sessions/${U1}/close`, "/pos/cash/movements"]) {
+      const r = matchAllowlist("POST", p)!;
+      assert.deepEqual([...r.roles], ["manager", "cashier"]);
+    }
+    assert.equal(matchAllowlist("GET", "/pos/cash/sessions"), null);
+    assert.equal(matchAllowlist("DELETE", `/pos/cash/sessions/${U1}`), null);
+    assert.equal(matchAllowlist("POST", "/pos/cash/sessions/current"), null);
   });
   it("every rule matches its own example and has a reason", () => {
     for (const r of API_CALL_ALLOWLIST) {
@@ -372,6 +384,14 @@ describe("api.call idempotency", () => {
   it("every dispatch carries the op id as idempotency key", async () => {
     const { calls } = await run({ method: "POST", path: "/pos/zakat/payments", body: { amount: 5 } });
     assert.equal((calls[0] as any).idempotencyKey, "99999999-9999-4999-8999-999999999999");
+  });
+  it("a replayed cash call is dispatched like any other: once per op, with the op id as key", async () => {
+    const body = { id: U1, device_id: null, opened_at: "2026-12-13T08:00:00.000Z", opening_float: 5000 };
+    const { out, calls } = await run({ method: "POST", path: "/pos/cash/sessions", body });
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0].body, body);
+    assert.equal((calls[0] as any).idempotencyKey, "99999999-9999-4999-8999-999999999999");
+    assert.ok(out);
   });
   it("idempotencyKey accepts only a uuid", () => {
     assert.equal(idempotencyKey(U1.toUpperCase()), U1);

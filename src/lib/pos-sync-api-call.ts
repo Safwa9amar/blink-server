@@ -17,6 +17,8 @@
 //   reports   POST /pos/reports/history, DELETE /pos/reports/history/:id            saving / deleting an already-generated report
 //   zakat     PUT /pos/zakat/settings, POST|DELETE /pos/zakat/assessments[/:id], POST|DELETE /pos/zakat/payments[/:id]
 //             records only ("Blink never moves the money")
+//   cash      POST /pos/cash/sessions, POST /pos/cash/sessions/:id/close, POST /pos/cash/movements   drawer open / close / cash in-out
+//             (ids chosen by the till: the same call twice stores one row)
 //   merchant  PATCH /notifications/read-all, PATCH /notifications/:id/read           (no body)
 //             PATCH /merchant/suggestions/:id            body exactly { status: new|applied|dismissed }
 //             PATCH /merchant/stores/:id                 body exactly { weekly_goal: number >= 0 } (the store's general update
@@ -84,6 +86,7 @@ import { supabaseAdmin } from "./supabase";
 type Method = "POST" | "PUT" | "PATCH" | "DELETE";
 const R_REPAIR: readonly PosStaffRole[] = ["manager", "repair"];
 const R_MANAGER: readonly PosStaffRole[] = ["manager"];
+const R_CASH: readonly PosStaffRole[] = ["manager", "cashier"];
 
 export interface ApiCallRule {
   method: Method;
@@ -131,6 +134,11 @@ export const API_CALL_ALLOWLIST: readonly ApiCallRule[] = [
   { method: "DELETE", pattern: "/pos/zakat/assessments/:id", roles: R_MANAGER, why: "delete a zakat calculation" },
   { method: "POST", pattern: "/pos/zakat/payments", roles: R_MANAGER, why: "record a zakat payment (record only)" },
   { method: "DELETE", pattern: "/pos/zakat/payments/:id", roles: R_MANAGER, why: "delete a zakat payment record" },
+  // Cash drawer (20261213120000_pos_cash_sessions.sql): every id comes from the till (insert by that id; the same id again answers with the
+  // stored row; closing only updates an open session), so a re-dispatch after a crash creates nothing twice.
+  { method: "POST", pattern: "/pos/cash/sessions", roles: R_CASH, why: "open the cash drawer (idempotent: the till chooses the id)" },
+  { method: "POST", pattern: "/pos/cash/sessions/:id/close", roles: R_CASH, why: "close the cash drawer (a second close changes nothing)" },
+  { method: "POST", pattern: "/pos/cash/movements", roles: R_CASH, why: "cash in / out of the drawer (idempotent: the till chooses the id)" },
   // Scope notes (behaviour as online): PATCH /merchant/suggestions/:id is scoped by merchant_id, not by the session store;
   // PATCH /notifications/read-all marks the whole merchant feed (every store of the owner) as read.
   // Blink merchant endpoints the POS also calls. They accept the POS token (posMerchantAccess "manage": owner or manager, session store only).
