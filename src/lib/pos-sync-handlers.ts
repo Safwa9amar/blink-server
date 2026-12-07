@@ -1,6 +1,7 @@
 // Blink POS offline sync — one handler per operation kind, each calling the same code as its online endpoint.
 import { env } from "../config/env";
 import { notifyLowStock } from "./low-stock";
+import { SALE_HAS_RETURNS_MESSAGE, saleHasReturns } from "./pos-sale-returns-db";
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { storeOfflineLimits, type OfflineLimits, type OpHandler } from "./pos-sync";
 import { CATALOG_SYNC_HANDLERS } from "./pos-sync-catalog-handlers";
@@ -79,6 +80,8 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
     const parsed = saleCancelPayload.safeParse(payload);
     if (!parsed.success) return { status: "rejected", code: "invalid_payload", error: parsed.error.issues[0]?.message ?? "Invalid cancel." };
     const p = parsed.data;
+    // After a partial return a whole-sale cancel would refund the returned items a second time.
+    if (await saleHasReturns(ctx.storeId, p.sale_id)) return { status: "rejected", code: "has_returns", error: SALE_HAS_RETURNS_MESSAGE };
     const { data, error } = await supabaseAdmin.rpc("pos_cancel_sale", {
       p_store_id: ctx.storeId,
       p_sale_id: p.sale_id,

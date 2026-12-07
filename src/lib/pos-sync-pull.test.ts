@@ -100,9 +100,27 @@ describe("daily-money rows", () => {
       pos_sale_items: [{ id: "i1", product_title: "Rice", quantity: "2.500", price: "40", discount: "0", store_products: { sale_unit: "kg" } }],
     });
     const recent = tillCustomerSaleRow(sale("2026-12-01T10:00:00Z"), start);
-    assert.deepEqual(recent.items, [{ id: "i1", product_title: "Rice", unit: "kg", quantity: 2.5, price: 40, discount: 0 }]);
+    assert.deepEqual(recent.items, [{ id: "i1", product_title: "Rice", unit: "kg", quantity: 2.5, returned_quantity: 0, price: 40, discount: 0 }]);
     assert.equal(recent.total_amount, 100);
+    // Rows from before the returns migration carry no return fields: they read as 0 / empty.
+    assert.equal(recent.returned_amount, 0);
+    assert.deepEqual(recent.returns, []);
     assert.deepEqual(tillCustomerSaleRow(sale("2026-06-01T10:00:00Z"), start).items, []);
+  });
+
+  it("gives the till the partial returns of a sale", () => {
+    const row = tillCustomerSaleRow(
+      {
+        id: "s1", customer_id: "c1", receipt_no: "R1", sale_date: "2026-12-01T10:00:00Z", payment_type: "credit", total_amount: "100", discount: "0", amount_paid: "20", due_date: null,
+        cancelled_at: null, refund_cash: null, refund_credit: null, returned_amount: "30.00", updated_at: "u",
+        pos_sale_items: [{ id: "i1", product_title: "Rice", quantity: "10", returned_quantity: "3.000", price: "10", discount: "0", store_products: { sale_unit: "kg" } }],
+        pos_sale_returns: [{ id: "r1", created_at: "2026-12-02T10:00:00Z", staff_name: "Amine", reason: "damaged", note: null, restock: false, lines: [{ sale_item_id: "i1", product_id: "p1", title: "Rice", quantity: "3", unit_price: "10", amount: "30" }], amount: "30", refund_cash: "0", refund_credit: "30" }],
+      },
+      new Date("2026-10-01T00:00:00Z")
+    );
+    assert.equal(row.returned_amount, 30);
+    assert.equal(row.items[0].returned_quantity, 3);
+    assert.deepEqual(row.returns, [{ id: "r1", created_at: "2026-12-02T10:00:00Z", staff_name: "Amine", reason: "damaged", note: null, restock: false, lines: [{ sale_item_id: "i1", product_id: "p1", title: "Rice", quantity: 3, unit_price: 10, amount: 30 }], amount: 30, refund_cash: 0, refund_credit: 30 }]);
   });
 
   it("gives the till a repair with its numbers as numbers", () => {
