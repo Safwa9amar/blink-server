@@ -191,7 +191,7 @@ export const listAppTextReleases = defineTool({
 
 // ───────────────────────── app text: writes ─────────────────────────
 
-const staleMsg = "Someone changed this text meanwhile. Run the dry-run again.";
+const staleMsg = "Someone changed this text meanwhile. Preview it again.";
 
 export const setAppTextDraft = defineWriteTool({
   name: "set_app_text_draft",
@@ -267,7 +267,7 @@ const expectedVersionField = z
   .int()
   .min(0)
   .optional()
-  .describe("live_version from the dry-run; the call fails if another release landed meanwhile.");
+  .describe("Optional, usually omitted: confirming already refuses if another release landed after the preview.");
 
 export const publishAppTextTool = defineWriteTool({
   name: "publish_app_text",
@@ -283,7 +283,7 @@ export const publishAppTextTool = defineWriteTool({
   preview: async (a) => {
     const { live, changes, catalog, overrides } = await loadPending();
     if (a.expected_version !== undefined && a.expected_version !== live.version) {
-      throw new Error(`Another release was published meanwhile (live is v${live.version}). Run the dry-run again.`);
+      throw new Error(`Another release was published meanwhile (live is v${live.version}). Preview it again.`);
     }
     const problems = publishProblems(catalog, overrides);
     if (problems.length) {
@@ -313,7 +313,7 @@ export const publishAppTextTool = defineWriteTool({
       note: `${a.note ?? a.reason} (via MCP)`.slice(0, 500),
       actorId: ctx.user.id,
     });
-    if (out.kind === "stale") throw new Error("Another release was published meanwhile. Run the dry-run again.");
+    if (out.kind === "stale") throw new Error("Another release was published meanwhile. Preview it again.");
     if (out.kind === "nothing") throw new Error("Nothing to publish.");
     if (out.kind === "invalid") throw new Error(`${out.problems.length} draft(s) break a rule, e.g. ${out.problems[0].key}: ${problemMessage(out.problems[0].problem)}`);
     return { data: { version: out.version, previous_version: liveVersion }, rowCount: 1 };
@@ -334,7 +334,7 @@ export const restoreAppTextReleaseTool = defineWriteTool({
   preview: async (a) => {
     const live = await readLiveRelease();
     if (a.expected_version !== undefined && a.expected_version !== live.version) {
-      throw new Error(`Another release was published meanwhile (live is v${live.version}). Run the dry-run again.`);
+      throw new Error(`Another release was published meanwhile (live is v${live.version}). Preview it again.`);
     }
     if (a.version === live.version) throw new Error("That release is already live.");
     const { data, error } = await supabaseAdmin.from("app_text_releases").select("version, entries").eq("version", a.version).maybeSingle();
@@ -354,7 +354,7 @@ export const restoreAppTextReleaseTool = defineWriteTool({
   apply: async (a, ctx, pv) => {
     const liveVersion = (pv.current as { live_version: number }).live_version;
     const out = await restoreAppTextRelease({ version: a.version, expectedVersion: liveVersion, actorId: ctx.user.id });
-    if (out.kind === "stale") throw new Error("Another release was published meanwhile. Run the dry-run again.");
+    if (out.kind === "stale") throw new Error("Another release was published meanwhile. Preview it again.");
     if (out.kind === "not_found") throw new Error("Release not found.");
     return { data: { version: out.version, restored_from: a.version, previous_version: liveVersion }, rowCount: 1 };
   },

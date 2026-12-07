@@ -40,6 +40,7 @@ test("every tool converts to an object JSON Schema (super_admin sees all)", () =
     if (def.write) {
       const props = p.properties as Record<string, unknown>;
       assert.ok(!("confirm" in props) && !("confirm_token" in props), `${def.name}: the model never sees confirm`);
+      assert.ok(!Object.keys(props).some((k) => k.startsWith("expected_")), `${def.name}: no optional staleness guards for the model`);
       assert.ok("reason" in props, def.name);
       assert.ok(t.function.description!.includes("PROPOSES") && !t.function.description!.includes("confirm=true"), def.name);
     }

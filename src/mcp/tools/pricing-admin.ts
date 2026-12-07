@@ -78,6 +78,14 @@ const orThrow = (r: { ok: boolean; body?: Record<string, unknown> }): void => {
   if (!r.ok) throw new Error(failMessage(r.body ?? {}));
 };
 
+const EXPECTED_UPDATED_AT_HINT = "Optional, usually omitted: confirming already refuses if the row changed after the preview";
+
+/** The row's updated_at the confirmed preview showed: the write is conditional on it. */
+export const shownUpdatedAt = (pv: Record<string, unknown>): string | undefined => {
+  const at = (pv.current as { updated_at?: unknown } | undefined)?.updated_at;
+  return typeof at === "string" && at ? at : undefined;
+};
+
 const latField = z.number().min(-90).max(90);
 const lngField = z.number().min(-180).max(180);
 const pointField = z.object({ lat: latField, lng: lngField });
@@ -414,7 +422,7 @@ export const updatePricingDefault = defineWriteTool({
   input: {
     key: z.enum(PRICING_KEYS),
     value: z.record(z.string(), z.unknown()).describe("The FULL new value object for the key (see get_pricing_config / get_fare_config for the shape)"),
-    expected_updated_at: z.string().optional().describe("Row updated_at you read; rejects if someone changed it since"),
+    expected_updated_at: z.string().optional().describe(EXPECTED_UPDATED_AT_HINT),
     ...sampleFields,
   },
   preview: async (a) => {
@@ -448,8 +456,8 @@ export const updatePricingDefault = defineWriteTool({
       ],
     };
   },
-  apply: async (a, ctx) => {
-    const r = await saveDefault(a.key as PricingKey, a.value, ctx.user.id, a.expected_updated_at);
+  apply: async (a, ctx, pv) => {
+    const r = await saveDefault(a.key as PricingKey, a.value, ctx.user.id, a.expected_updated_at ?? shownUpdatedAt(pv));
     orThrow(r);
     const saved = (r as any).saved;
     return { data: { key: saved.key, value: saved.value, updated_at: saved.updated_at }, rowCount: 1 };
@@ -571,7 +579,7 @@ export const updatePricingZone = defineWriteTool({
     name: z.string().trim().min(1).max(80).optional(),
     priority: z.number().int().min(0).max(1000).optional().describe("Higher wins where zones overlap"),
     note: z.string().max(500).nullable().optional(),
-    expected_updated_at: z.string().optional(),
+    expected_updated_at: z.string().optional().describe(EXPECTED_UPDATED_AT_HINT),
     ...sampleFields,
   },
   preview: async (a) => {
@@ -605,8 +613,8 @@ export const updatePricingZone = defineWriteTool({
       ],
     };
   },
-  apply: async (a, ctx) => {
-    const r = await saveZonePatchForTool(a, ctx.user.id);
+  apply: async (a, ctx, pv) => {
+    const r = await saveZonePatchForTool({ ...a, expected_updated_at: a.expected_updated_at ?? shownUpdatedAt(pv) }, ctx.user.id);
     return { data: { zone_id: r.id, name: r.name, tier: r.tier, priority: r.priority, note: r.note, updated_at: r.updated_at }, rowCount: 1 };
   },
 });
@@ -673,7 +681,7 @@ export const updateVehicleClass = defineWriteTool({
     exclusive: z.boolean().optional(),
     sort_order: z.number().int().min(0).max(1000).optional(),
     note: z.string().max(500).nullable().optional(),
-    expected_updated_at: z.string().optional(),
+    expected_updated_at: z.string().optional().describe(EXPECTED_UPDATED_AT_HINT),
     ...sampleFields,
   },
   preview: async (a) => {
@@ -711,10 +719,18 @@ export const updateVehicleClass = defineWriteTool({
       ],
     };
   },
-  apply: async (a, ctx) => {
+  apply: async (a, ctx, pv) => {
     const r = await saveClassPatch(
       a.code,
-      { enabled: a.enabled, names: a.names, services: a.services, exclusive: a.exclusive, sort_order: a.sort_order, note: a.note, expected_updated_at: a.expected_updated_at },
+      {
+        enabled: a.enabled,
+        names: a.names,
+        services: a.services,
+        exclusive: a.exclusive,
+        sort_order: a.sort_order,
+        note: a.note,
+        expected_updated_at: a.expected_updated_at ?? shownUpdatedAt(pv),
+      },
       ctx.user.id
     );
     orThrow(r);

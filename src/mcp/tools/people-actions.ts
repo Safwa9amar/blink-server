@@ -60,7 +60,7 @@ async function loadRider(userId: string) {
 
 const outcomeMessage: Record<string, string> = {
   not_found: "Not found",
-  stale: "The rider replaced this document since the dry-run; re-read it and review again",
+  stale: "The rider replaced this document since the preview; review it again",
   not_uploaded: "That document is not uploaded",
   not_required: "A requested document is not required for this vehicle type",
   conflict: "The documents changed concurrently, please retry",
@@ -73,7 +73,7 @@ export const reviewRiderDocumentTool = defineWriteTool({
   name: "review_rider_document",
   title: "Verify or reject a rider document",
   description:
-    "Verify or reject one rider document (same as the dashboard). A rejection needs a note, notifies the rider and, if they were approved, takes them offline and releases their booked jobs. Pass expected_uploaded_at from the dry-run.",
+    "Verify or reject one rider document (same as the dashboard). A rejection needs a note, notifies the rider and, if they were approved, takes them offline and releases their booked jobs.",
   roles: [...PEOPLE],
   destructive: true,
   idempotent: false,
@@ -82,7 +82,7 @@ export const reviewRiderDocumentTool = defineWriteTool({
     document: z.enum(RIDER_DOCUMENT_KEYS),
     status: z.enum(["verified", "rejected"]),
     note: z.string().trim().max(NOTE_MAX).optional().describe("Shown to the rider; required when rejecting"),
-    expected_uploaded_at: z.string().max(40).optional().describe("uploaded_at from the dry-run: refuses if the rider replaced the file since"),
+    expected_uploaded_at: z.string().max(40).optional().describe("Optional, usually omitted: confirming already refuses if the rider replaced the file shown in the preview"),
   },
   preview: async (a, ctx) => {
     const current = await loadRider(a.user_id);

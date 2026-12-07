@@ -71,14 +71,14 @@ export async function smsUsers(
 ): Promise<SmsResult> {
   if (!(await isSmsAvailable())) throw new SmsError("sms_not_configured", "The SMS gateway is not configured on the server.");
   if (expect?.text !== undefined && expect.text !== text) {
-    throw new SmsError("audience_changed", "The notification text changed since the dry-run. Dry-run again.");
+    throw new SmsError("audience_changed", "The notification text changed since the preview. Preview it again.");
   }
   // The phone list is computed once and is exactly what gets texted.
   const { phones, noPhone } = await phonesFor(userIds);
   if (expect?.phones !== undefined && expect.phones !== phones.length) {
     throw new SmsError(
       "audience_changed",
-      `The audience changed since the dry-run (${expect.phones} numbers then, ${phones.length} now). Nothing was sent; dry-run again.`
+      `The audience changed since the preview (${expect.phones} numbers then, ${phones.length} now). Nothing was sent; preview it again.`
     );
   }
   if (phones.length > env.SMS_BROADCAST_MAX) {

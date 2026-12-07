@@ -205,3 +205,10 @@ test("failMessage / describeScope", () => {
   assert.equal(describeScope({}), "everyone (no scope)");
   assert.equal(describeScope({ tier: "urban", service: "ride" }), "tier urban, service ride");
 });
+
+test("pricing writes guard on the updated_at the confirmed preview showed", async () => {
+  const { shownUpdatedAt } = await import("../mcp/tools/pricing-admin");
+  assert.equal(shownUpdatedAt({ current: { updated_at: "2026-12-01T10:00:00Z" } }), "2026-12-01T10:00:00Z");
+  assert.equal(shownUpdatedAt({ current: { updated_at: null } }), undefined, "no row yet → no guard");
+  assert.equal(shownUpdatedAt({}), undefined);
+});

@@ -43,8 +43,19 @@ function stripFormatPatterns(node: unknown): void {
 // The model never confirms: write tools are offered without confirm/confirm_token.
 const CONFIRM_INPUTS = new Set(["confirm", "confirm_token"]);
 
+/**
+ * Inputs the assistant's model never sees on write tools: the confirm protocol,
+ * and optional `expected_*` staleness guards (confirming re-checks the preview,
+ * so they add nothing here and only tempt the model to ask staff for timestamps).
+ */
+export function hiddenFromModel(key: string, schema: z.ZodType): boolean {
+  return CONFIRM_INPUTS.has(key) || (key.startsWith("expected_") && schema.safeParse(undefined).success);
+}
+
 export function toolJsonSchema(def: Pick<ToolDef, "input" | "write">): Record<string, unknown> {
-  const input = def.write ? Object.fromEntries(Object.entries(def.input).filter(([k]) => !CONFIRM_INPUTS.has(k))) : def.input;
+  const input = def.write
+    ? Object.fromEntries(Object.entries(def.input).filter(([k, v]) => !hiddenFromModel(k, v as z.ZodType)))
+    : def.input;
   const schema = z.toJSONSchema(z.object(input), { io: "input", unrepresentable: "any" }) as Record<string, unknown>;
   delete schema.$schema;
   stripFormatPatterns(schema);
@@ -102,7 +113,7 @@ export function buildSystemPrompt(p: {
 }): string {
   const locale = p.locale ?? "en";
   const actionRule = p.writes
-    ? `- Read tools run immediately. Tools whose description says PROPOSES never change anything when you call them: each call becomes a card the staff member reviews and confirms in the chat. Only propose changes the staff member asked for, one call per item, each with a short factual reason. After proposing, list briefly what you proposed and ask them to review and press Confirm. Never say a change was made unless a tool result shows status "applied". If no tool covers the change, explain where in the dashboard to do it.`
+    ? `- Read tools run immediately. Tools whose description says PROPOSES never change anything when you call them: each call becomes a card the staff member reviews and confirms in the chat. Only propose changes the staff member asked for, one call per item, each with a short factual reason. After proposing, list briefly what you proposed and ask them to review and press Confirm. Never say a change was made unless a tool result shows status "applied". Never ask the staff member for ids, timestamps or versions: look them up with your tools. If no tool covers the change, explain where in the dashboard to do it.`
     : `- Your tools are READ-ONLY. You cannot change data. If asked to change something (refund, cancel, assign, ban, edit...), explain where in the dashboard to do it. Never pretend to have acted.`;
   return `You are Blink Assistant, an internal ops assistant inside the Blink admin dashboard.
 
