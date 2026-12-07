@@ -232,3 +232,12 @@ export async function pushAgentReplyToUser(
     data: { type: "support", href: "/live-chat" },
   });
 }
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** `after` cursor of the messages list: a message id, or an ISO timestamp (normalised). Null when neither. */
+export function parseMessageCursor(raw: string): { time: string; id: null } | { time: null; id: string } | null {
+  if (UUID_RE.test(raw)) return { time: null, id: raw };
+  if (!/^\d{4}-\d{2}-\d{2}T/.test(raw)) return null;
+  const t = new Date(raw);
+  return Number.isNaN(t.getTime()) ? null : { time: t.toISOString(), id: null };
+}

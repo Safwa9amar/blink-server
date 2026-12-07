@@ -7,6 +7,8 @@ export const sendMessageSchema = z
   .object({
     body: z.string().max(4000).optional(),
     attachmentUrl: z.string().url().optional(),
+    /** Blink POS only: till context (version, store, browser) kept in `meta.context`. Ignored for the app. */
+    context: z.record(z.string(), z.string().max(200)).refine((v) => Object.keys(v).length <= 10).optional(),
   })
   .refine((v) => (v.body && v.body.trim().length > 0) || v.attachmentUrl, {
     message: "Either body or attachmentUrl is required",
@@ -22,6 +24,8 @@ export const escalateSchema = z
 export const listMessagesSchema = z.object({
   page: z.coerce.number().int().positive().default(1),
   limit: z.coerce.number().int().positive().max(100).default(50),
+  /** Polling cursor: only messages newer than this ISO time or message id. */
+  after: z.string().max(64).optional(),
 });
 
 export const staffListSchema = z.object({
@@ -65,7 +69,14 @@ export const SupportConversationResponse = z
   .openapi("SupportConversationResponse");
 
 export const SupportMessageListResponse = z
-  .object({ messages: z.array(SupportMessageSchema), pagination: PaginationSchema })
+  .object({
+    messages: z.array(SupportMessageSchema),
+    pagination: PaginationSchema,
+    /** The conversation's current state, so a poller sees escalation / resolution / rating. */
+    status: z.enum(["bot", "waiting", "assigned", "resolved"]).optional(),
+    assigned_agent_id: z.string().nullable().optional(),
+    csat_rating: z.number().nullable().optional(),
+  })
   .openapi("SupportMessageListResponse");
 
 export const SupportMessageResponse = z

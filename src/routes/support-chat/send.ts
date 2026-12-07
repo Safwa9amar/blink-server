@@ -7,6 +7,7 @@ import {
   postStaffReply,
   escalateConversation,
 } from "../../lib/support-chat";
+import { supportChatCaller } from "../../lib/pos-auth";
 import { getConversation, ownsConversation } from "./shared";
 
 const app = router();
@@ -31,17 +32,24 @@ const route = createRoute({
 app.openapi(route, async (c) => {
   const user = c.get("user");
   const { id } = c.req.valid("param");
-  const { body, attachmentUrl } = c.req.valid("json");
+  const { body, attachmentUrl, context } = c.req.valid("json");
+  const pos = c.get("pos");
+  const caller = supportChatCaller(user, pos);
 
   const conversation = await getConversation(id);
   if (!conversation) return c.json({ error: "Conversation not found" }, 404);
 
-  const isOwner = ownsConversation(conversation, user);
-  const isStaff = !!user.staff_role;
+  const isOwner = ownsConversation(conversation, caller);
+  const isStaff = caller.isStaff;
   if (!isOwner && !isStaff) return c.json({ error: "Access denied" }, 403);
 
   const text = (body ?? "").trim();
-  const meta = attachmentUrl ? { attachmentUrl, attachmentType: "image" } : undefined;
+  // Messages from the POS are tagged (`client`), with the till's context (version, store, browser).
+  const metaObj = {
+    ...(attachmentUrl ? { attachmentUrl, attachmentType: "image" } : null),
+    ...(pos ? { client: "pos", ...(context ? { context } : null) } : null),
+  };
+  const meta = Object.keys(metaObj).length ? metaObj : undefined;
 
   const sender = isOwner ? "user" : "agent";
   // Staff replies go out as the staff member and push the owner (lib/support-chat).

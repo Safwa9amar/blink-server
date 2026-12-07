@@ -32094,6 +32094,23 @@
           },
           "pagination": {
             "$ref": "#/components/schemas/Pagination"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "bot",
+              "waiting",
+              "assigned",
+              "resolved"
+            ]
+          },
+          "assigned_agent_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "csat_rating": {
+            "type": "number",
+            "nullable": true
           }
         },
         "required": [
@@ -32150,6 +32167,13 @@
           "attachmentUrl": {
             "type": "string",
             "format": "uri"
+          },
+          "context": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string",
+              "maxLength": 200
+            }
           }
         }
       },
@@ -67262,6 +67286,15 @@
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 64
+            },
+            "required": false,
+            "name": "after",
             "in": "query"
           }
         ],

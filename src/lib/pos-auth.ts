@@ -249,6 +249,11 @@ const ACCOUNT_RULES: Rule[] = [
   [/^GET$/, /^\/blink-cash\/settings$/],
   [/^GET$/, new RegExp(`^/payments/${ID}$`)],
   [/^POST$/, new RegExp(`^/payments/${ID}/cancel$`)],
+  // Support chat (merchant side only; the staff/agent endpoints stay app-only). The thread is
+  // the owner's own, shared with their app (see supportChatCaller), so till staff are refused.
+  [/^POST$/, /^\/support-chat\/conversations$/],
+  [/^(GET|POST)$/, new RegExp(`^/support-chat/conversations/${ID}/messages$`)],
+  [/^POST$/, new RegExp(`^/support-chat/conversations/${ID}/(escalate|rate)$`)],
   [/^(GET|PATCH)$/, /^\/auth\/profile$/],
   [/^POST$/, /^\/auth\/(avatar|pin\/setup|pin\/change|pin\/verify|account\/deletion-request)$/],
 ];
@@ -275,7 +280,7 @@ const hits = (rules: Rule[], method: string, path: string) => rules.some(([mr, p
  *    drivers, private-store customers + invite link, dashboard, required actions,
  *    strategy + Blink AI, uploads, notifications — owner or manager, on the session's store;
  *  - "account": create a store, all-stores dashboard, dues + pay, earnings, payments,
- *    profile / avatar / PIN, account deletion — the owner only, account-wide.
+ *    profile / avatar / PIN, account deletion, support chat — the owner only, account-wide.
  * Everything else (admin, other roles' endpoints…) stays app-only.
  */
 export function posMerchantAccess(method: string, path: string, basePath = ""): PosMerchantAccess | null {
@@ -298,6 +303,18 @@ export function isOwnerWideRead(method: string, path: string, basePath = ""): bo
  */
 export function notificationFeedRole(user: { role: UserRole }, pos: PosContext | undefined): UserRole {
   return pos ? "merchant" : user.role;
+}
+
+/**
+ * Who a support-chat request acts as. A POS session is the owner acting as the
+ * merchant (same thread the app shows for the merchant role, whatever role the
+ * account is switched to) and never as Blink staff, even if the account has a staff_role.
+ */
+export function supportChatCaller(
+  user: { id: string; role: UserRole; staff_role?: string | null },
+  pos: PosContext | undefined
+): { id: string; role: UserRole; isStaff: boolean } {
+  return { id: user.id, role: notificationFeedRole(user, pos), isStaff: !pos && !!user.staff_role };
 }
 
 /** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out, and background sync. */

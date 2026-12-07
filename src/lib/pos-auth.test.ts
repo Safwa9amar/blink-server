@@ -136,6 +136,16 @@ it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
     ["PATCH", "/auth/profile", "account"],
     ["POST", "/auth/pin/setup", "account"],
     ["POST", "/auth/account/deletion-request", "account"],
+    ["POST", "/support-chat/conversations", "account"],
+    ["GET", "/support-chat/conversations/c1/messages", "account"],
+    ["POST", "/support-chat/conversations/c1/messages", "account"],
+    ["POST", "/support-chat/conversations/c1/escalate", "account"],
+    ["POST", "/support-chat/conversations/c1/rate", "account"],
+    ["GET", "/support-chat/staff/conversations", null],
+    ["POST", "/support-chat/conversations/c1/assign", null],
+    ["POST", "/support-chat/conversations/c1/resolve", null],
+    ["DELETE", "/support-chat/conversations/c1/messages", null],
+    ["GET", "/support-chat/conversations", null],
     ["POST", "/notifications/devices", null],
     ["DELETE", "/notifications/n1", null],
     ["GET", "/merchant/admin/dues", null],
@@ -154,6 +164,22 @@ it("lets POS tokens reach only the app endpoints the POS reuses", async () => {
   assert.equal(isOwnerWideRead("GET", "/merchant/dashboard"), true);
   assert.equal(isOwnerWideRead("PATCH", "/merchant/stores/s2"), false);
   assert.equal(isOwnerWideRead("GET", "/merchant/stores/s2/packs"), false);
+});
+
+it("a POS session is the merchant owner on the support chat, never Blink staff", async () => {
+  const { supportChatCaller } = await import("./pos-auth");
+  const pos = { storeId: "s1", sessionId: "x1", staff: null };
+  assert.deepEqual(supportChatCaller({ id: "u1", role: "customer", staff_role: "admin" }, pos), {
+    id: "u1",
+    role: "merchant",
+    isStaff: false,
+  });
+  assert.deepEqual(supportChatCaller({ id: "u1", role: "rider", staff_role: null }, undefined), {
+    id: "u1",
+    role: "rider",
+    isStaff: false,
+  });
+  assert.equal(supportChatCaller({ id: "u1", role: "customer", staff_role: "admin" }, undefined).isStaff, true);
 });
 
 it("a POS session reads the merchant feed, the app the active role's", () => {

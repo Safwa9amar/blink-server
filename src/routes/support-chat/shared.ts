@@ -34,7 +34,7 @@ export async function getOrCreateConversation(
   return { conversation: created as unknown as SupportConversationRow, error: null };
 }
 
-/** The caller owns this conversation: theirs, and of the role they're in now. */
+/** The caller owns this conversation: theirs, and of the role they act as (POS: always merchant). */
 export function ownsConversation(
   conversation: SupportConversationRow,
   user: { id: string; role: string }
