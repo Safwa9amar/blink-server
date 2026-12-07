@@ -151,23 +151,33 @@ export async function runBotTurn(
   const systemPrompt = base + (cfg.systemPromptExtra ? "\n\n" + cfg.systemPromptExtra : "");
   let replyText: string;
   try {
-    const res = await buildProvider(cfg).chat(messages, {
-      systemPrompt,
-      model: cfg.model ?? undefined,
-      temperature: cfg.temperature,
-      maxTokens: cfg.maxTokens,
-      reasoning: cfg.reasoning,
-      // Enrich the AI-log entry (instrumentProvider) with who/what triggered it.
-      logContext: {
-        source: "support-bot",
-        conversationId: conversation.id,
-        userId: (conversation as any).user_id ?? null,
-        userRole: (conversation as any).user_role ?? null,
-        locale: conversation.locale,
-        kbMode,
-        kbChunks,
-      },
-    });
+    const ask = (maxTokens: number) =>
+      buildProvider(cfg).chat(messages, {
+        systemPrompt,
+        model: cfg.model ?? undefined,
+        temperature: cfg.temperature,
+        maxTokens,
+        reasoning: cfg.reasoning,
+        // Enrich the AI-log entry (instrumentProvider) with who/what triggered it.
+        logContext: {
+          source: "support-bot",
+          conversationId: conversation.id,
+          userId: (conversation as any).user_id ?? null,
+          userRole: (conversation as any).user_role ?? null,
+          locale: conversation.locale,
+          kbMode,
+          kbChunks,
+        },
+      });
+    let res = await ask(cfg.maxTokens);
+    // A reasoning model can spend the whole budget thinking and give no answer: the provider then hands back its
+    // REASONING as the content (`reasoningOnly`). That text (it quotes the bot's own rules) must never reach a user:
+    // ask once more with room to finish, and if there is still no real answer, hand the chat to a person.
+    if (res.reasoningOnly) res = await ask(Math.max(cfg.maxTokens * 3, 2000));
+    if (res.reasoningOnly) {
+      await escalateConversation(conversation, "no answer");
+      return;
+    }
     replyText = res.content;
   } catch (e) {
     console.error("[support-chat] AI error", (e as Error).message);
