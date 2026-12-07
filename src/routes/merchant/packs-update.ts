@@ -1,4 +1,4 @@
-import { changedColumns, resolvePackUpdate, type PackReviewState } from "../../lib/pack-review";
+import { changedColumns, hasSalesChannel, PACK_CHANNEL_REQUIRED, resolvePackUpdate, withChannelDefaults, type PackReviewState } from "../../lib/pack-review";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { CatalogError, PackResponse, updatePackSchema } from "../../validators/merchant";
@@ -32,6 +32,10 @@ app.openapi(route, async (c) => {
   const pack = await ownedPack(user.id, id);
   if (!pack) return c.json({ error: "Pack not found" }, 404);
 
+  if (!hasSalesChannel(pack, body)) {
+    return c.json({ error: "A pack must be sold on the Blink app or at the till", code: PACK_CHANNEL_REQUIRED }, 400);
+  }
+
   if (body.items) {
     const ids = [...new Set(body.items.map((i) => i.product_id))];
     const { count } = await supabaseAdmin
@@ -55,7 +59,7 @@ app.openapi(route, async (c) => {
     ...Object.fromEntries(Object.entries(fields).filter(([, v]) => v !== undefined)),
     ...changedColumns(pack, review),
   };
-  if (Object.keys(patch).length === 0) return c.json({ pack: pack as any }, 200);
+  if (Object.keys(patch).length === 0) return c.json({ pack: withChannelDefaults(pack) as any }, 200);
 
   // Optimistic concurrency: only write over the row the rules were applied to.
   const { data, error } = await supabaseAdmin
@@ -73,7 +77,7 @@ app.openapi(route, async (c) => {
       409
     );
   }
-  return c.json({ pack: data }, 200);
+  return c.json({ pack: withChannelDefaults(data) as any }, 200);
 });
 
 export default app;

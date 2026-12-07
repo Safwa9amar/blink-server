@@ -1,7 +1,8 @@
 // GET /pos/sales/packs — the packs the till can sell: active packs of this
-// store, priced by src/lib/pack-pricing.ts (the SAME price online customers
-// pay), with how many the current stock can cover. Sellable = status 'active'
-// and every content product visible online (loadVisiblePacks, the online rule).
+// store sold at the till (sell_pos), priced by src/lib/pack-pricing.ts with the
+// till prices and the till discount, with how many the current stock can cover.
+// Sellable = status 'active' and every content product has a till price
+// (loadVisiblePacks, channel "pos").
 import { sellablePacks } from "../../../lib/pos-sellable-packs";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router } from "../../../openapi";

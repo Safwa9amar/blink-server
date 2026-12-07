@@ -43,13 +43,13 @@ app.openapi(
       dueDate = d.date.toISOString();
     }
 
-    // Pack lines are priced HERE with the online pricing code (never the client's
+    // Pack lines are priced HERE with the till pricing (channel "pos") (never the client's
     // figure); the SQL function re-checks each is an active pack of this store.
     const packIds = [...new Set(body.items.filter((i) => i.pack_id).map((i) => i.pack_id as string))];
     let packs: Awaited<ReturnType<typeof loadVisiblePacks>> = [];
     if (packIds.length) {
       try {
-        packs = await loadVisiblePacks(storeId, packIds);
+        packs = await loadVisiblePacks(storeId, packIds, "pos");
       } catch (e) {
         console.error("[pos sale packs]", e instanceof Error ? e.message : e);
         return c.json({ error: "The sale could not be saved. Please try again.", code: "sale_failed" }, 400);

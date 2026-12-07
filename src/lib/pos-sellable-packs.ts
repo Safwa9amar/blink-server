@@ -1,11 +1,11 @@
-// The packs a till can sell (GET /pos/sales/packs and the offline pull): active packs priced like online,
-// with how many the current stock can cover.
+// The packs a till can sell (GET /pos/sales/packs and the offline pull): active packs sold at the till, priced
+// with the till prices and the till discount (channel "pos"), with how many the current stock can cover.
 import { maxSellablePacks } from "./pos-sales";
 import { loadVisiblePacks } from "./store-packs";
 import { supabaseAdmin } from "./supabase";
 
 export async function sellablePacks(storeId: string) {
-  const packs = await loadVisiblePacks(storeId);
+  const packs = await loadVisiblePacks(storeId, undefined, "pos");
   const ids = [...new Set(packs.flatMap((p) => p.items.map((i) => i.product_id)))];
   const stock = new Map<string, number>();
   if (ids.length) {

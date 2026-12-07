@@ -29,6 +29,19 @@ export interface PackRowLike {
   discount_percent: number;
   free_delivery: boolean;
   created_at?: string | null;
+  /** Sold on the Blink app / at the till. A missing flag (column not migrated yet) counts as true. */
+  sell_online?: boolean | null;
+  sell_pos?: boolean | null;
+  /** Till discount %; null / missing = the online discount. */
+  pos_discount_percent?: number | null;
+}
+
+/** Where a pack is sold: the Blink app, or the shop's till. */
+export type PackChannel = "online" | "pos";
+
+/** Is the pack sold on this channel? A missing flag counts as true. */
+export function soldOn(pack: Pick<PackRowLike, "sell_online" | "sell_pos">, channel: PackChannel): boolean {
+  return (channel === "pos" ? pack.sell_pos : pack.sell_online) !== false;
 }
 
 /** The `store_products` columns pricing reads (already filtered to customer-visible rows). */
@@ -95,21 +108,36 @@ export function freeUnits(item: PackItemLike): number {
   return Math.floor(Number(item.quantity) / buy) * get;
 }
 
-/** The pack's % discount in effect: 0 when switched off. */
-export function effectiveDiscountPercent(pack: Pick<PackRowLike, "discount_enabled" | "discount_percent">): number {
+/**
+ * The pack's % discount in effect on a channel: 0 when switched off. At the
+ * till, `pos_discount_percent` wins when set (0 = no discount there);
+ * otherwise the till uses the online discount.
+ */
+export function effectiveDiscountPercent(
+  pack: Pick<PackRowLike, "discount_enabled" | "discount_percent" | "pos_discount_percent">,
+  channel: PackChannel = "online"
+): number {
+  if (channel === "pos" && pack.pos_discount_percent != null) {
+    const pos = Number(pack.pos_discount_percent);
+    return Number.isFinite(pos) ? Math.min(100, Math.max(0, pos)) : 0;
+  }
   const pct = Number(pack.discount_percent ?? 0);
   return pack.discount_enabled && pct > 0 ? pct : 0;
 }
 
 /**
- * Price one pack against the customer-visible products of its store. Null
- * when the pack can't be sold: no items, a bad quantity, or any product
- * missing / not visible (unavailable, not approved, another store's).
+ * Price one pack against the products of its store (their `price` is the unit
+ * price on `channel`: the loader puts the till price there for "pos"). Null
+ * when the pack can't be sold: not sold on the channel, no items, a bad
+ * quantity, or any product missing / not visible (unavailable, not approved,
+ * another store's).
  */
 export function pricePack(
   pack: PackRowLike,
-  products: ReadonlyMap<string, PackProductLike>
+  products: ReadonlyMap<string, PackProductLike>,
+  channel: PackChannel = "online"
 ): CustomerPack | null {
+  if (!soldOn(pack, channel)) return null;
   const rows = pack.items ?? [];
   if (rows.length === 0) return null;
 
@@ -130,7 +158,7 @@ export function pricePack(
   }
 
   const originalPrice = round2(items.reduce((s, i) => s + i.unit_price * i.quantity, 0));
-  const discountPercent = effectiveDiscountPercent(pack);
+  const discountPercent = effectiveDiscountPercent(pack, channel);
   const savings = discountPercent > 0 ? Math.round((originalPrice * discountPercent) / 100) : 0;
 
   return {
@@ -150,17 +178,18 @@ export function pricePack(
 }
 
 /**
- * Price a store's packs, dropping the ones that can't be sold, best savings
- * first, then newest.
+ * Price a store's packs for a channel, dropping the ones that can't be sold
+ * there, best savings first, then newest.
  */
 export function pricePacks(
   packs: readonly PackRowLike[],
-  products: readonly PackProductLike[]
+  products: readonly PackProductLike[],
+  channel: PackChannel = "online"
 ): CustomerPack[] {
   const byId = new Map(products.map((p) => [p.id, p]));
   const priced: { pack: CustomerPack; createdAt: number }[] = [];
   for (const row of packs) {
-    const pack = pricePack(row, byId);
+    const pack = pricePack(row, byId, channel);
     if (pack) priced.push({ pack, createdAt: row.created_at ? Date.parse(row.created_at) || 0 : 0 });
   }
   priced.sort((a, b) => b.pack.savings - a.pack.savings || b.createdAt - a.createdAt);

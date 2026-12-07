@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
   changedColumns,
+  hasSalesChannel,
   isMaterialChange,
   newPackStatus,
   onStaffHold,
@@ -286,5 +287,32 @@ describe("newPackStatus", () => {
     assert.equal(newPackStatus(true), "under_review");
     assert.equal(newPackStatus(false), "active");
     assert.equal(newPackStatus(undefined), "active");
+  });
+});
+
+describe("hasSalesChannel", () => {
+  it("a new pack with nothing sent is sold everywhere", () => {
+    assert.equal(hasSalesChannel(null, {}), true);
+  });
+  it("refuses both off", () => {
+    assert.equal(hasSalesChannel(null, { sell_online: false, sell_pos: false }), false);
+  });
+  it("merges the patch over the stored row", () => {
+    assert.equal(hasSalesChannel({ sell_online: false, sell_pos: true }, { sell_pos: false }), false);
+    assert.equal(hasSalesChannel({ sell_online: false, sell_pos: true }, { sell_online: true, sell_pos: false }), true);
+    assert.equal(hasSalesChannel({ sell_online: false, sell_pos: true }, {}), true);
+    assert.equal(hasSalesChannel({}, { sell_online: false }), true);
+  });
+});
+
+describe("channel edits are not material", () => {
+  it("changing the till switch or discount neither clears the review nor changes status", () => {
+    const current: PackReviewState = {
+      status: "active", free_delivery: true, discount_enabled: true, discount_percent: 10,
+      items: [{ product_id: "p", quantity: 1 }], reviewed_at: "2026-10-01T00:00:00Z",
+    };
+    const patch = { sell_pos: false, pos_discount_percent: 5 } as any;
+    assert.equal(isMaterialChange(current, patch), false);
+    assert.deepEqual(resolvePackUpdate(current, patch), { status: "active", sent_to_review: false });
   });
 });

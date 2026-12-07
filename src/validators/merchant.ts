@@ -334,6 +334,11 @@ const packFields = {
   discount_enabled: z.boolean().optional(),
   discount_percent: z.number().int().min(0).max(90).optional(),
   free_delivery: z.boolean().optional(),
+  /** Sold on the Blink app / at the till (default true, true). At least one must stay true (400 pack_channel_required). */
+  sell_online: z.boolean().optional(),
+  sell_pos: z.boolean().optional(),
+  /** Till discount %; null = same discount as online. */
+  pos_discount_percent: z.number().int().min(0).max(100).nullable().optional(),
 };
 
 export const createPackSchema = z.object(packFields).openapi("CreatePackBody");

@@ -213,3 +213,25 @@ export function resolveStaffPackReview(
   }
   return { ok: true, columns: { status: "inactive", reviewed_at: null, review_note: note } };
 }
+
+/** The `code` of a pack write that would leave the pack sold nowhere. */
+export const PACK_CHANNEL_REQUIRED = "pack_channel_required";
+
+/**
+ * Would the pack still be sold somewhere (Blink app or till) after the patch?
+ * A flag the patch leaves out keeps the stored value (a missing one is true).
+ * A pack off everywhere is paused with status 'inactive' instead.
+ */
+export function hasSalesChannel(
+  current: { sell_online?: boolean | null; sell_pos?: boolean | null } | null,
+  patch: { sell_online?: boolean; sell_pos?: boolean }
+): boolean {
+  const online = patch.sell_online ?? current?.sell_online ?? true;
+  const pos = patch.sell_pos ?? current?.sell_pos ?? true;
+  return online || pos;
+}
+
+/** A pack row as returned to the merchant app: the channel columns default to (true, true, null) before the migration. */
+export function withChannelDefaults<T extends Record<string, unknown>>(row: T) {
+  return { sell_online: true, sell_pos: true, pos_discount_percent: null as number | null, ...row };
+}

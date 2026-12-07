@@ -48,6 +48,11 @@ export const storePacks = pgTable(
     discountEnabled: boolean("discount_enabled").notNull().default(false),
     discountPercent: integer("discount_percent").notNull().default(0),
     freeDelivery: boolean("free_delivery").notNull().default(false),
+    // Per-channel sale (20261212120000_store_packs_channels.sql): on the Blink app and/or at the till.
+    // `posDiscountPercent` null = the till uses the online discount.
+    sellOnline: boolean("sell_online").notNull().default(true),
+    sellPos: boolean("sell_pos").notNull().default(true),
+    posDiscountPercent: integer("pos_discount_percent"),
     status: packStatus("status").notNull().default("active"),
     // Staff review of free-delivery packs (20261010130645_merchant_catalog_review.sql):
     // a free-delivery pack may only be live while `reviewed_at` is set; a

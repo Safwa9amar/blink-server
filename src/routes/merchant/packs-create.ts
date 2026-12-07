@@ -1,4 +1,4 @@
-import { newPackStatus } from "../../lib/pack-review";
+import { hasSalesChannel, newPackStatus, PACK_CHANNEL_REQUIRED, withChannelDefaults } from "../../lib/pack-review";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { createPackSchema, PackResponse } from "../../validators/merchant";
@@ -28,6 +28,9 @@ app.openapi(route, async (c) => {
   const { id: storeId } = c.req.valid("param");
   const body = c.req.valid("json");
   if (!(await ownedStore(user.id, storeId))) return c.json({ error: "Store not found" }, 404);
+  if (!hasSalesChannel(null, body)) {
+    return c.json({ error: "A pack must be sold on the Blink app or at the till", code: PACK_CHANNEL_REQUIRED }, 400);
+  }
 
   // Every item must be one of this store's products.
   const ids = [...new Set(body.items.map((i) => i.product_id))];
@@ -54,7 +57,7 @@ app.openapi(route, async (c) => {
     .single();
 
   if (error || !data) return c.json({ error: error?.message ?? "Could not create pack" }, 400);
-  return c.json({ pack: data }, 201);
+  return c.json({ pack: withChannelDefaults(data) as any }, 201);
 });
 
 export default app;

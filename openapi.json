@@ -12167,6 +12167,18 @@
           "free_delivery": {
             "type": "boolean"
           },
+          "sell_online": {
+            "type": "boolean"
+          },
+          "sell_pos": {
+            "type": "boolean"
+          },
+          "pos_discount_percent": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": -2147483648,
+            "maximum": 2147483647
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -12201,6 +12213,9 @@
           "discount_enabled",
           "discount_percent",
           "free_delivery",
+          "sell_online",
+          "sell_pos",
+          "pos_discount_percent",
           "status",
           "review_note",
           "reviewed_at",
@@ -12251,6 +12266,18 @@
           },
           "free_delivery": {
             "type": "boolean"
+          },
+          "sell_online": {
+            "type": "boolean"
+          },
+          "sell_pos": {
+            "type": "boolean"
+          },
+          "pos_discount_percent": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100
           }
         },
         "required": [
@@ -12290,6 +12317,18 @@
           },
           "free_delivery": {
             "type": "boolean"
+          },
+          "sell_online": {
+            "type": "boolean"
+          },
+          "sell_pos": {
+            "type": "boolean"
+          },
+          "pos_discount_percent": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 100
           },
           "status": {
             "type": "string",

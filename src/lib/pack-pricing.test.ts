@@ -8,6 +8,7 @@ import {
   pricePacks,
   priceStoreOrder,
   samePrice,
+  soldOn,
   storeOrderDeliveryFee,
   type PackProductLike,
   type PackRowLike,
@@ -315,5 +316,60 @@ describe("packStockUsage", () => {
   it("ignores product lines and unknown packs", () => {
     const usage = packStockUsage([{ name: "x", quantity: 1, unit_price: 1, pack_id: "gone" }], [promo]);
     assert.equal(usage.size, 0);
+  });
+});
+
+describe("soldOn", () => {
+  it("counts a missing or null flag as sold", () => {
+    assert.equal(soldOn({}, "online"), true);
+    assert.equal(soldOn({}, "pos"), true);
+    assert.equal(soldOn({ sell_online: null, sell_pos: null }, "pos"), true);
+  });
+  it("reads the flag of the asked channel only", () => {
+    assert.equal(soldOn({ sell_online: false, sell_pos: true }, "online"), false);
+    assert.equal(soldOn({ sell_online: false, sell_pos: true }, "pos"), true);
+    assert.equal(soldOn({ sell_online: true, sell_pos: false }, "pos"), false);
+  });
+});
+
+describe("channels — till discount", () => {
+  const discounted = { discount_enabled: true, discount_percent: 20 };
+  it("uses the till discount when set", () => {
+    const row = pack({ ...discounted, pos_discount_percent: 10 });
+    assert.equal(effectiveDiscountPercent(row, "pos"), 10);
+    assert.equal(effectiveDiscountPercent(row, "online"), 20);
+    assert.equal(effectiveDiscountPercent(row), 20);
+    const p = pricePack(row, byId, "pos");
+    assert.equal(p?.discount_percent, 10);
+    assert.equal(p?.original_price, 320.5);
+    assert.equal(p?.savings, 32);
+  });
+  it("0 at the till means no discount there, even when online has one", () => {
+    assert.equal(effectiveDiscountPercent(pack({ ...discounted, pos_discount_percent: 0 }), "pos"), 0);
+  });
+  it("null / missing falls back to the online discount in effect", () => {
+    assert.equal(effectiveDiscountPercent(pack({ ...discounted, pos_discount_percent: null }), "pos"), 20);
+    assert.equal(effectiveDiscountPercent(pack(discounted), "pos"), 20);
+    assert.equal(effectiveDiscountPercent(pack({ discount_enabled: false, discount_percent: 20 }), "pos"), 0);
+  });
+  it("clamps to 0-100", () => {
+    assert.equal(effectiveDiscountPercent(pack({ pos_discount_percent: 150 }), "pos"), 100);
+    assert.equal(effectiveDiscountPercent(pack({ pos_discount_percent: -5 }), "pos"), 0);
+  });
+});
+
+describe("channels — sold on", () => {
+  it("drops a pack on the channel it is not sold on, only there", () => {
+    const rows = [pack({ id: "a", sell_pos: false }), pack({ id: "b", sell_online: false }), pack({ id: "c" })];
+    assert.deepEqual(pricePacks(rows, products).map((p) => p.id).sort(), ["a", "c"]);
+    assert.deepEqual(pricePacks(rows, products, "pos").map((p) => p.id).sort(), ["b", "c"]);
+    assert.equal(pricePack(rows[0], byId, "pos"), null);
+    assert.notEqual(pricePack(rows[0], byId, "online"), null);
+  });
+  it("prices from the product map it is given (the till passes till prices)", () => {
+    const till = new Map(products.map((p) => [p.id, { ...p, price: Number(p.price) + 10 }]));
+    assert.equal(pricePack(pack(), till, "pos")?.original_price, 120 * 2 + 10 * 2 + 90.5);
+    assert.equal(pricePack(pack(), till, "pos")?.items[0].unit_price, 130);
+    assert.equal(pricePack(pack(), byId, "online")?.original_price, 320.5);
   });
 });

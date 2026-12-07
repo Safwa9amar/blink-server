@@ -1,3 +1,4 @@
+import { withChannelDefaults } from "../../lib/pack-review";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { PackListResponse } from "../../validators/merchant";
@@ -33,7 +34,7 @@ app.openapi(route, async (c) => {
     .order("created_at", { ascending: false });
 
   if (error) return c.json({ error: error.message }, 404);
-  return c.json({ packs: data }, 200);
+  return c.json({ packs: (data ?? []).map(withChannelDefaults) as any }, 200);
 });
 
 export default app;
