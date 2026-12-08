@@ -14324,6 +14324,13 @@
               "out_of_stock"
             ]
           },
+          "sold_by": {
+            "type": "string",
+            "enum": [
+              "unit",
+              "weight"
+            ]
+          },
           "product_id": {
             "type": "string",
             "nullable": true
