@@ -1278,6 +1278,30 @@
           "content_type"
         ]
       },
+      "PinResetError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "phone_unverified",
+              "pin_reset_locked",
+              "pin_reset_rate_limited"
+            ],
+            "description": "phone_unverified (400): the saved number was never verified on this account (Google/Apple sign-in): link the phone first. pin_reset_locked (429): 5 wrong codes, locked 15 min (also refuses send); see retry_after. pin_reset_rate_limited (429): send cooldown 60 s / max 5 per hour; see retry_after."
+          },
+          "retry_after": {
+            "type": "number",
+            "description": "Seconds until the action is allowed again"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
       "PinResetVerifyBody": {
         "type": "object",
         "properties": {
@@ -14559,7 +14583,7 @@
           },
           "items_sold": {
             "type": "integer",
-            "description": "Units on delivered orders in the period"
+            "description": "Items on delivered orders in the period, as a whole number: a unit line adds its quantity, a weight-sold line (kg) counts as 1, a pack line adds its pack count"
           },
           "gross_income": {
             "$ref": "#/components/schemas/EarningsBreakdownModel"
@@ -34403,11 +34427,11 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request (code: phone_unverified when the saved number was never verified)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/PinResetError"
                 }
               }
             }
@@ -34423,11 +34447,11 @@
             }
           },
           "429": {
-            "description": "Too many requests",
+            "description": "code: pin_reset_rate_limited or pin_reset_locked, with retry_after seconds",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/PinResetError"
                 }
               }
             }
@@ -34469,11 +34493,11 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request (code: phone_unverified when the saved number was never verified)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/PinResetError"
                 }
               }
             }
@@ -34489,11 +34513,11 @@
             }
           },
           "429": {
-            "description": "Too many requests",
+            "description": "code: pin_reset_locked after 5 wrong codes (15 min, retry_after seconds)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/PinResetError"
                 }
               }
             }
