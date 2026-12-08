@@ -1,5 +1,6 @@
 // Blink POS offline sync — database side of runOps (pos_sync_ops) and till registration (pos_devices).
 import type { PosStaffRole } from "./pos-auth";
+import { isMissingColumn, storedPermissions, type Permissions } from "./pos-permissions";
 import { PROCESSING_STALE_MS, type ClaimResult, type KnownOp, type OpOutcome, type SyncOp } from "./pos-sync";
 import { supabaseAdmin } from "./supabase";
 
@@ -104,7 +105,7 @@ export function opStore(storeId: string, deviceId: string, actorUserId: string, 
   };
 }
 
-export type StaffLookup = (staffId: string) => Promise<{ id: string; role: PosStaffRole } | null>;
+export type StaffLookup = (staffId: string) => Promise<{ id: string; role: PosStaffRole; permissions?: Permissions | null } | null>;
 
 /**
  * Who made an operation. Staff are looked up once per request.
@@ -115,24 +116,27 @@ export type StaffLookup = (staffId: string) => Promise<{ id: string; role: PosSt
  *   unknown (deleted, or of another store) -> NOT the owner: lowest selling role, so the sale is still recorded
  *   on the owner's books but owner/manager-only operations (sale.cancel) are refused.
  */
-export function staffResolver(storeId: string, session: { id: string; role: PosStaffRole } | null, lookup?: StaffLookup, opts: { rescue?: boolean } = {}) {
+export function staffResolver(storeId: string, session: { id: string; role: PosStaffRole; permissions?: Permissions | null } | null, lookup?: StaffLookup, opts: { rescue?: boolean } = {}) {
   const find: StaffLookup =
     lookup ??
     (async (id) => {
-      const { data, error } = await supabaseAdmin.from("pos_staff").select("id, role").eq("id", id).eq("store_id", storeId).maybeSingle();
-      if (error) throw new Error(error.message);
-      return data ? { id: data.id as string, role: data.role as PosStaffRole } : null;
+      // The author's CURRENT overrides (read at replay time). Before 20261214120000_pos_staff_permissions.sql: no overrides.
+      let res: { data: any; error: any } = await supabaseAdmin.from("pos_staff").select("id, role, permissions").eq("id", id).eq("store_id", storeId).maybeSingle();
+      if (isMissingColumn(res.error)) res = await supabaseAdmin.from("pos_staff").select("id, role").eq("id", id).eq("store_id", storeId).maybeSingle();
+      if (res.error) throw new Error(res.error.message);
+      const data = res.data;
+      return data ? { id: data.id as string, role: data.role as PosStaffRole, permissions: storedPermissions(data.permissions) } : null;
     });
-  const cache = new Map<string, { staffId: string | null; staffRole: PosStaffRole | null }>();
+  const cache = new Map<string, { staffId: string | null; staffRole: PosStaffRole | null; staffPermissions?: Permissions | null }>();
   return async (staffId: string | null | undefined) => {
     // A rescue file is uploaded by someone else: an operation that names nobody must not become the uploader's own.
     if (staffId === undefined && opts.rescue) return { staffId: null, staffRole: "cashier" as PosStaffRole };
-    if (staffId === undefined) return { staffId: session?.id ?? null, staffRole: session?.role ?? null };
+    if (staffId === undefined) return { staffId: session?.id ?? null, staffRole: session?.role ?? null, ...(session?.permissions ? { staffPermissions: session.permissions } : {}) };
     if (staffId === null) return { staffId: null, staffRole: null };
     const hit = cache.get(staffId);
     if (hit) return hit;
     const row = await find(staffId);
-    const who = row ? { staffId: row.id, staffRole: row.role } : { staffId: null, staffRole: "cashier" as PosStaffRole };
+    const who = row ? { staffId: row.id, staffRole: row.role, ...(row.permissions ? { staffPermissions: row.permissions } : {}) } : { staffId: null, staffRole: "cashier" as PosStaffRole };
     cache.set(staffId, who);
     return who;
   };

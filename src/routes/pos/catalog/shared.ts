@@ -3,16 +3,14 @@
 import type { Context } from "hono";
 import { toPosProduct, type PosProductCosts, type PosProductRow } from "../../../lib/pos-catalog";
 import { supabaseAdmin } from "../../../lib/supabase";
+import { canSeeCosts } from "../../../lib/pos-permissions";
 import { getPos } from "../../../middleware/pos-auth";
 import type { AuthEnv } from "../../../middleware/auth";
 
 export const PRODUCT_SELECT = "*, barcodes:pos_barcodes(code, created_at)";
 
-/** Owner and manager see buying prices; cashier / repair staff never do. */
-export const canSeeCost = (c: Context<AuthEnv>) => {
-  const { staff } = getPos(c);
-  return !staff || staff.role === "manager";
-};
+/** The owner and staff holding `see_costs` (managers by default) see buying prices; the others never do. */
+export const canSeeCost = (c: Context<AuthEnv>) => canSeeCosts(getPos(c).staff);
 
 export const productDto = (c: Context<AuthEnv>, row: unknown) =>
   toPosProduct(row as PosProductRow, { showCost: canSeeCost(c) });

@@ -1,7 +1,8 @@
 // Blink POS offline sync — the "daily money" operations: payloads, who may do what, the field-by-field
 // edit rules, and which review items a result raises. No I/O: the handlers are in pos-sync-money-handlers.ts.
 import { z } from "zod";
-import { posRoleAllowed, type PosStaffRole } from "./pos-auth";
+import type { PosStaffRole } from "./pos-auth";
+import { keyAllowed, type PermissionKey, type Permissions } from "./pos-permissions";
 import type { OpIssue, OpOutcome } from "./pos-sync";
 import { blankToNull, round2 } from "./pos-customers";
 import {
@@ -61,32 +62,34 @@ export const categoryUpdatePayload = z.object({ type: categoryType, category_id:
 export const categoryDeletePayload = z.object({ type: categoryType, category_id: uuid, base: categoryBase });
 
 // ─── Who may do what (the gates of the online routes) ───────────────────
-const MANAGER_REPAIR: readonly PosStaffRole[] = ["manager", "repair"];
-const GATES: Record<string, "any" | readonly PosStaffRole[]> = {
-  "customer.create": "any",
-  "customer.update": "any",
-  "customer.delete": "any",
-  "customer.payment": "any",
-  "customer.remind": "any",
-  "customer.writeoff": MANAGER_REPAIR,
-  "customer.payment.void": MANAGER_REPAIR,
-  "expense.create": MANAGER_REPAIR,
-  "expense.update": MANAGER_REPAIR,
-  "expense.delete": ["manager"],
-  "income.create": MANAGER_REPAIR,
-  "income.update": MANAGER_REPAIR,
-  "income.delete": MANAGER_REPAIR,
-  "finance_category.create": MANAGER_REPAIR,
-  "finance_category.update": MANAGER_REPAIR,
-  "finance_category.delete": MANAGER_REPAIR,
+// Each kind is gated by the permission of the online route it mirrors (lib/pos-permissions.ts POS_ROUTES): a staff member's
+// explicit override wins, otherwise `base` (the roles the old fixed gate listed), otherwise the key's role default.
+const MANAGER_ONLY: readonly PosStaffRole[] = ["manager"];
+const GATES: Record<string, { key: PermissionKey; base?: readonly PosStaffRole[] }> = {
+  "customer.create": { key: "customers" },
+  "customer.update": { key: "customers" },
+  "customer.delete": { key: "customers" },
+  "customer.payment": { key: "debts" },
+  "customer.remind": { key: "debts" },
+  "customer.writeoff": { key: "expenses" },
+  "customer.payment.void": { key: "expenses" },
+  "expense.create": { key: "expenses" },
+  "expense.update": { key: "expenses" },
+  "expense.delete": { key: "expenses", base: MANAGER_ONLY },
+  "income.create": { key: "expenses" },
+  "income.update": { key: "expenses" },
+  "income.delete": { key: "expenses" },
+  "finance_category.create": { key: "expenses" },
+  "finance_category.update": { key: "expenses" },
+  "finance_category.delete": { key: "expenses" },
 };
 
-/** `role` null = the owner, who always passes. An unknown kind is refused. */
-export function canDo(kind: string, role: PosStaffRole | null): boolean {
+/** `role` null = the owner, who always passes. An unknown kind is refused. `permissions` = the author's current overrides. */
+export function canDo(kind: string, role: PosStaffRole | null, permissions?: Permissions | null): boolean {
   const gate = GATES[kind];
   if (!gate) return false;
-  if (gate === "any") return true;
-  return posRoleAllowed(role ? { role } : null, gate);
+  if (role === null) return true;
+  return keyAllowed({ role, permissions }, { kind: "key", key: gate.key, ...(gate.base ? { base: gate.base } : {}) });
 }
 
 // ─── Field-by-field edits ───────────────────────────────────────────────

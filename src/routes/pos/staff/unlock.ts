@@ -1,4 +1,5 @@
 import { checkPin, pinFailureBody } from "../../../lib/pin";
+import { cleanTitle, isMissingColumn } from "../../../lib/pos-permissions";
 import { rotatePosSession } from "../../../lib/pos-auth";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos } from "../../../middleware/pos-auth";
@@ -19,13 +20,10 @@ const pickRoute = createRoute({
   responses: { 200: json(PosStaffPickResponse), 401: errorResponses[401] },
 });
 app.openapi(pickRoute, async (c) => {
-  const { data } = await supabaseAdmin
-    .from("pos_staff")
-    .select("id, name, role")
-    .eq("store_id", getPos(c).storeId)
-    .eq("is_active", true)
-    .order("name");
-  return c.json({ staff: (data ?? []) as any[] }, 200);
+  const load = (cols: string) => supabaseAdmin.from("pos_staff").select(cols).eq("store_id", getPos(c).storeId).eq("is_active", true).order("name");
+  let res: { data: any; error: any } = await load("id, name, role, title");
+  if (isMissingColumn(res.error)) res = await load("id, name, role"); // before 20261214120000_pos_staff_permissions.sql
+  return c.json({ staff: ((res.data ?? []) as any[]).map((s) => ({ id: s.id, name: s.name, role: s.role, title: cleanTitle(s.title) })) }, 200);
 });
 
 // ─── POST /pos/staff/unlock — a staff member's PIN -> staff tokens ───

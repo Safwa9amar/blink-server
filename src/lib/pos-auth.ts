@@ -5,6 +5,7 @@
 import { createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { env } from "../config/env";
 import { normalizeGranted } from "./roles";
+import { isMissingColumn, storedPermissions, cleanTitle, type Permissions } from "./pos-permissions";
 import { supabaseAdmin } from "./supabase";
 import type { UserRole, UserRow } from "../types/database";
 
@@ -48,7 +49,7 @@ export interface PosOnboardClaims {
 export interface PosContext {
   storeId: string;
   sessionId: string;
-  staff: { id: string; role: PosStaffRole; name: string } | null;
+  staff: { id: string; role: PosStaffRole; name: string; title?: string | null; permissions?: Permissions | null } | null;
 }
 
 // ─── Pure helpers ────────────────────────────────────────────────────
@@ -341,7 +342,7 @@ export interface PosTokenResponse {
   expires_at: string;
   user: { id: string; full_name: string; phone: string | null; avatar: string | null };
   store: { id: string; name: string; logo: string | null };
-  staff: { id: string; name: string; role: PosStaffRole } | null;
+  staff: { id: string; name: string; role: PosStaffRole; title: string | null; permissions: Permissions | null } | null;
 }
 
 const fullName = (u: { first_name?: string | null; middle_name?: string | null; last_name?: string | null }) =>
@@ -364,15 +365,19 @@ export const forgetPosSession = (sid?: string) => (sid ? sessionCache.delete(sid
 export async function posPrincipal(sid: string, userId: string, storeId: string): Promise<PosPrincipalState | "error"> {
   const hit = sessionCache.get(sid);
   if (hit && hit.until > Date.now()) return hit.state;
-  const [sess, userRes, store] = await Promise.all([
+  const loadSession = (staffCols: string) =>
     supabaseAdmin
       .from("pos_sessions")
-      .select("user_id, store_id, staff_id, expires_at, revoked_at, locked_at, staff:pos_staff(id, name, role, is_active)")
+      .select(`user_id, store_id, staff_id, expires_at, revoked_at, locked_at, staff:pos_staff(${staffCols})`)
       .eq("id", sid)
-      .maybeSingle(),
+      .maybeSingle();
+  const [sess0, userRes, store] = await Promise.all([
+    loadSession("id, name, role, is_active, title, permissions"),
     supabaseAdmin.from("users").select("*").eq("id", userId).maybeSingle(),
     loadPosStore(userId, storeId).catch(() => "error" as const),
   ]);
+  // A server deployed before 20261214120000_pos_staff_permissions.sql: read without the new columns (= no overrides).
+  const sess = isMissingColumn(sess0.error) ? await loadSession("id, name, role, is_active") : sess0;
   if (sess.error || userRes.error || store === "error") return "error";
   const row = sess.data as any;
   let state: PosPrincipalState;
@@ -390,7 +395,10 @@ export async function posPrincipal(sid: string, userId: string, storeId: string)
       user: userRes.data as UserRow,
       staffId: (row.staff_id as string | null) ?? null,
       locked: !!row.locked_at,
-      staff: row.staff_id && row.staff ? { id: row.staff.id, role: row.staff.role, name: row.staff.name } : null,
+      staff:
+        row.staff_id && row.staff
+          ? { id: row.staff.id, role: row.staff.role, name: row.staff.name, title: cleanTitle(row.staff.title), permissions: storedPermissions(row.staff.permissions) }
+          : null,
     };
   }
   sessionCache.set(sid, { until: Date.now() + SESSION_CACHE_MS, state });
@@ -430,15 +438,20 @@ async function respond(
   session: Pick<PosSessionRow, "id" | "store_id" | "user_id" | "staff_id">,
   refreshToken: string
 ): Promise<PosTokenResponse | null> {
-  const [{ data: user }, store, staff] = await Promise.all([
+  const loadStaff = async (cols: string) =>
+    session.staff_id
+      ? await supabaseAdmin.from("pos_staff").select(cols).eq("id", session.staff_id).eq("store_id", session.store_id).maybeSingle()
+      : { data: null, error: null };
+  const [{ data: user }, store, staff0] = await Promise.all([
     supabaseAdmin.from("users").select("id, first_name, middle_name, last_name, phone_number, profile_picture").eq("id", session.user_id).maybeSingle(),
     loadPosStore(session.user_id, session.store_id),
-    session.staff_id
-      ? supabaseAdmin.from("pos_staff").select("id, name, role, is_active").eq("id", session.staff_id).eq("store_id", session.store_id).maybeSingle()
-      : Promise.resolve({ data: null }),
+    loadStaff("id, name, role, is_active, title, permissions"),
   ]);
   if (!user || !store) return null;
-  const st = staff.data as { id: string; name: string; role: PosStaffRole; is_active: boolean } | null;
+  // Before 20261214120000_pos_staff_permissions.sql is applied: read without the new columns.
+  const staff = isMissingColumn(staff0.error) ? await loadStaff("id, name, role, is_active") : staff0;
+  const raw = staff.data as { id: string; name: string; role: PosStaffRole; is_active: boolean; title?: unknown; permissions?: unknown } | null;
+  const st = raw ? { ...raw, title: cleanTitle(raw.title), permissions: storedPermissions(raw.permissions) } : null;
   // A session bound to a staff member that is gone / deactivated must NOT fall back
   // to owner rights: it is dead (the till goes back to the sign-in screen).
   if (session.staff_id && !(st && st.is_active)) return null;
@@ -456,7 +469,7 @@ async function respond(
     expires_at: new Date(claims.exp * 1000).toISOString(),
     user: { id: u.id, full_name: fullName(u), phone: u.phone_number ?? null, avatar: u.profile_picture ?? null },
     store: { id: store.id, name: store.name, logo: store.logo || store.image || null },
-    staff: activeStaff ? { id: activeStaff.id, name: activeStaff.name, role: activeStaff.role } : null,
+    staff: activeStaff ? { id: activeStaff.id, name: activeStaff.name, role: activeStaff.role, title: activeStaff.title, permissions: activeStaff.permissions } : null,
   };
 }
 

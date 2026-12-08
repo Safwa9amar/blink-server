@@ -4,6 +4,7 @@ import { z } from "zod";
 import { ADJUST_IN_REASONS, ADJUST_OUT_REASONS } from "./pos-inventory";
 import { dateOnly, normalizeSaleUnit, productBarcodes, SALE_UNITS } from "./pos-catalog";
 import type { PosStaffRole } from "./pos-auth";
+import { effective, type PermissionKey, type Permissions } from "./pos-permissions";
 import type { Conflict, MergeFields } from "./pos-sync-merge";
 import type { OpOutcome } from "./pos-sync";
 
@@ -94,8 +95,9 @@ export const stockAdjustPayload = z
 export const categorySavePayload = z.object({ name: z.string().trim().min(1).max(100), rename_from: z.string().trim().min(1).optional() }).strict();
 export const categoryDeletePayload = z.object({ name: z.string().trim().min(1) }).strict();
 
-/** Catalog writes are the owner's and managers' (`requirePosRole("manager")` online; the owner has no staff role). */
-export const canWriteCatalog = (role: PosStaffRole | null) => role === null || role === "manager";
+/** Catalog writes: the owner, or a staff member holding `products_manage` (`stock_adjust` for stock) - managers by default, as the online routes. */
+export const canWriteCatalog = (role: PosStaffRole | null, permissions?: Permissions | null, key: PermissionKey = "products_manage") =>
+  role === null || effective({ role, permissions }, key);
 
 /** A store_products row (with its pos_barcodes) as the editable fields, ready to compare with what a till sent. */
 export function productFieldValues(row: any): Record<ProductField, unknown> {

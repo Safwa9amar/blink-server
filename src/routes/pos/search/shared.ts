@@ -3,6 +3,8 @@ import type { AuthEnv } from "../../../middleware/auth";
 import { getPos } from "../../../middleware/pos-auth";
 import type { SearchRole } from "../../../lib/pos-search";
 
+/** The signed-in staff member (null = the owner) as the permission code needs them. */
+export const staffOf = (c: Context<AuthEnv>) => getPos(c).staff;
 export const roleOf = (c: Context<AuthEnv>): SearchRole => getPos(c).staff?.role ?? "owner";
 
 // ─── Per-store candidate cache (typo-tolerant pass) ──────────────────

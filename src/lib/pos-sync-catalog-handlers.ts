@@ -35,7 +35,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
    * (alias + info), nothing is created. Otherwise created through the online code with the till's id.
    */
   "product.create": async (ctx, payload) => {
-    if (!canWriteCatalog(ctx.staffRole)) return rejectWithIssue(ctx.opId, "product.create", "pos_role_denied", "Only the owner or a manager can add products.");
+    if (!canWriteCatalog(ctx.staffRole, ctx.staffPermissions)) return rejectWithIssue(ctx.opId, "product.create", "pos_role_denied", "Only the owner or a manager can add products.");
     const parsed = productCreatePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "product.create", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid product.");
     const p = parsed.data;
@@ -68,7 +68,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
 
   /** Field-by-field edit: see pos-sync-merge.ts. Goes through updateProduct, so the online price keeps Blink's review. */
   "product.update": async (ctx, payload) => {
-    if (!canWriteCatalog(ctx.staffRole)) return rejectWithIssue(ctx.opId, "product.update", "pos_role_denied", "Only the owner or a manager can edit products.");
+    if (!canWriteCatalog(ctx.staffRole, ctx.staffPermissions)) return rejectWithIssue(ctx.opId, "product.update", "pos_role_denied", "Only the owner or a manager can edit products.");
     const parsed = productUpdatePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "product.update", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid edit.");
     const id = await resolveAlias(ctx.storeId, "product", parsed.data.product_id);
@@ -94,7 +94,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
 
   /** Delete only when none of the fields the till knew changed; sales history keeps its lines (product_id -> null). */
   "product.delete": async (ctx, payload) => {
-    if (!canWriteCatalog(ctx.staffRole)) return rejectWithIssue(ctx.opId, "product.delete", "pos_role_denied", "Only the owner or a manager can delete products.");
+    if (!canWriteCatalog(ctx.staffRole, ctx.staffPermissions)) return rejectWithIssue(ctx.opId, "product.delete", "pos_role_denied", "Only the owner or a manager can delete products.");
     const parsed = productDeletePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "product.delete", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid delete.");
     const id = await resolveAlias(ctx.storeId, "product", parsed.data.product_id);
@@ -116,7 +116,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
 
   /** Add a category, or rename one (its products follow). A name that already exists is success. */
   "category.save": async (ctx, payload) => {
-    if (!canWriteCatalog(ctx.staffRole)) return rejectWithIssue(ctx.opId, "category.save", "pos_role_denied", "Only the owner or a manager can change categories.");
+    if (!canWriteCatalog(ctx.staffRole, ctx.staffPermissions)) return rejectWithIssue(ctx.opId, "category.save", "pos_role_denied", "Only the owner or a manager can change categories.");
     const parsed = categorySavePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "category.save", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid category.");
     const { name, rename_from } = parsed.data;
@@ -140,7 +140,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
 
   /** Products in a removed category become uncategorised (as online). A category already gone is success. */
   "category.delete": async (ctx, payload) => {
-    if (!canWriteCatalog(ctx.staffRole)) return rejectWithIssue(ctx.opId, "category.delete", "pos_role_denied", "Only the owner or a manager can change categories.");
+    if (!canWriteCatalog(ctx.staffRole, ctx.staffPermissions)) return rejectWithIssue(ctx.opId, "category.delete", "pos_role_denied", "Only the owner or a manager can change categories.");
     const parsed = categoryDeletePayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "category.delete", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid category.");
     const names = (await categoryList(ctx.storeId)).categories.map((c) => c.name);
@@ -154,7 +154,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
 
   /** Stock moves by a DIFFERENCE, dated when it happened (pos_stock_adjust_offline). Counts ("set to 12") do not exist. */
   "stock.adjust": async (ctx, payload) => {
-    if (!canWriteCatalog(ctx.staffRole)) return rejectWithIssue(ctx.opId, "stock.adjust", "pos_role_denied", "Only the owner or a manager can adjust stock.");
+    if (!canWriteCatalog(ctx.staffRole, ctx.staffPermissions, "stock_adjust")) return rejectWithIssue(ctx.opId, "stock.adjust", "pos_role_denied", "Only the owner or a staff member allowed to adjust stock can do this.");
     const parsed = stockAdjustPayload.safeParse(payload);
     if (!parsed.success) return rejectWithIssue(ctx.opId, "stock.adjust", "invalid_payload", parsed.error.issues[0]?.message ?? "Invalid adjustment.");
     const b = parsed.data;

@@ -29,7 +29,7 @@ app.openapi(route, async (c) => {
       },
       store: { id: pos.storeId, name: store?.name ?? "", logo: store?.logo ?? null },
       stores,
-      staff: pos.staff ? { id: pos.staff.id, name: pos.staff.name, role: pos.staff.role } : null,
+      staff: pos.staff ? { id: pos.staff.id, name: pos.staff.name, role: pos.staff.role, title: pos.staff.title ?? null, permissions: pos.staff.permissions ?? null } : null,
     },
     200
   );

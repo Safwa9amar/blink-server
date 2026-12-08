@@ -2,6 +2,8 @@ import { afterFailure, lockRemainingSeconds, PIN_LOCK_MS, verifyPin } from "../.
 import { supabaseAdmin } from "../../../lib/supabase";
 
 export const STAFF_COLUMNS = "id, name, role, is_active, created_at, updated_at";
+/** With the columns of 20261214120000_pos_staff_permissions.sql (reads fall back to STAFF_COLUMNS while it is not applied). */
+export const STAFF_COLUMNS_NEW = `${STAFF_COLUMNS}, title, permissions`;
 
 export type StaffPinResult =
   | { ok: true }

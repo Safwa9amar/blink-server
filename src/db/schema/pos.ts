@@ -68,6 +68,9 @@ export const posStaff = pgTable(
     isActive: boolean("is_active").notNull().default(true),
     pinFailedAttempts: integer("pin_failed_attempts").notNull().default(0),
     pinLockedUntil: ts("pin_locked_until"),
+    // 20261214120000_pos_staff_permissions.sql: per-staff overrides {key: boolean} over the role defaults (null = defaults) + a display label.
+    permissions: jsonb("permissions").$type<Record<string, boolean> | null>(),
+    title: text("title"),
     createdBy: uuid("created_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },

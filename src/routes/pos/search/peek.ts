@@ -1,11 +1,12 @@
 // GET /pos/search/peek — the key fields of one record for the palette's side panel.
-import { hrefs, KIND_ROLES, orderRef, poRef, roleSeesCost, stockStatus, type SearchAction, type SearchKind } from "../../../lib/pos-search";
+import { canSeeCosts, effective, type PermStaff } from "../../../lib/pos-permissions";
+import { hrefs, kindAllowedFor, KIND_ROLES, orderRef, poRef, stockStatus, type SearchAction, type SearchKind } from "../../../lib/pos-search";
 import { orderStatusCode } from "../../../lib/pos-search";
 import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router } from "../../../openapi";
 import { PosPeekResponse, posPeekQuery } from "../../../validators/pos-search";
-import { roleOf } from "./shared";
+import { roleOf, staffOf } from "./shared";
 
 const app = router();
 const db = supabaseAdmin;
@@ -38,16 +39,16 @@ const lines = (rows: Array<{ name: string; quantity: number }>, max = 6) => {
   return shown.join(", ");
 };
 
-type Loader = (storeId: string, id: string, ctx: { role: ReturnType<typeof roleOf>; staffId: string | null }) => Promise<Peek | null>;
+type Loader = (storeId: string, id: string, ctx: { role: ReturnType<typeof roleOf>; staffId: string | null; staff: PermStaff | null }) => Promise<Peek | null>;
 
 const LOADERS: Record<SearchKind, Loader> = {
-  async product(storeId, id, { role }) {
+  async product(storeId, id, { staff }) {
     const { data: p } = await db.from("store_products").select("id,title,brand,barcode,category,price,pos_price,cost_price,stock,min_stock,sale_unit,expiry_date,image").eq("id", id).eq("store_id", storeId).maybeSingle();
     if (!p) return null;
     const { data: codes } = await db.from("pos_barcodes").select("code").eq("store_id", storeId).eq("product_id", id).limit(10);
     const barcodes = [p.barcode, ...((codes ?? []) as any[]).map((c) => c.code)].filter(Boolean).join(", ");
     const sell = p.pos_price ?? p.price;
-    const cost = roleSeesCost(role) && p.cost_price != null ? Number(p.cost_price) : null;
+    const cost = canSeeCosts(staff) && p.cost_price != null ? Number(p.cost_price) : null;
     return {
       title: p.title,
       image: p.image || undefined,
@@ -113,9 +114,9 @@ const LOADERS: Record<SearchKind, Loader> = {
     };
   },
 
-  async sale(storeId, id, { role, staffId }) {
+  async sale(storeId, id, { staff, staffId }) {
     let q = db.from("pos_sales").select("id,receipt_no,total_amount,discount,amount_paid,payment_type,sale_date,due_date,customer_id,staff_id,cancelled_at,cancel_reason").eq("id", id).eq("store_id", storeId);
-    if (role === "cashier" && staffId) q = q.eq("staff_id", staffId);
+    if (staff && !effective(staff, "sales_history") && staffId) q = q.eq("staff_id", staffId);
     const { data: s } = await q.maybeSingle();
     if (!s) return null;
     const [{ data: items }, { data: cust }] = await Promise.all([
@@ -262,8 +263,8 @@ app.openapi(route, async (c) => {
   const { storeId, staff } = getPos(c);
   const { kind, id } = c.req.valid("query");
   const role = roleOf(c);
-  if (!KIND_ROLES[kind].includes(role)) return c.json({ error: `Access denied. Required: owner or ${KIND_ROLES[kind].filter((r) => r !== "owner").join(" | ")}`, code: "pos_role_denied" }, 403);
-  const peek = await LOADERS[kind](storeId, id, { role, staffId: staff?.id ?? null });
+  if (!kindAllowedFor(staffOf(c), kind)) return c.json({ error: `Access denied. Required: owner or ${KIND_ROLES[kind].filter((r) => r !== "owner").join(" | ")}`, code: "pos_role_denied" }, 403);
+  const peek = await LOADERS[kind](storeId, id, { role, staffId: staff?.id ?? null, staff: staffOf(c) });
   if (!peek) return c.json({ error: "Not found", code: "not_found" }, 404);
   return c.json({ kind, id, ...peek }, 200);
 });

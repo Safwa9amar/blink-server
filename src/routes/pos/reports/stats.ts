@@ -1,5 +1,6 @@
 import { parseRangeDate, safeTimeZone } from "../../../lib/pos-reports";
 import { supabaseAdmin } from "../../../lib/supabase";
+import { canSeeDayProfit } from "../../../lib/pos-permissions";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router } from "../../../openapi";
 import { PosStats, PosTodayStats, posStatsQuery, posTodayQuery } from "../../../validators/pos-reports";
@@ -70,7 +71,7 @@ app.openapi(
           total_revenue: s.total_revenue,
           total_sales: s.total_sales,
           total_items_sold: s.total_items_sold,
-          total_profit: staff?.role === "cashier" ? null : s.total_profit,
+          total_profit: canSeeDayProfit(staff) ? s.total_profit : null,
         },
         200
       );

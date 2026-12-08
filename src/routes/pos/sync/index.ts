@@ -138,7 +138,7 @@ app.openapi(
       ctx: { storeId, deviceId: device.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, device.id) },
       serverNow,
       deviceNow: body.device_now,
-      resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null),
+      resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role, permissions: staff.permissions ?? null } : null),
       ...opStore(storeId, device.id, c.get("userId")),
     });
     if (!results) return c.json(ENDED, 401);
@@ -165,7 +165,7 @@ app.openapi(
     const { cursor, table, after } = c.req.valid("query");
     const started = new Date();
     try {
-      const { tables, resync } = await pullChanges({ storeId, since: cursor ?? null, staffRole: staff?.role ?? null }, table ? { table, after: after ?? null } : undefined);
+      const { tables, resync } = await pullChanges({ storeId, since: cursor ?? null, staffRole: staff?.role ?? null, staffPermissions: staff?.permissions ?? null }, table ? { table, after: after ?? null } : undefined);
       return c.json({ server_now: started.toISOString(), cursor: pullCursor(started), resync, tables }, 200);
     } catch (e) {
       console.error("[pos sync pull]", e instanceof Error ? e.message : e);
@@ -210,10 +210,10 @@ app.openapi(
     const serverNow = new Date();
     const results = await runOpsOrEnded(body.ops, {
       handlers: SYNC_HANDLERS,
-      ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, source.id, { staffId: staff?.id ?? null, staffRole: staff?.role ?? null }) },
+      ctx: { storeId, deviceId: source.id, actorUserId: c.get("userId"), ...apiCallContext(c.req.header("Authorization"), storeId, source.id, { staffId: staff?.id ?? null, staffRole: staff?.role ?? null, staffPermissions: staff?.permissions ?? null }) },
       serverNow,
       deviceNow: rescueDeviceNow(serverNow, body.clock_skew_ms),
-      resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role } : null, undefined, { rescue: true }),
+      resolveStaff: staffResolver(storeId, staff ? { id: staff.id, role: staff.role, permissions: staff.permissions ?? null } : null, undefined, { rescue: true }),
       ...opStore(storeId, source.id, c.get("userId"), uploaderId),
     });
     if (!results) return c.json(ENDED, 401);

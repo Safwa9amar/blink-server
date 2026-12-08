@@ -7,6 +7,7 @@ import { supabaseAdmin } from "../lib/supabase";
 import type { UserRole, UserRow } from "../types/database";
 import { isOwnerWideRead, posMerchantAccess, type PosContext } from "../lib/pos-auth";
 import { runInPosStore } from "../lib/pos-scope";
+import { merchantAccessAllowed } from "../lib/pos-permissions";
 import { resolvePosToken } from "./pos-auth";
 
 export type AuthEnv = {
@@ -47,11 +48,10 @@ export const auth = createMiddleware<AuthEnv>(async (c, next) => {
     }
     const r = await resolvePosToken(c, token);
     if ("res" in r) return r.res;
-    const role = r.pos.staff?.role;
-    const denied =
-      access === "orders" ? role === "repair" : access === "manage" ? role !== undefined && role !== "manager" : role !== undefined;
-    if (denied) {
-      return c.json({ error: "Access denied for this till role", code: "pos_role_denied" }, 403);
+    // orders <-> online_orders, manage <-> online_manage, account = the owner only (lib/pos-permissions.ts).
+    const verdict = merchantAccessAllowed(r.pos.staff, access);
+    if (!verdict.allowed) {
+      return c.json({ error: "Access denied for this till role", code: "pos_role_denied", ...(verdict.permission ? { permission: verdict.permission } : {}) }, 403);
     }
     c.set("user", r.user);
     c.set("userId", r.user.id);

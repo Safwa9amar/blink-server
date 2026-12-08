@@ -14,6 +14,7 @@ import {
 } from "../lib/pos-auth";
 import { supabaseAdmin } from "../lib/supabase";
 import { replayOf, replayStaff, type ReplayAuthor } from "../lib/pos-replay-trust";
+import { cleanTitle, decideRequest, isMissingColumn, storedPermissions } from "../lib/pos-permissions";
 import type { AuthEnv } from "./auth";
 
 /** Verify a POS bearer token and load the principal. Returns the response to send on failure. */
@@ -29,16 +30,24 @@ export async function resolvePosToken(
   return finishPosToken(c, claims, state);
 }
 
-/** The display name of a replayed op's author (the role and id come from runOps; this only labels the principal). Never throws. */
-async function authorName(storeId: string, author: ReplayAuthor): Promise<string> {
-  if (!author.staffId) return "";
+/**
+ * The display name AND the current permissions / title of a replayed op's author (the role and id come from runOps; the
+ * permissions are read here, at replay time, so an offline op is judged by what the author may do NOW). Never throws; on
+ * any failure the author keeps no overrides (= the role's defaults) and no name.
+ */
+async function authorName(storeId: string, author: ReplayAuthor): Promise<AuthorInfo> {
+  if (!author.staffId) return { name: "" };
   try {
-    const { data } = await supabaseAdmin.from("pos_staff").select("name").eq("id", author.staffId).eq("store_id", storeId).maybeSingle();
-    return (data?.name as string | undefined) ?? "";
+    const load = (cols: string) => supabaseAdmin.from("pos_staff").select(cols).eq("id", author.staffId!).eq("store_id", storeId).maybeSingle();
+    let res: { data: any; error: any } = await load("name, title, permissions");
+    if (isMissingColumn(res.error)) res = await load("name");
+    const d = res.data as { name?: string; title?: unknown; permissions?: unknown } | null;
+    return { name: d?.name ?? "", title: cleanTitle(d?.title), permissions: storedPermissions(d?.permissions) };
   } catch {
-    return "";
+    return { name: "" };
   }
 }
+type AuthorInfo = { name: string; title?: string | null; permissions?: ReturnType<typeof storedPermissions> };
 
 /**
  * Everything after the session lookup. A TRUSTED in-process replay (lib/pos-replay-trust.ts: per-process secret, checked by the
@@ -49,7 +58,7 @@ export async function finishPosToken(
   c: Context<AuthEnv>,
   claims: PosClaims,
   state: Exclude<Awaited<ReturnType<typeof posPrincipal>>, "error">,
-  nameOf: (storeId: string, author: ReplayAuthor) => Promise<string> = authorName
+  nameOf: (storeId: string, author: ReplayAuthor) => Promise<string | AuthorInfo> = authorName
 ): Promise<{ res: Response } | { claims: PosClaims; user: NonNullable<AuthEnv["Variables"]["user"]>; pos: PosContext }> {
   if (!state.ok) {
     return state.reason === "not_merchant"
@@ -89,17 +98,25 @@ export function getPos(c: Context<AuthEnv>): PosContext {
 }
 
 /**
- * Gate by staff role: the owner (no staff unlocked) always passes; staff pass when
- * their role is listed. Mapping from safwanPos: ADMIN -> ("manager"), CASHIER -> ("cashier"),
- * PHONE_REPAIR -> ("repair"); list several to allow several.
+ * Gate by staff role AND permission. The owner (no staff unlocked) always passes. For a staff member the request is looked
+ * up in lib/pos-permissions.ts: a mapped request passes iff they effectively hold its permission (their role's default
+ * unless the owner overrode it); "any staff" requests pass; "owner only" requests (and a gate that lists no role) never;
+ * a request the map does not know falls back to today's check: the role must be listed. Mapping from safwanPos:
+ * ADMIN -> ("manager"), CASHIER -> ("cashier"), PHONE_REPAIR -> ("repair"); list several to allow several.
  */
 export function requirePosRole(...roles: PosStaffRole[]) {
-  return createMiddleware<AuthEnv>(async (c, next) => {
+  const mw = createMiddleware<AuthEnv>(async (c, next) => {
     const pos = c.get("pos");
     if (!pos) return c.json({ error: "Missing or invalid authorization header" }, 401);
-    if (!posRoleAllowed(pos.staff, roles)) {
-      return c.json({ error: `Access denied. Required: owner or ${roles.join(" | ")}`, code: "pos_role_denied" }, 403);
+    const d = decideRequest(pos.staff, roles, c.req.method, c.req.path, env.BASE_PATH);
+    if (!d.allowed) {
+      return c.json(
+        { error: `Access denied. Required: owner or ${roles.join(" | ")}`, code: "pos_role_denied", ...(d.permission ? { permission: d.permission } : {}) },
+        403
+      );
     }
     await next();
   });
+  (mw as any).posRoles = roles;
+  return mw;
 }

@@ -1,0 +1,1343 @@
+[
+{
+"method": "POST",
+"path": "/pos/auth/send-otp",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/verify-otp",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/select-store",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/oauth",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/auth/onboarding",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/onboarding/account",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/onboarding/uploads",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/onboarding/stores",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/handoff",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/refresh",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/logout",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/auth/switch-store",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/me",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/nav",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/staff/pick",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/staff/unlock",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/staff/lock",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/staff/lock-screen",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/staff",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/staff",
+"roles": [
+"manager"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/staff/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/staff/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/cash/sessions",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "POST",
+"path": "/pos/cash/sessions/:id/close",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "GET",
+"path": "/pos/cash/sessions/current",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "GET",
+"path": "/pos/cash/sessions",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/cash/sessions/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/cash/movements",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "GET",
+"path": "/pos/catalog/products",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/catalog/products/low-stock",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/catalog/products/expiring",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/catalog/products/export",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/catalog/products/barcode/:code",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/catalog/products/:id",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/catalog/products",
+"roles": [
+"manager"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/catalog/products/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/catalog/products/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/catalog/products/delete-many",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/catalog/products/import",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/catalog/categories",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/catalog/categories",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/catalog/categories/delete",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/catalog/categories/import",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/catalog/library",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/catalog/library/:id/add",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/catalog/image-from-url",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/catalog/products/:id/stock",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/catalog/products/:id/stock/adjust",
+"roles": [
+"manager"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/catalog/stock/batches/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/sales",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "GET",
+"path": "/pos/sales/packs",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "POST",
+"path": "/pos/sales/:id/returns",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/sales",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "GET",
+"path": "/pos/sales/:id",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "POST",
+"path": "/pos/sales/:id/cancel",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/customers/debts",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/customers/:id/payments",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/customers/:id/write-off",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/customers/payments/:id/void",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/customers/:id/remind",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/customers/:id/remind-sms",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/customers",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/customers",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/customers/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/customers/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/customers/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/customers/:id/statement",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers/product-options",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers/price-history/:product_id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers/purchase-lookup/:code",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers/purchase-products",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers/:id/usual-products",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/suppliers/purchase-orders",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/suppliers/purchase-orders/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers/purchase-orders/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/suppliers/purchase-orders/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/suppliers/purchase-orders/:id/receive",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers/direct-purchases",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/suppliers/direct-purchases",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/suppliers/direct-purchases/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/suppliers/:id/payments",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/suppliers/payments/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/suppliers/payments/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/suppliers/:id/credits",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/suppliers/credits/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/suppliers/credits/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/suppliers",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/suppliers/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/suppliers/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/suppliers/:id",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/invoice-scans/links",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/invoice-scans/links/:token",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/invoice-scans/phone/:token",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/invoice-scans/phone/:token",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/invoice-scans",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/invoice-scans/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/invoice-scans/:id/discard",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/invoice-scans/:id/save",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/repairs/purchases",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/purchases",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/purchases/items/:itemId/assign",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/repairs/purchases/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/repairs/purchases/:id/receipt-image",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/purchases/scan",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/repairs/stats",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/repairs",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/repairs/options",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/repairs/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/repairs/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/:id/status",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/:id/events",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/:id/notified",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/:id/parts",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/repairs/parts/:partId",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/:id/payments",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/:id/collect",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/repairs/:id/warranty",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/repairs/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/finance/expense-categories",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/finance/expense-categories",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/finance/expense-categories/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/finance/expense-categories/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/finance/income-categories",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/finance/income-categories",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/finance/income-categories/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/finance/income-categories/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/finance/expenses",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/finance/expenses",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/finance/expenses/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/finance/expenses/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/finance/income",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/finance/income",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/finance/income/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/finance/income/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/finance/people",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/flexy/wallet/topup-options",
+"roles": []
+},
+{
+"method": "GET",
+"path": "/pos/flexy/wallet/topup-quote",
+"roles": []
+},
+{
+"method": "POST",
+"path": "/pos/flexy/wallet/topups",
+"roles": []
+},
+{
+"method": "GET",
+"path": "/pos/flexy/wallet/topups/:payment_id",
+"roles": []
+},
+{
+"method": "GET",
+"path": "/pos/flexy/wallet/entries",
+"roles": []
+},
+{
+"method": "GET",
+"path": "/pos/flexy/balance",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "GET",
+"path": "/pos/flexy/catalog",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "POST",
+"path": "/pos/flexy/topups",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "POST",
+"path": "/pos/flexy/vouchers",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "GET",
+"path": "/pos/flexy/orders",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "GET",
+"path": "/pos/flexy/orders/:id",
+"roles": [
+"manager",
+"cashier"
+]
+},
+{
+"method": "POST",
+"path": "/pos/flexy/orders/:id/refresh",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/flexy/orders/:id/reveal",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/reports/stats",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/reports/today",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/reports/sales",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/reports/ai",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/reports/history",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "POST",
+"path": "/pos/reports/history",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/reports/history/:id",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/settings",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "PUT",
+"path": "/pos/settings",
+"roles": [
+"manager",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/settings/offline",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "PUT",
+"path": "/pos/settings/offline",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/orders/count",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/search/peek",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/search",
+"roles": [
+"manager",
+"cashier",
+"repair"
+]
+},
+{
+"method": "GET",
+"path": "/pos/backup/summary",
+"roles": []
+},
+{
+"method": "GET",
+"path": "/pos/backup",
+"roles": []
+},
+{
+"method": "POST",
+"path": "/pos/backup/restore/preview",
+"roles": []
+},
+{
+"method": "POST",
+"path": "/pos/backup/restore",
+"roles": []
+},
+{
+"method": "GET",
+"path": "/pos/zakat",
+"roles": [
+"manager"
+]
+},
+{
+"method": "PUT",
+"path": "/pos/zakat/settings",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/zakat/assessments",
+"roles": [
+"manager"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/zakat/assessments/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/zakat/payments",
+"roles": [
+"manager"
+]
+},
+{
+"method": "DELETE",
+"path": "/pos/zakat/payments/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/sync/heartbeat",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/sync/push",
+"roles": null
+},
+{
+"method": "GET",
+"path": "/pos/sync/pull",
+"roles": null
+},
+{
+"method": "POST",
+"path": "/pos/sync/rescue",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/sync/devices",
+"roles": [
+"manager"
+]
+},
+{
+"method": "PATCH",
+"path": "/pos/sync/devices/:id",
+"roles": [
+"manager"
+]
+},
+{
+"method": "GET",
+"path": "/pos/sync/issues",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/sync/issues/:id/resolve",
+"roles": [
+"manager"
+]
+},
+{
+"method": "POST",
+"path": "/pos/sync/issues/:id/keep-mine",
+"roles": [
+"manager"
+]
+}
+]

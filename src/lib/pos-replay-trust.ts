@@ -18,6 +18,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 import { createMiddleware } from "hono/factory";
 import type { Context } from "hono";
 import type { PosStaffRole } from "./pos-auth";
+import type { Permissions } from "./pos-permissions";
 
 export const REPLAY_SECRET_HEADER = "x-pos-replay-secret";
 export const REPLAY_ROLE_HEADER = "x-pos-replay-role";
@@ -83,8 +84,14 @@ export const replayGate = createMiddleware(async (c, next) => {
 });
 
 /** The staff object a trusted replay's principal carries (null = owner). `name` is only for display. */
-export function replayStaff(author: ReplayAuthor, name = ""): { id: string; role: PosStaffRole; name: string } | null {
-  return author.role && author.staffId ? { id: author.staffId, role: author.role, name } : null;
+export function replayStaff(
+  author: ReplayAuthor,
+  info: string | { name: string; title?: string | null; permissions?: Permissions | null } = ""
+): { id: string; role: PosStaffRole; name: string; title?: string | null; permissions?: Permissions | null } | null {
+  if (!(author.role && author.staffId)) return null;
+  const i = typeof info === "string" ? { name: info } : info;
+  // `permissions` are the author's CURRENT ones (read at replay time); none = the role's defaults.
+  return { id: author.staffId, role: author.role, name: i.name, ...(i.title ? { title: i.title } : {}), ...(i.permissions ? { permissions: i.permissions } : {}) };
 }
 
 /** An `Idempotency-Key` header counts only on a trusted in-process replay; a client's own is ignored. */

@@ -43,7 +43,7 @@ describe("pos-sync-pull", () => {
   });
   it("gives the till a staff member's PIN verifier only while they are active", () => {
     const row = { id: "s1", name: "Amine", role: "cashier", is_active: true, pin_hash: "scrypt$aa$bb", pin_failed_attempts: 3, updated_at: "u" };
-    assert.deepEqual(tillStaffRow(row), { id: "s1", name: "Amine", role: "cashier", is_active: true, pin_verifier: "scrypt$aa$bb", updated_at: "u" });
+    assert.deepEqual(tillStaffRow(row), { id: "s1", name: "Amine", role: "cashier", title: null, permissions: null, is_active: true, pin_verifier: "scrypt$aa$bb", updated_at: "u" });
     assert.equal(tillStaffRow({ ...row, is_active: false }).pin_verifier, null);
   });
 

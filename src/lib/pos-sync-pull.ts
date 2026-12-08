@@ -7,6 +7,7 @@ import { CATALOG_PULL_TABLES, costAccess } from "./pos-sync-catalog-pull";
 import { SUPPLIER_PULL_TABLES } from "./pos-sync-supplier-pull";
 import { sellablePacks } from "./pos-sellable-packs";
 import type { PosStaffRole } from "./pos-auth";
+import { canSellAs, cleanTitle, isMissingColumn, storedPermissions, type Permissions } from "./pos-permissions";
 import { resolveNames } from "../routes/pos/customers/shared";
 import { toSaleReturns } from "../routes/pos/sales/shared";
 import { isMissingReturnsSchema } from "./pos-sale-returns-db";
@@ -18,6 +19,8 @@ export interface PullCtx {
   storeId: string;
   since: string | null;
   staffRole: PosStaffRole | null;
+  /** The pulling staff member's overrides (lib/pos-permissions.ts); absent = the role's defaults. */
+  staffPermissions?: Permissions | null;
   /** Keyset paging: only rows with id > after. */
   after: string | null;
 }
@@ -118,6 +121,9 @@ export function tillStaffRow(row: any) {
     id: row.id as string,
     name: row.name as string,
     role: row.role as string,
+    // The lock screen applies the unlocked member's permissions offline, so every row carries its own stored overrides.
+    title: cleanTitle(row.title),
+    permissions: storedPermissions(row.permissions),
     is_active: !!row.is_active,
     pin_verifier: row.is_active ? ((row.pin_hash as string | null) ?? null) : null,
     updated_at: row.updated_at as string,
@@ -235,12 +241,17 @@ export const PULL_TABLES: PullTable[] = [
     name: "staff",
     tombstones: "pos_staff",
     async load({ storeId, since, after }) {
-      let q = supabaseAdmin.from("pos_staff").select("id, name, role, is_active, pin_hash, updated_at").eq("store_id", storeId);
-      if (since) q = q.gte("updated_at", since);
-      if (after) q = q.gt("id", after);
-      const { data, error } = await q.order("id").limit(PULL_PAGE);
-      if (error) throw new Error(error.message);
-      return (data ?? []).map(tillStaffRow);
+      const read = async (cols: string) => {
+        let q = supabaseAdmin.from("pos_staff").select(cols).eq("store_id", storeId);
+        if (since) q = q.gte("updated_at", since);
+        if (after) q = q.gt("id", after);
+        return q.order("id").limit(PULL_PAGE);
+      };
+      let res = await read("id, name, role, is_active, pin_hash, updated_at, title, permissions");
+      // Before 20261214120000_pos_staff_permissions.sql: no overrides, no titles.
+      if (isMissingColumn(res.error)) res = await read("id, name, role, is_active, pin_hash, updated_at");
+      if (res.error) throw new Error(res.error.message);
+      return ((res.data ?? []) as any[]).map(tillStaffRow);
     },
   },
   {
@@ -283,8 +294,8 @@ export const PULL_TABLES: PullTable[] = [
   {
     name: "packs",
     replace: true,
-    async load({ storeId, staffRole }) {
-      return staffRole === "repair" ? [] : sellablePacks(storeId);
+    async load({ storeId, staffRole, staffPermissions }) {
+      return staffRole !== null && !canSellAs(staffRole, staffPermissions) ? [] : sellablePacks(storeId);
     },
   },
   deltaTable({
@@ -356,7 +367,7 @@ export const PULL_TABLES: PullTable[] = [
 export async function pullChanges(ctx: Omit<PullCtx, "after">, page?: { table: string; after: string | null }): Promise<{ tables: Record<string, PulledTable>; resync: boolean }> {
   // The normal pull never carries the restricted tables; they are asked for by name, and only by who may have them.
   const tables = page
-    ? PULL_TABLES.filter((t) => t.name === page.table && !t.replace && (!t.restricted || costAccess(ctx.staffRole)))
+    ? PULL_TABLES.filter((t) => t.name === page.table && !t.replace && (!t.restricted || costAccess(ctx.staffRole, ctx.staffPermissions)))
     : PULL_TABLES.filter((t) => !t.restricted);
   const tracked = page ? [] : tables.filter((t) => t.tombstones).map((t) => t.tombstones as string);
   const [rows, verdict] = await Promise.all([

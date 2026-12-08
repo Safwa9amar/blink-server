@@ -23,7 +23,20 @@ export const PosMessage = z.object({ message: z.string() }).openapi("PosMessage"
 export const PosStoreBrief = z
   .object({ id: z.string(), name: z.string(), logo: z.string().nullable(), status: z.string() })
   .openapi("PosStoreBrief");
-export const PosStaffBrief = z.object({ id: z.string(), name: z.string(), role: staffRole }).openapi("PosStaffBrief");
+const staffTitle = z.string().trim().max(40).nullable();
+/** Stored per-staff overrides {permission key: boolean}; null = the base role's defaults. Keys: src/lib/pos-permissions.ts. */
+const staffPermissions = z.record(z.string(), z.boolean()).nullable();
+export const PosStaffBrief = z
+  .object({
+    id: z.string(),
+    name: z.string(),
+    role: staffRole,
+    title: staffTitle.describe("Label shown instead of the role name"),
+    permissions: staffPermissions.describe("Stored overrides over the role defaults (not the effective set)"),
+  })
+  .openapi("PosStaffBrief");
+/** The lock screen's list: no admin fields, no permissions. */
+export const PosStaffPick = z.object({ id: z.string(), name: z.string(), role: staffRole, title: staffTitle }).openapi("PosStaffPick");
 
 export const PosTokens = z
   .object({
@@ -109,6 +122,8 @@ export const PosStaffRow = z
     id: z.string(),
     name: z.string(),
     role: staffRole,
+    title: staffTitle,
+    permissions: staffPermissions,
     is_active: z.boolean(),
     created_at: z.string(),
     updated_at: z.string(),
@@ -117,14 +132,17 @@ export const PosStaffRow = z
 export const PosStaffListResponse = z.object({ staff: z.array(PosStaffRow) }).openapi("PosStaffListResponse");
 export const PosStaffResponse = z.object({ staff: PosStaffRow }).openapi("PosStaffResponse");
 /** Staff who can sign in on this till (no admin fields) — what the lock screen lists. */
-export const PosStaffPickResponse = z.object({ staff: z.array(PosStaffBrief) }).openapi("PosStaffPickResponse");
+export const PosStaffPickResponse = z.object({ staff: z.array(PosStaffPick) }).openapi("PosStaffPickResponse");
 
-export const createPosStaffSchema = z.object({ name: z.string().trim().min(1).max(80), role: staffRole, pin }).openapi("PosStaffCreate");
+export const createPosStaffSchema = z
+  .object({ name: z.string().trim().min(1).max(80), role: staffRole, pin, title: staffTitle.optional(), permissions: staffPermissions.optional() }).openapi("PosStaffCreate");
 export const updatePosStaffSchema = z
   .object({
     name: z.string().trim().min(1).max(80).optional(),
     role: staffRole.optional(),
     pin: pin.optional(),
     is_active: z.boolean().optional(),
+    title: staffTitle.optional(),
+    permissions: staffPermissions.optional(),
   })
   .openapi("PosStaffUpdate");

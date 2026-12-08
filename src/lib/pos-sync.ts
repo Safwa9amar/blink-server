@@ -1,5 +1,6 @@
 // Blink POS offline sync — pure rules (routes/pos/sync). No I/O here: the DB side is pos-sync-store.ts.
 import type { PosStaffRole } from "./pos-auth";
+import type { Permissions } from "./pos-permissions";
 
 /** Operations per push request. */
 export const SYNC_MAX_OPS = 50;
@@ -82,12 +83,14 @@ export interface OpContext {
   callApi?: ApiCaller;
   opResults?: OpResultsLookup;
   /** Rescue uploads only: the uploading session's own staff/role. An `api.call` author never exceeds it (null role = the owner). */
-  authorCap?: { staffId: string | null; staffRole: PosStaffRole | null };
+  authorCap?: { staffId: string | null; staffRole: PosStaffRole | null; staffPermissions?: Permissions | null };
   storeId: string;
   deviceId: string;
   /** The staff member who made the operation (null = the owner, or a staff member deleted since). */
   staffId: string | null;
   staffRole: PosStaffRole | null;
+  /** That staff member's current per-staff overrides (lib/pos-permissions.ts); absent / null = their role's defaults. */
+  staffPermissions?: Permissions | null;
   actorUserId: string;
   opId: string;
   /** When it happened, corrected for a wrong till clock. */
@@ -106,13 +109,13 @@ export type ClaimResult = { state: "new" } | { state: "done"; outcome: OpOutcome
 
 export interface RunDeps {
   handlers: Record<string, OpHandler>;
-  ctx: Omit<OpContext, "opId" | "occurredAt" | "staffId" | "staffRole">;
+  ctx: Omit<OpContext, "opId" | "occurredAt" | "staffId" | "staffRole" | "staffPermissions">;
   serverNow: Date;
   deviceNow: string;
   /** Reserve the op_id. `done` = already recorded; `busy` = another request is on it. */
   claim(op: SyncOp, occurredAt: string, staffId: string | null): Promise<ClaimResult>;
   /** The op's author as this store knows them now. `undefined` = the op named nobody: use the session. */
-  resolveStaff(staffId: string | null | undefined): Promise<{ staffId: string | null; staffRole: PosStaffRole | null }>;
+  resolveStaff(staffId: string | null | undefined): Promise<{ staffId: string | null; staffRole: PosStaffRole | null; staffPermissions?: Permissions | null }>;
   finish(op: SyncOp, outcome: OpOutcome): Promise<void>;
   /** Undo a claim after a crash, so a retry starts clean. */
   release(op: SyncOp): Promise<void>;
@@ -272,7 +275,7 @@ export async function runOps(ops: SyncOp[], deps: RunDeps): Promise<OpResult[]> 
   for (let i = 0; i < sorted.length; i++) {
     const op = sorted[i];
     const occurredAt = correctOccurredAt(op.occurred_at, deps.deviceNow, deps.serverNow);
-    let who: { staffId: string | null; staffRole: PosStaffRole | null };
+    let who: { staffId: string | null; staffRole: PosStaffRole | null; staffPermissions?: Permissions | null };
     try {
       who = await deps.resolveStaff(op.staff_id);
     } catch (e) {
