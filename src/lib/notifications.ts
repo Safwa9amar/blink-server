@@ -108,7 +108,8 @@ async function pushToUser(
   hrefOverride: string | null
 ): Promise<void> {
   // A customer's notification settings (mute all / push off / offers / rewards)
-  // stop the push; the in-app notification is already saved. Security types pass.
+  // stop MARKETING pushes only; the in-app notification is already saved.
+  // Transactional + security types always pass (see notification-preferences.ts).
   if (role === "customer" && !(await userAllows(userId, "push", notif.type))) return;
   const href = hrefOverride ?? detailHref(role, notif.type, notif.id);
   // A merchant notification about one store's product / pack names the store:
@@ -182,7 +183,7 @@ export async function broadcastNotification(
 export async function broadcastToRoles(
   roles: UserRole[],
   input: Omit<CreateNotificationInput, "userId" | "role">
-): Promise<{ userIds: string[] }> {
+): Promise<{ userIds: string[]; customerIds: string[] }> {
   // Held, not just active: a rider currently switched to customer still gets
   // rider announcements, in the rider feed.
   const { data: users, error } = await supabaseAdmin
@@ -193,7 +194,7 @@ export async function broadcastToRoles(
   if (error || !users || users.length === 0) {
     if (error)
       console.error("[notifications] broadcast user lookup failed", error.message);
-    return { userIds: [] };
+    return { userIds: [], customerIds: [] };
   }
 
   const notif = await insertNotificationContent({
@@ -208,7 +209,7 @@ export async function broadcastToRoles(
     targetRoles: roles,
     createdBy: input.createdBy,
   });
-  if (!notif) return { userIds: [] };
+  if (!notif) return { userIds: [], customerIds: [] };
 
   // The targeted roles each user holds, in `roles` order.
   const held = users.map((u) => ({
@@ -227,7 +228,7 @@ export async function broadcastToRoles(
     );
   if (recErr) {
     console.error("[notifications] broadcast recipients insert failed", recErr.message);
-    return { userIds: [] };
+    return { userIds: [], customerIds: [] };
   }
 
   // One push per device owner, opening the active role's copy when it was
@@ -245,5 +246,9 @@ export async function broadcastToRoles(
     );
   }
 
-  return { userIds: held.map((u) => u.id) };
+  return {
+    userIds: held.map((u) => u.id),
+    // Users reached with a customer-role recipient row (the only ones whose preferences apply).
+    customerIds: held.filter((u) => u.roles.includes("customer")).map((u) => u.id),
+  };
 }
