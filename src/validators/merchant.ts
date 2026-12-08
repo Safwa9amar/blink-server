@@ -706,7 +706,7 @@ export const MerchantEarningsResponse = z
     in_store: InStoreFiguresSchema.describe("Blink POS walk-in sales for the period (no Blink commission or dues)"),
     net_income: z.number(),
     sales_count: z.number().int(),
-    items_sold: z.number().int().describe("Units on delivered orders in the period"),
+    items_sold: z.number().int().describe("Items on delivered orders in the period, as a whole number: a unit line adds its quantity, a weight-sold line (kg) counts as 1, a pack line adds its pack count"),
     gross_income: breakdownSchema,
     commissions_taxes: breakdownSchema,
     operations: z.array(MerchantOperationSchema),

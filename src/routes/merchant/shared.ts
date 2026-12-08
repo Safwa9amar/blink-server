@@ -193,7 +193,7 @@ export interface StoreOrder {
   discount: number;
   total: number;
   /** `pack_id` marks a pack line (its name is the pack's name). */
-  items: { name: string; quantity: number; unit_price: number; pack_id?: string }[];
+  items: { name: string; quantity: number; unit_price: number; pack_id?: string; sold_by?: string }[];
   store_rating: number | null;
   created_at: string;
   /** Rates snapshotted at order time (null on orders created before snapshots). */

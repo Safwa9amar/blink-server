@@ -71,7 +71,7 @@ app.openapi(
       .eq("id", id)
       .eq("is_active", true)
       .maybeSingle();
-    if (!data) return c.json({ error: "Benefit not found" }, 404);
+    if (!data || !notExpired(data)) return c.json({ error: "Benefit not found" }, 404);
     return c.json({ benefit: toBenefit(data) }, 200);
   }
 );

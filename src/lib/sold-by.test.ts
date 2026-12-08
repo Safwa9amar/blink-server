@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { hasAtMostDecimals, lineTotal, validateLineQuantity } from "./sold-by";
+import { hasAtMostDecimals, itemsSoldCount, lineTotal, validateLineQuantity } from "./sold-by";
 
 describe("hasAtMostDecimals", () => {
   it("allows up to 3 decimals, tolerating float noise", () => {
@@ -39,5 +39,21 @@ describe("lineTotal", () => {
     assert.equal(lineTotal(33.33, 1.5), 50);
     assert.equal(lineTotal(199.99, 0.333), 66.6);
     assert.equal(lineTotal(25, 2), 50);
+  });
+});
+
+describe("itemsSoldCount", () => {
+  it("counts units, 1 per weight line, and packs as integers", () => {
+    assert.equal(
+      itemsSoldCount([
+        { quantity: 3 },
+        { quantity: 1.5, sold_by: "weight" },
+        { quantity: 2, sold_by: "unit" },
+        { quantity: 2 }, // pack line: 2 packs
+      ]),
+      7
+    );
+    assert.equal(Number.isInteger(itemsSoldCount([{ quantity: 0.35, sold_by: "weight" }])), true);
+    assert.equal(itemsSoldCount(null), 0);
   });
 });
