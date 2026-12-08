@@ -685,6 +685,10 @@ export const MerchantOperationSchema = z
     store_name: z.string().nullable(),
     created_at: z.string(),
     amount: z.number(),
+    fee: z
+      .number()
+      .nullable()
+      .describe("Blink commission + stamp duty on a delivered sale, at the rates the order was placed under; null otherwise"),
     status: z.enum(["completed", "pending", "cancelled"]),
   })
   .openapi("MerchantOperation");
@@ -702,6 +706,7 @@ export const MerchantEarningsResponse = z
     in_store: InStoreFiguresSchema.describe("Blink POS walk-in sales for the period (no Blink commission or dues)"),
     net_income: z.number(),
     sales_count: z.number().int(),
+    items_sold: z.number().int().describe("Units on delivered orders in the period"),
     gross_income: breakdownSchema,
     commissions_taxes: breakdownSchema,
     operations: z.array(MerchantOperationSchema),

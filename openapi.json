@@ -14160,6 +14160,10 @@
           "sales_count": {
             "type": "integer"
           },
+          "items_sold": {
+            "type": "integer",
+            "description": "Units on delivered orders in the period"
+          },
           "gross_income": {
             "$ref": "#/components/schemas/EarningsBreakdownModel"
           },
@@ -14177,6 +14181,7 @@
           "in_store",
           "net_income",
           "sales_count",
+          "items_sold",
           "gross_income",
           "commissions_taxes",
           "operations"
@@ -14265,6 +14270,11 @@
           "amount": {
             "type": "number"
           },
+          "fee": {
+            "type": "number",
+            "nullable": true,
+            "description": "Blink commission + stamp duty on a delivered sale, at the rates the order was placed under; null otherwise"
+          },
           "status": {
             "type": "string",
             "enum": [
@@ -14282,6 +14292,7 @@
           "store_name",
           "created_at",
           "amount",
+          "fee",
           "status"
         ]
       },

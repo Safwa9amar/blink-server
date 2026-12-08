@@ -54,6 +54,7 @@ app.openapi(route, async (c) => {
   const stampByRate: SalesByRate = new Map();
   let discounts = 0;
   let salesCount = 0;
+  let itemsSold = 0;
   const operations: any[] = [];
 
   for (const o of orders) {
@@ -67,16 +68,20 @@ app.openapi(route, async (c) => {
       grossSales += orderSale(o);
       // Each order at the rates it was placed under (a null snapshot: the store's current rate).
       const fallback = current.get(o.store_id);
-      addSale(commissionByRate, snapshotRate(o.merchant_commission_rate, fallback?.commission ?? 0), orderSale(o));
-      addSale(stampByRate, snapshotRate(o.stamp_duty_rate, fallback?.stamp ?? 0), orderSale(o));
+      const commissionRate = snapshotRate(o.merchant_commission_rate, fallback?.commission ?? 0);
+      const stampRate = snapshotRate(o.stamp_duty_rate, fallback?.stamp ?? 0);
+      addSale(commissionByRate, commissionRate, orderSale(o));
+      addSale(stampByRate, stampRate, orderSale(o));
       discounts += o.discount;
       salesCount += 1;
-      operations.push({ ...base, id: o.id, type: "sale", amount: orderSale(o), status: "completed" });
+      itemsSold += (o.items ?? []).reduce((n, it) => n + (Number(it.quantity) || 0), 0);
+      const fee = round2(round2(orderSale(o) * commissionRate) + round2(orderSale(o) * stampRate));
+      operations.push({ ...base, id: o.id, type: "sale", amount: orderSale(o), fee, status: "completed" });
     } else if (PENDING.has(o.status) && o.merchant_status !== "pending") {
-      operations.push({ ...base, id: o.id, type: "sale", amount: orderSale(o), status: "pending" });
+      operations.push({ ...base, id: o.id, type: "sale", amount: orderSale(o), fee: null, status: "pending" });
     } else if (o.status === "canceled" && o.merchant_status && o.merchant_status !== "pending") {
       // Canceled after the merchant accepted it — shows as a refund.
-      operations.push({ ...base, id: o.id, type: "refund", amount: -orderSale(o), status: "cancelled" });
+      operations.push({ ...base, id: o.id, type: "refund", amount: -orderSale(o), fee: null, status: "cancelled" });
     }
   }
 
@@ -98,6 +103,7 @@ app.openapi(route, async (c) => {
       store_name: p.store_id ? names.get(p.store_id) ?? null : null,
       created_at: p.created_at,
       amount: -Number(p.amount),
+      fee: null,
       status: p.status === "cancelled" ? "cancelled" : p.status === "pending" ? "pending" : "completed",
     });
   }
@@ -113,6 +119,7 @@ app.openapi(route, async (c) => {
       in_store,
       net_income: round2(gross - taxes),
       sales_count: salesCount,
+      items_sold: itemsSold,
       gross_income: {
         total: gross,
         details: [
