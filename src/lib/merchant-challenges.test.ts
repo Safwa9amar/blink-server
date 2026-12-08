@@ -14,6 +14,15 @@ describe("merchant challenge progress", () => {
     ];
     assert.deepEqual(countProgress(c, "2026-12-03T00:00:00Z", orders), { progress: 1, cancellations: 0 });
   });
+  it("does not count the merchant's own orders", () => {
+    const own = { ...o("delivered", "2026-12-05T10:00:00Z"), customer_id: "m1" };
+    const other = { ...o("delivered", "2026-12-05T11:00:00Z"), customer_id: "c9" };
+    const ownRejected = { ...o("merchant_rejected", "2026-12-05T12:00:00Z"), customer_id: "m1" };
+    assert.deepEqual(countProgress(c, "2026-12-01T00:00:00Z", [own, other, ownRejected], "m1"), {
+      progress: 1,
+      cancellations: 0,
+    });
+  });
   it("counts store rejections and merchant cancellations, not customer ones", () => {
     const orders = [
       o("merchant_rejected", "2026-12-05T10:00:00Z"),

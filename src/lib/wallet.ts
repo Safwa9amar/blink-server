@@ -207,7 +207,12 @@ export async function postTripPenalty(tripId: string, riderId: string, penalty: 
   });
 }
 
-/** Post a challenge reward the moment it is won (`challenge:<challenge_id>:<rider_id>`). */
+/**
+ * Post a challenge reward (`challenge:<challenge_id>:<rider_id>`), idempotent on
+ * that key. Unlike the quiet postings it THROWS when the ledger write fails, so
+ * the caller can leave the challenge unsettled and retry (the key makes a retry
+ * safe: the reward is never paid twice).
+ */
 export async function postChallengeReward(
   challengeId: string,
   riderId: string,
@@ -215,7 +220,7 @@ export async function postChallengeReward(
   role: "rider" | "merchant" = "rider"
 ) {
   if (!reward) return;
-  await postQuietly("challenge reward", {
+  const { error } = await postToWallet({
     userId: riderId,
     role,
     amount: reward,
@@ -225,6 +230,7 @@ export async function postChallengeReward(
     refId: challengeId,
     allowNegative: true,
   });
+  if (error) throw new Error(`challenge reward not posted: ${error.message}`);
 }
 
 /** The rider's ledger balance when the wallet exists and was backfilled; null → use the derived path. */
