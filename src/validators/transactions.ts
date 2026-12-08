@@ -155,6 +155,8 @@ export const AgentAccessError = z
     code: z.enum([...AGENT_ACCESS_CODES, "pin_locked", "wrong_agent", "wallet_frozen"]).optional(),
     /** pin_locked: seconds until the PIN unlocks. */
     retry_after: z.number().optional(),
+    /** A wrong PIN: tries left before the PIN locks. */
+    attempts_left: z.number().optional(),
   })
   .openapi("AgentAccessError");
 
@@ -196,8 +198,10 @@ export const CashRequestError = z
 export const PinError = z
   .object({
     error: z.string(),
-    code: z.enum(["pin_locked", "wallet_frozen"]).optional(),
+    code: z.enum(["pin_locked", "wallet_frozen", "pin_reset_required"]).optional(),
     retry_after: z.number().optional(),
+    /** A wrong PIN: tries left before the PIN locks. */
+    attempts_left: z.number().optional(),
   })
   .openapi("PinError");
 

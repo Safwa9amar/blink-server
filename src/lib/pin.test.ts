@@ -9,6 +9,8 @@ import {
   PIN_LOCK_MS,
   PIN_MAX_ATTEMPTS,
   pinFailureBody,
+  isPinResetVerified,
+  PIN_RESET_WINDOW_MS,
   verifyPin,
 } from "./pin";
 
@@ -83,7 +85,7 @@ describe("pinFailureBody", () => {
   it("answers a wrong PIN with a codeless 403 (apps treat it as a wrong PIN)", () => {
     assert.deepEqual(pinFailureBody({ ok: false, reason: "invalid", attempts_left: 3 }), {
       status: 403,
-      body: { error: "Invalid PIN" },
+      body: { error: "Invalid PIN", attempts_left: 3 },
     });
   });
 
@@ -98,5 +100,23 @@ describe("pinFailureBody", () => {
       status: 400,
       body: { error: "PIN not set up" },
     });
+  });
+});
+
+describe("PIN reset verification window", () => {
+  const now = new Date("2026-12-08T10:00:00Z");
+
+  it("is valid until the stored time", () => {
+    assert.equal(isPinResetVerified(new Date(now.getTime() + 1000).toISOString(), now), true);
+    assert.equal(isPinResetVerified(new Date(now.getTime() - 1000).toISOString(), now), false);
+  });
+
+  it("is not valid when nothing was verified", () => {
+    assert.equal(isPinResetVerified(null, now), false);
+    assert.equal(isPinResetVerified(undefined, now), false);
+  });
+
+  it("lasts ten minutes", () => {
+    assert.equal(PIN_RESET_WINDOW_MS, 600_000);
   });
 });
