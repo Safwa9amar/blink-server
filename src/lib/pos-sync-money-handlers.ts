@@ -61,7 +61,7 @@ export function parse<S extends z.ZodTypeAny>(schema: S, payload: unknown): Pars
 
 /** null = allowed. A refused staff role is recorded in the review list (the owner sees what was attempted). */
 export function gate(kind: string, ctx: OpContext): OpOutcome | null {
-  return canDo(kind, ctx.staffRole) ? null : rejection(kind, "pos_role_denied", "This staff member is not allowed to do this.");
+  return canDo(kind, ctx.staffRole, ctx.staffPermissions) ? null : rejection(kind, "pos_role_denied", "This staff member is not allowed to do this.");
 }
 
 const RPC_CODES = new Set([

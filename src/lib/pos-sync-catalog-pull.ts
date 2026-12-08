@@ -9,6 +9,7 @@
 // imports this one), so the page size is repeated and checked against PULL_PAGE in the tests.
 import { categoryList } from "../routes/pos/catalog/shared";
 import type { PosStaffRole } from "./pos-auth";
+import { canSeeCosts, type Permissions } from "./pos-permissions";
 import type { PullTable } from "./pos-sync-pull";
 import { supabaseAdmin } from "./supabase";
 
@@ -25,8 +26,8 @@ const num = (v: unknown) => Number(v ?? 0);
 const nnum = (v: unknown) => (v == null ? null : Number(v));
 const windowStart = () => new Date(Date.now() - MOVEMENT_DAYS * 86_400_000).toISOString();
 
-/** Who may receive the cost tables: the owner (no staff role) and managers. */
-export const costAccess = (role: PosStaffRole | null) => role === null || role === "manager";
+/** Who may receive the cost tables: the owner (no staff role) and staff holding `see_costs` (managers by default). */
+export const costAccess = (role: PosStaffRole | null, permissions?: Permissions | null) => role === null || canSeeCosts({ role, permissions });
 
 /** The cost picture of one product: last cost (the product row) + what the batches on the shelf say. */
 export function toCostRow(

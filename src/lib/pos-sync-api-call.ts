@@ -80,7 +80,8 @@
 import { env } from "../config/env";
 import { replayHeaders } from "./pos-replay-trust";
 import { SessionEndedError, TransientDeferral, type ApiCaller, type OpContext, type OpHandler, type OpOutcome, type OpResultsLookup } from "./pos-sync";
-import type { PosStaffRole } from "./pos-auth";
+import { posMerchantAccess, type PosStaffRole } from "./pos-auth";
+import { decideRequest, merchantAccessAllowed, type Permissions } from "./pos-permissions";
 import { supabaseAdmin } from "./supabase";
 
 type Method = "POST" | "PUT" | "PATCH" | "DELETE";
@@ -309,11 +310,26 @@ const rank = (role: PosStaffRole | null) => (role === null ? 4 : (RANK[role] ?? 
  * uploading session) it is the LOWER of the claimed author and the uploader: a rescue file is an unauthenticated artifact, so
  * `staff_id: null` (the owner) in it never gives more than the uploader has.
  */
-export function effectiveAuthor(ctx: Pick<OpContext, "staffId" | "staffRole" | "authorCap">): { staffId: string | null; role: PosStaffRole | null } {
-  const claimed = { staffId: ctx.staffId, role: ctx.staffRole };
+export function effectiveAuthor(
+  ctx: Pick<OpContext, "staffId" | "staffRole" | "authorCap"> & { staffPermissions?: Permissions | null }
+): { staffId: string | null; role: PosStaffRole | null; permissions: Permissions | null } {
+  const claimed = { staffId: ctx.staffId, role: ctx.staffRole, permissions: ctx.staffPermissions ?? null };
   const cap = ctx.authorCap;
   if (!cap) return claimed;
-  return rank(claimed.role) <= rank(cap.staffRole) ? claimed : { staffId: cap.staffId, role: cap.staffRole };
+  return rank(claimed.role) <= rank(cap.staffRole) ? claimed : { staffId: cap.staffId, role: cap.staffRole, permissions: cap.staffPermissions ?? null };
+}
+
+/**
+ * Whether the op's author may make this call: the same decision the route's own `requirePosRole` / the merchant access check
+ * will make for the in-process request, from the author's permissions as they are now (the owner, role null, always passes).
+ * `paths` here are base-less (`/pos/...`, `/merchant/...`).
+ */
+export function authorMay(author: { role: PosStaffRole | null; permissions?: Permissions | null }, rule: ApiCallRule, path: string): boolean {
+  if (author.role === null) return true;
+  const staff = { role: author.role, permissions: author.permissions ?? null };
+  if (path.startsWith("/pos/")) return decideRequest(staff, rule.roles, rule.method, path).allowed;
+  const access = posMerchantAccess(rule.method, path);
+  return access ? merchantAccessAllowed(staff, access).allowed : rule.roles.includes(author.role);
 }
 
 export const API_CALL_HANDLER: OpHandler = async (ctx: OpContext, payload: unknown) => {
@@ -324,7 +340,7 @@ export const API_CALL_HANDLER: OpHandler = async (ctx: OpContext, payload: unkno
   if (!rule) return reject("api_call_not_allowed", "This call cannot be replayed offline.");
   // The op's author must be allowed to make this call (the route checks the same author again, as the in-process request's principal).
   const author = effectiveAuthor(ctx);
-  if (author.role !== null && !rule.roles.includes(author.role)) return reject("pos_role_denied", `This call needs the owner or a ${rule.roles.join(" | ")}.`);
+  if (!authorMay(author, rule, p.path.replace(PLACEHOLDER, "x"))) return reject("pos_role_denied", `This call needs the owner or a ${rule.roles.join(" | ")}.`);
   // Depth and placeholder count first: nothing may recurse over a hostile body (JSON.stringify, the scan and the substitution all do).
   let refs: string[];
   try {
@@ -365,7 +381,7 @@ export const API_CALL_HANDLER: OpHandler = async (ctx: OpContext, payload: unkno
   // The final path must be a permitted one (a placeholder cannot turn a denied path into a call) and the final author / body rules hold.
   const finalRule = matchAllowlist(method, finalPath);
   if (!finalRule || (finalRule.body && !finalRule.body(body))) return reject("api_call_not_allowed", "This call cannot be replayed offline.");
-  if (author.role !== null && !finalRule.roles.includes(author.role)) return reject("pos_role_denied", `This call needs the owner or a ${finalRule.roles.join(" | ")}.`);
+  if (!authorMay(author, finalRule, finalPath)) return reject("pos_role_denied", `This call needs the owner or a ${finalRule.roles.join(" | ")}.`);
   if (!ctx.callApi) throw new Error("api.call: dispatcher not available");
   // The op id rides along as an idempotency key: create routes that can honour it (see lib/pos-idempotency.ts) never create twice.
   const res = await ctx.callApi({ method, path: finalPath, body, idempotencyKey: ctx.opId, author });

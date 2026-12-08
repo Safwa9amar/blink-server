@@ -6,6 +6,7 @@ import { supabaseAdmin } from "../../../lib/supabase";
 import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router, z } from "../../../openapi";
 import { PosCancelSaleResponse, PosSaleDetailResponse, PosSaleError, PosSaleListResponse, posCancelSaleSchema, posListSalesSchema } from "../../../validators/pos-sales";
+import { effective } from "../../../lib/pos-permissions";
 import { canSeeCost, fetchAll } from "../catalog/shared";
 import { loadSaleStore, loadSaleWithReturns, ownerDisplayName, SALE_SELECT, SALE_SELECT_RETURNED, toPosSale } from "./shared";
 
@@ -27,8 +28,8 @@ app.openapi(
   async (c) => {
     const { storeId, staff } = getPos(c);
     const q = c.req.valid("query");
-    // A cashier only ever sees the sales they rang up themselves.
-    const staffId = staff?.role === "cashier" ? staff.id : q.staff_id;
+    // Staff without `sales_history` (a cashier, by default) only ever see the sales they rang up themselves.
+    const staffId = staff && !effective(staff, "sales_history") ? staff.id : q.staff_id;
     const build = (select: string, opts?: { count?: "exact"; head?: boolean }) => {
       let query = supabaseAdmin.from("pos_sales").select(select, opts as any).eq("store_id", storeId);
       if (q.from) query = query.gte("sale_date", q.from);
@@ -70,7 +71,7 @@ app.openapi(
   async (c) => {
     const { storeId, staff } = getPos(c);
     const data = await loadSaleWithReturns(storeId, c.req.valid("param").id).catch(() => null);
-    if (!data || (staff?.role === "cashier" && (data as any).staff_id !== staff.id)) return c.json({ error: "Sale not found" }, 404);
+    if (!data || (staff && !effective(staff, "sales_history") && (data as any).staff_id !== staff.id)) return c.json({ error: "Sale not found" }, 404);
     return c.json({ sale: toPosSale(data, { showCost: canSeeCost(c) }), store: await loadSaleStore(storeId) }, 200);
   }
 );

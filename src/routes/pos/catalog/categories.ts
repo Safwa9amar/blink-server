@@ -32,6 +32,7 @@ app.openapi(
     operationId: "posListCategories",
     tags: ["pos"],
     security: bearer,
+    middleware: [requirePosRole("manager", "cashier", "repair")] as const,
     responses: { 200: json(PosCategoryListResponse), ...common },
   }),
   async (c) => c.json({ categories: (await categoryList(getPos(c).storeId)).categories }, 200)

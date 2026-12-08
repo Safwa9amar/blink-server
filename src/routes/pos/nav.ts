@@ -1,6 +1,6 @@
 // GET /pos/nav — everything the POS sidebar shows live, in one round trip:
 // the store's open/closed state and the counters on its areas.
-import { countLowStock, isPendingMerchantOrder, navCountVisibility, OPEN_ORDER_STATUSES } from "../../lib/pos-nav";
+import { countLowStock, isPendingMerchantOrder, navCountVisibilityFor, OPEN_ORDER_STATUSES } from "../../lib/pos-nav";
 import { flexyEnabled } from "../../lib/flexy-orders";
 import { storeOpenState } from "../../lib/store-categories";
 import { supabaseAdmin } from "../../lib/supabase";
@@ -23,7 +23,7 @@ const headCount = (r: { count: number | null }) => r.count ?? 0;
 
 app.openapi(route, async (c) => {
   const { storeId, staff } = getPos(c);
-  const show = navCountVisibility(staff?.role ?? null);
+  const show = navCountVisibilityFor(staff);
   const [store, orders, products, packs, customers, repairs, review] = await Promise.all([
     supabaseAdmin.from("stores").select("hours, is_open, manual_override, city, wilaya").eq("id", storeId).maybeSingle(),
     supabaseAdmin
@@ -40,8 +40,8 @@ app.openapi(route, async (c) => {
     show.repairs
       ? supabaseAdmin.from("pos_repair_jobs").select("id", { count: "exact", head: true }).eq("store_id", storeId).eq("status", "READY")
       : Promise.resolve(null),
-    // Owner and manager only (same audience as show.packs); cashier / repair never see the review count.
-    show.packs
+    // The sync review count: owner, or staff allowed to manage settings (managers by default).
+    show.review
       ? supabaseAdmin.from("pos_sync_issues").select("id", { count: "exact", head: true }).eq("store_id", storeId).is("resolved_at", null).neq("severity", "info")
       : Promise.resolve(null),
   ]);

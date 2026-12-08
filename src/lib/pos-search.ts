@@ -1,6 +1,8 @@
 // Blink POS global search — pure rules (no I/O): intent detection, ranking, trigram fuzzy
 // matching, a safe PostgREST `or()` builder and the per-kind hit builders. The route is
 // routes/pos/search; the contract is safwanPos docs/superpowers/specs/2026-11-30-pos-global-search-design.md.
+import type { PosStaffRole } from "./pos-auth";
+import { keyAllowed, type PermissionKey, type PermStaff } from "./pos-permissions";
 import { normalizeSearch } from "./search-normalize";
 
 export const SEARCH_KINDS = [
@@ -555,6 +557,27 @@ export const KIND_ROLES: Record<SearchKind, readonly SearchRole[]> = {
   purchase_order: ["owner", "manager"],
   expense: ["owner", "manager", "repair"],
 };
+/**
+ * The same gates by permission (lib/pos-permissions.ts): with no overrides every role gets exactly the kinds KIND_ROLES lists
+ * (pos-search.test.ts proves it); an owner override of the key decides otherwise. `any` = every staff member.
+ */
+export const KIND_GATES: Record<SearchKind, "any" | { key: PermissionKey; base?: readonly PosStaffRole[] }> = {
+  product: { key: "products_view" },
+  pack: { key: "products_manage" },
+  customer: { key: "customers" },
+  sale: { key: "till_sell" },
+  order: "any",
+  repair: { key: "repairs" },
+  supplier: { key: "purchases" },
+  purchase_order: { key: "purchases", base: ["manager"] },
+  expense: { key: "expenses" },
+};
+export function kindAllowedFor(staff: PermStaff | null, kind: SearchKind): boolean {
+  if (staff === null) return true;
+  const g = KIND_GATES[kind];
+  return g === "any" ? true : keyAllowed(staff, { kind: "key", key: g.key, ...(g.base ? { base: g.base } : {}) });
+}
+export const kindsForStaff = (staff: PermStaff | null): SearchKind[] => SEARCH_KINDS.filter((k) => kindAllowedFor(staff, k));
 export const kindsForRole = (role: SearchRole): SearchKind[] => SEARCH_KINDS.filter((k) => KIND_ROLES[k].includes(role));
 /** Cashiers (and repair staff) never see cost or margin. */
 export const roleSeesCost = (role: SearchRole) => role === "owner" || role === "manager";
@@ -566,8 +589,9 @@ export function parseKinds(csv: string | undefined | null): SearchKind[] | null 
 }
 
 /** Kinds to search: role-allowed ∩ prefix filter ∩ `kinds` param. */
-export function resolveKinds(role: SearchRole, filter: readonly SearchKind[] | null, requested: readonly SearchKind[] | null): SearchKind[] {
-  return kindsForRole(role).filter((k) => (!filter || filter.includes(k)) && (!requested || requested.includes(k)));
+export function resolveKinds(who: SearchRole | PermStaff | null, filter: readonly SearchKind[] | null, requested: readonly SearchKind[] | null): SearchKind[] {
+  const allowed = typeof who === "string" ? kindsForRole(who) : kindsForStaff(who);
+  return allowed.filter((k) => (!filter || filter.includes(k)) && (!requested || requested.includes(k)));
 }
 
 /** Which kinds an intent makes worth querying (a phone number never matches an expense). */

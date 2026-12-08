@@ -50,7 +50,8 @@ import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, errorResponses, json, router } from "../../../openapi";
 import { PosSearchResponse, posSearchQuery } from "../../../validators/pos-search";
 import { fetchAll } from "../catalog/shared";
-import { CANDIDATE_CAP, cached, roleOf } from "./shared";
+import { effective, type PermStaff } from "../../../lib/pos-permissions";
+import { CANDIDATE_CAP, cached, roleOf, staffOf } from "./shared";
 
 const app = router();
 
@@ -66,6 +67,7 @@ interface Ctx {
   storeId: string;
   staffId: string | null;
   role: ReturnType<typeof roleOf>;
+  staff: PermStaff | null;
   intent: SearchIntent;
   cap: number;
   /** Terms for ilike (raw + normalised spelling, or the phone key for a phone intent). */
@@ -208,7 +210,7 @@ async function searchSales(ctx: Ctx): Promise<Found> {
   if (!or) return none;
   let q = db.from("pos_sales").select(SALE_SEARCH_COLUMNS).eq("store_id", storeId).or(or);
   // A cashier only ever sees the sales they rang up themselves (as GET /pos/sales).
-  if (ctx.role === "cashier" && ctx.staffId) q = q.eq("staff_id", ctx.staffId);
+  if (ctx.staff && !effective(ctx.staff, "sales_history") && ctx.staffId) q = q.eq("staff_id", ctx.staffId);
   const { data, error } = await q.order("sale_date", { ascending: false }).limit(ILIKE_LIMIT);
   fail(error);
   const rows = (data ?? []) as any[];
@@ -380,15 +382,16 @@ app.openapi(route, async (c) => {
   const { storeId, staff } = getPos(c);
   const { q, kinds } = c.req.valid("query");
   const role = roleOf(c);
+  const who = staffOf(c);
   const intent = detectIntent(q);
   const empty = { q: q.slice(0, 100), intent: intent.type, top: null, groups: [] };
   if (isTooShort(intent)) return c.json(empty, 200);
 
-  let kindList = resolveKinds(role, intent.filter, parseKinds(kinds));
+  let kindList = resolveKinds(who, intent.filter, parseKinds(kinds));
   const byIntent = kindsForIntent(intent);
   if (byIntent) kindList = kindList.filter((k) => byIntent.includes(k));
   // A barcode is also looked up in products even when the digits read as a phone number.
-  if (intent.barcode && !kindList.includes("product") && resolveKinds(role, intent.filter, parseKinds(kinds)).includes("product")) kindList.unshift("product");
+  if (intent.barcode && !kindList.includes("product") && resolveKinds(who, intent.filter, parseKinds(kinds)).includes("product")) kindList.unshift("product");
   if (!kindList.length) return c.json(empty, 200);
 
   const terms = intent.type === "phone" && intent.phoneKey ? [intent.phoneKey] : intent.ref ? [intent.ref] : likeTerms(intent.raw);
@@ -396,6 +399,7 @@ app.openapi(route, async (c) => {
     storeId,
     staffId: staff?.id ?? null,
     role,
+    staff: who,
     intent,
     cap: intent.filter ? HITS_PER_GROUP_FILTERED : HITS_PER_GROUP,
     terms,

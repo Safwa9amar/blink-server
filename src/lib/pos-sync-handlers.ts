@@ -1,6 +1,8 @@
 // Blink POS offline sync — one handler per operation kind, each calling the same code as its online endpoint.
 import { env } from "../config/env";
 import { notifyLowStock } from "./low-stock";
+import type { PosStaffRole } from "./pos-auth";
+import { effective, type PermissionKey, type Permissions } from "./pos-permissions";
 import { SALE_HAS_RETURNS_MESSAGE, saleHasReturns } from "./pos-sale-returns-db";
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { storeOfflineLimits, type OfflineLimits, type OpHandler } from "./pos-sync";
@@ -18,11 +20,24 @@ export async function loadStoreOfflineLimits(storeId: string): Promise<OfflineLi
   return storeOfflineLimits(data?.pos_settings, env);
 }
 
+/** Whether the op's author (the owner when no role) holds `key`, from their permissions as of replay time. */
+const staffCan = (ctx: { staffRole: PosStaffRole | null; staffPermissions?: Permissions | null }, key: PermissionKey) =>
+  ctx.staffRole === null || effective({ role: ctx.staffRole, permissions: ctx.staffPermissions }, key);
+
+/** Every handler of the group refuses an author who does not hold `key` (the online routes' gate, applied offline). */
+const guarded = (handlers: Record<string, OpHandler>, key: PermissionKey): Record<string, OpHandler> =>
+  Object.fromEntries(
+    Object.entries(handlers).map(([kind, h]) => [
+      kind,
+      (async (ctx, payload) => (staffCan(ctx, key) ? h(ctx, payload) : { status: "rejected", code: "pos_role_denied", error: "This staff member is not allowed to do this." })) as OpHandler,
+    ])
+  );
+
 export const SYNC_HANDLERS: Record<string, OpHandler> = {
   // Stage 3A: product.*, category.*, stock.adjust
   ...CATALOG_SYNC_HANDLERS,
   // Stage 3B: supplier.*, supplier.payment.*, po.*, directPurchase.*
-  ...SUPPLIER_SYNC_HANDLERS,
+  ...guarded(SUPPLIER_SYNC_HANDLERS, "purchases"),
 
   /** "Send test record" in the sync centre: proves queue -> push -> record -> result. */
   "sync.ping": async (ctx) => ({ status: "applied", result: { received_at: new Date().toISOString(), occurred_at: ctx.occurredAt } }),
@@ -32,8 +47,8 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
    * refused only when malformed or made by a role that may not sell. Safe to repeat: the sale id is the key.
    */
   "sale.create": async (ctx, payload) => {
-    if (ctx.staffRole === "repair") {
-      return { status: "rejected", code: "pos_role_denied", error: "Repair staff cannot record sales." };
+    if (!staffCan(ctx, "till_sell")) {
+      return { status: "rejected", code: "pos_role_denied", error: "This staff member cannot record sales." };
     }
     const parsed = saleCreatePayload.safeParse(payload);
     if (!parsed.success) {
@@ -74,8 +89,8 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
 
   /** Cancel / refund a sale. Queued after its sale.create on the same till, so the sale is always there first. */
   "sale.cancel": async (ctx, payload) => {
-    if (ctx.staffRole !== null && ctx.staffRole !== "manager") {
-      return { status: "rejected", code: "pos_role_denied", error: "Only the owner or a manager can cancel a sale." };
+    if (!staffCan(ctx, "sale_cancel")) {
+      return { status: "rejected", code: "pos_role_denied", error: "Only the owner or a staff member allowed to cancel sales can do this." };
     }
     const parsed = saleCancelPayload.safeParse(payload);
     if (!parsed.success) return { status: "rejected", code: "invalid_payload", error: parsed.error.issues[0]?.message ?? "Invalid cancel." };
