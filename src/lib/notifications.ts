@@ -4,6 +4,7 @@ import type {
   UserRole,
 } from "../db";
 import { supabaseAdmin } from "./supabase";
+import { userAllows } from "./notification-preferences";
 import { sendPushToTokens, tokensForUser } from "./push";
 
 // Detail screens look a notification up by its own id, so the deep-link a push
@@ -106,6 +107,9 @@ async function pushToUser(
   role: UserRole,
   hrefOverride: string | null
 ): Promise<void> {
+  // A customer's notification settings (mute all / push off / offers / rewards)
+  // stop the push; the in-app notification is already saved. Security types pass.
+  if (role === "customer" && !(await userAllows(userId, "push", notif.type))) return;
   const href = hrefOverride ?? detailHref(role, notif.type, notif.id);
   // A merchant notification about one store's product / pack names the store:
   // the app makes it current before opening the href (those screens resolve

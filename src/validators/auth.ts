@@ -83,6 +83,13 @@ export const changePinSchema = z
   })
   .openapi("ChangePinBody");
 
+// Forgot PIN: the code texted to the account's own number (POST /auth/pin/reset/send).
+export const pinResetVerifySchema = z
+  .object({
+    otp: z.string().regex(/^\d{6}$/, "OTP must be 6 digits"),
+  })
+  .openapi("PinResetVerifyBody");
+
 export const verifyPinSchema = z
   .object({
     pin: z.string().length(4).regex(/^\d{4}$/),
@@ -136,7 +143,7 @@ export const UserSchema = rowSchema(users, "UserRow", {
   // Every role unlocked on the account; `role` is the active one.
   granted_roles: z.array(z.enum(APP_ROLES)),
 })
-  .omit({ pin_hash: true, pin_failed_attempts: true, pin_locked_until: true })
+  .omit({ pin_hash: true, pin_failed_attempts: true, pin_locked_until: true, pin_reset_verified_until: true })
   .openapi("User");
 /** Named nullable wrapper: reusing a bare `UserSchema.nullable()` makes the
  *  OpenAPI generator mark the `User` component itself nullable app-wide. */
@@ -149,9 +156,13 @@ export function publicUser<T extends { pin_hash?: unknown } | null | undefined>(
     pin_hash: _omit,
     pin_failed_attempts: _attempts,
     pin_locked_until: _locked,
+    pin_reset_verified_until: _resetUntil,
     ...rest
   } = row as { pin_hash?: unknown } & Record<string, unknown>;
-  return rest as Omit<NonNullable<T>, "pin_hash" | "pin_failed_attempts" | "pin_locked_until">;
+  return rest as Omit<
+    NonNullable<T>,
+    "pin_hash" | "pin_failed_attempts" | "pin_locked_until" | "pin_reset_verified_until"
+  >;
 }
 const riderStoredDocSchema = z
   .object({

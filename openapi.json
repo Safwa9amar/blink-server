@@ -1278,6 +1278,43 @@
           "content_type"
         ]
       },
+      "PinResetVerifyBody": {
+        "type": "object",
+        "properties": {
+          "otp": {
+            "type": "string",
+            "pattern": "^\\d{6}$"
+          }
+        },
+        "required": [
+          "otp"
+        ]
+      },
+      "PinError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "pin_locked",
+              "wallet_frozen",
+              "pin_reset_required"
+            ]
+          },
+          "retry_after": {
+            "type": "number"
+          },
+          "attempts_left": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
       "SetupPinBody": {
         "type": "object",
         "properties": {
@@ -1301,27 +1338,6 @@
         },
         "required": [
           "valid"
-        ]
-      },
-      "PinError": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string",
-            "enum": [
-              "pin_locked",
-              "wallet_frozen"
-            ]
-          },
-          "retry_after": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "error"
         ]
       },
       "VerifyPinBody": {
@@ -2558,6 +2574,9 @@
             ]
           },
           "retry_after": {
+            "type": "number"
+          },
+          "attempts_left": {
             "type": "number"
           }
         },
@@ -8026,6 +8045,60 @@
         "required": [
           "token"
         ]
+      },
+      "NotificationPreferences": {
+        "type": "object",
+        "properties": {
+          "mute_all": {
+            "type": "boolean"
+          },
+          "push_enabled": {
+            "type": "boolean"
+          },
+          "sms_enabled": {
+            "type": "boolean"
+          },
+          "email_enabled": {
+            "type": "boolean"
+          },
+          "special_offers": {
+            "type": "boolean"
+          },
+          "rewards": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "mute_all",
+          "push_enabled",
+          "sms_enabled",
+          "email_enabled",
+          "special_offers",
+          "rewards"
+        ]
+      },
+      "UpdateNotificationPreferencesBody": {
+        "type": "object",
+        "properties": {
+          "mute_all": {
+            "type": "boolean"
+          },
+          "push_enabled": {
+            "type": "boolean"
+          },
+          "sms_enabled": {
+            "type": "boolean"
+          },
+          "email_enabled": {
+            "type": "boolean"
+          },
+          "special_offers": {
+            "type": "boolean"
+          },
+          "rewards": {
+            "type": "boolean"
+          }
+        }
       },
       "TestNotificationResponse": {
         "type": "object",
@@ -33778,6 +33851,127 @@
         }
       }
     },
+    "/auth/pin/reset/send": {
+      "post": {
+        "operationId": "sendPinResetOtp",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/pin/reset/verify": {
+      "post": {
+        "operationId": "verifyPinResetOtp",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PinResetVerifyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/pin/setup": {
       "post": {
         "operationId": "setupPin",
@@ -33827,6 +34021,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A PIN already exists: verify the phone number first (code: pin_reset_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinError"
                 }
               }
             }
@@ -39651,6 +39855,95 @@
           },
           "400": {
             "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/notifications/preferences": {
+      "get": {
+        "operationId": "getNotificationPreferences",
+        "tags": [
+          "notifications"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "operationId": "updateNotificationPreferences",
+        "tags": [
+          "notifications"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateNotificationPreferencesBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotificationPreferences"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
             "content": {
               "application/json": {
                 "schema": {

@@ -22,6 +22,7 @@ export * from "./customer-profiles";
 export * from "./orders";
 export * from "./notifications";
 export * from "./notification-recipients";
+export * from "./notification-preferences";
 export * from "./scheduled-notifications";
 export * from "./device-tokens";
 export * from "./addresses";

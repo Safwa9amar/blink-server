@@ -10,6 +10,7 @@ import broadcastTest from "./broadcast-test";
 import del from "./delete";
 import restore from "./restore";
 import adminSms from "./admin-sms";
+import preferences from "./preferences";
 
 const app = router();
 
@@ -21,6 +22,7 @@ app.use("/*", auth);
 // PATCH /read-all aren't swallowed by the `:id` matchers.
 app.route("/", adminSms);
 app.route("/", devices);
+app.route("/", preferences);
 app.route("/", test);
 app.route("/", broadcastTest);
 app.route("/", readAll);

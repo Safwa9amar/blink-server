@@ -166,7 +166,7 @@ app.openapi(route, async (c) => {
     const known = walletError(error);
     if (known) {
       const code = known.body.code as "not_pending" | "expired" | "wrong_agent" | "wallet_frozen";
-      if (known.status === 403) return c.json({ error: known.body.error, code }, 403);
+      if (known.status === 403) return c.json({ error: known.body.error, code: code as "wrong_agent" | "wallet_frozen" }, 403);
       if (known.status === 410) return c.json({ error: known.body.error, code: "expired" as const }, 410);
       if (known.status === 409) return c.json({ error: known.body.error, code: "not_pending" as const }, 409);
       // A withdrawal from before holds existed, now above the rider's balance.

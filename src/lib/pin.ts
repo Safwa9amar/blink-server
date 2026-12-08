@@ -120,13 +120,24 @@ export async function checkPin(user: PinUser, pin: string): Promise<PinResult> {
   return { ok: false, reason: "invalid", attempts_left: PIN_MAX_ATTEMPTS - next.pin_failed_attempts };
 }
 
-/** Clear the lockout (PIN setup replaces the PIN). */
+/** A first PIN starts with a clean counter. Replacing a PIN (forgot PIN) leaves an active lockout alone. */
 export const PIN_UNLOCKED = { pin_failed_attempts: 0, pin_locked_until: null } as const;
+
+// ─── Forgot PIN ──────────────────────────────────────────────────────
+
+/** How long a fresh SMS verification lets the account replace its PIN (single use). */
+export const PIN_RESET_WINDOW_MS = 10 * 60 * 1000;
+
+/** True while the SMS verification behind a PIN replacement is still valid. */
+export function isPinResetVerified(until: string | null | undefined, now: Date = new Date()): boolean {
+  if (!until) return false;
+  return Date.parse(until) > now.getTime();
+}
 
 /**
  * The 403 / 400 body for a failed check. A wrong PIN is 403, not 401: the app's
  * 401 backstop signs the user out. `invalid` carries no `code` (apps treat a
- * codeless 403 as a wrong PIN); a lock adds `code: pin_locked` and `retry_after`.
+ * codeless 403 as a wrong PIN) but says how many tries are left (`attempts_left`); a lock adds `code: pin_locked` and `retry_after`.
  */
 export function pinFailureBody(r: Exclude<PinResult, { ok: true }>) {
   switch (r.reason) {
@@ -138,6 +149,6 @@ export function pinFailureBody(r: Exclude<PinResult, { ok: true }>) {
         body: { error: "PIN locked, try again later", code: "pin_locked" as const, retry_after: r.retry_after },
       };
     default:
-      return { status: 403 as const, body: { error: "Invalid PIN" } };
+      return { status: 403 as const, body: { error: "Invalid PIN", attempts_left: r.attempts_left } };
   }
 }

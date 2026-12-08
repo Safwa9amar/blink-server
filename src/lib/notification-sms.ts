@@ -5,6 +5,7 @@
 import { env } from "../config/env";
 import { isSmsAvailable, sendSmsTo } from "./sms-gate";
 import { smsPhone, smsSegments, smsText, type SmsLang, type SmsSource } from "./sms-text";
+import { blockedUserIds } from "./notification-preferences";
 import { supabaseAdmin } from "./supabase";
 
 /** Numbers per SMS Gate request (the phone still sends one SMS per number). */
@@ -38,9 +39,28 @@ export async function smsStatus(): Promise<{ configured: boolean; max: number }>
   return { configured: await isSmsAvailable(), max: env.SMS_BROADCAST_MAX };
 }
 
-/** Distinct E.164 numbers for these users, and how many had none usable. */
-export async function phonesFor(userIds: string[]): Promise<{ phones: string[]; noPhone: number }> {
-  const ids = [...new Set(userIds)];
+/**
+ * Whose notification settings apply to an SMS: its notification `type`, and
+ * `onlyIds` = the users reached as customers (all of them when omitted). Users
+ * whose settings stop the alert (SMS off, mute all, offers/rewards off) are left
+ * out of the audience. Security types are never stopped.
+ */
+export interface SmsScope {
+  type: string;
+  onlyIds?: Set<string>;
+}
+
+/** Distinct E.164 numbers for these users (minus those whose settings stop this SMS), and how many had none usable. */
+export async function phonesFor(
+  userIds: string[],
+  scope?: SmsScope
+): Promise<{ phones: string[]; noPhone: number }> {
+  let ids = [...new Set(userIds)];
+  if (scope) {
+    const candidates = scope.onlyIds ? ids.filter((id) => scope.onlyIds!.has(id)) : ids;
+    const blocked = await blockedUserIds(candidates, "sms", scope.type);
+    if (blocked.size) ids = ids.filter((id) => !blocked.has(id));
+  }
   const phones = new Set<string>();
   let noPhone = 0;
   for (let i = 0; i < ids.length; i += ID_CHUNK) {
@@ -67,14 +87,16 @@ export async function smsUsers(
   userIds: string[],
   text: string,
   /** What a confirmed dry-run showed; a different audience size or text is refused before anything is sent. */
-  expect?: { phones?: number; text?: string }
+  expect?: { phones?: number; text?: string },
+  /** Applies the customers' notification settings (see SmsScope). */
+  scope?: SmsScope
 ): Promise<SmsResult> {
   if (!(await isSmsAvailable())) throw new SmsError("sms_not_configured", "The SMS gateway is not configured on the server.");
   if (expect?.text !== undefined && expect.text !== text) {
     throw new SmsError("audience_changed", "The notification text changed since the preview. Preview it again.");
   }
   // The phone list is computed once and is exactly what gets texted.
-  const { phones, noPhone } = await phonesFor(userIds);
+  const { phones, noPhone } = await phonesFor(userIds, scope);
   if (expect?.phones !== undefined && expect.phones !== phones.length) {
     throw new SmsError(
       "audience_changed",
@@ -104,20 +126,24 @@ export async function smsUsers(
 }
 
 /** Every user a notification was delivered to (one per user, whatever the role feeds). */
-async function recipientIds(notificationId: string): Promise<string[]> {
+async function recipientIds(notificationId: string): Promise<{ ids: string[]; customerIds: Set<string> }> {
   const ids = new Set<string>();
+  const customerIds = new Set<string>();
   for (let from = 0; ; from += PAGE) {
     const { data, error } = await supabaseAdmin
       .from("notification_recipients")
-      .select("user_id")
+      .select("user_id, role")
       .eq("notification_id", notificationId)
       .order("user_id")
       .range(from, from + PAGE - 1);
     if (error) throw new Error(`[sms] recipients lookup failed: ${error.message}`);
-    for (const r of (data ?? []) as { user_id: string }[]) ids.add(r.user_id);
+    for (const r of (data ?? []) as { user_id: string; role: string }[]) {
+      ids.add(r.user_id);
+      if (r.role === "customer") customerIds.add(r.user_id);
+    }
     if (!data || data.length < PAGE) break;
   }
-  return [...ids];
+  return { ids: [...ids], customerIds };
 }
 
 export interface SmsPlan {
@@ -137,20 +163,20 @@ export interface SmsPlan {
 async function loadNotification(notificationId: string) {
   const { data: notif, error } = await supabaseAdmin
     .from("notifications")
-    .select("title, description, content_eng, content_fr, content_ar")
+    .select("type, title, description, content_eng, content_fr, content_ar")
     .eq("id", notificationId)
     .maybeSingle();
   if (error) throw new Error(`[sms] notification lookup failed: ${error.message}`);
   if (!notif) throw new SmsError("not_found", "Notification not found.");
-  return notif as SmsSource;
+  return notif as SmsSource & { type: string };
 }
 
 /** What texting a notification would do (rendered text, recipient and number counts), without sending. */
 export async function planSmsNotification(notificationId: string, lang: SmsLang): Promise<SmsPlan> {
   const notif = await loadNotification(notificationId);
   const text = smsText(notif, lang);
-  const ids = await recipientIds(notificationId);
-  const { phones, noPhone } = await phonesFor(ids);
+  const { ids, customerIds } = await recipientIds(notificationId);
+  const { phones, noPhone } = await phonesFor(ids, { type: notif.type, onlyIds: customerIds });
   return {
     text,
     recipients: ids.length,
@@ -170,5 +196,6 @@ export async function smsNotification(
   expect?: { phones?: number; text?: string }
 ): Promise<SmsResult> {
   const notif = await loadNotification(notificationId);
-  return smsUsers(await recipientIds(notificationId), smsText(notif, lang), expect);
+  const { ids, customerIds } = await recipientIds(notificationId);
+  return smsUsers(ids, smsText(notif, lang), expect, { type: notif.type, onlyIds: customerIds });
 }

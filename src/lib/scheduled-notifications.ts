@@ -100,7 +100,13 @@ export async function processDueScheduledNotifications(
       let smsNote: string | null = null;
       if (row.channels?.includes("sms") && recipients > 0) {
         try {
-          const sms = await smsUsers(userIds, smsText(row, isSmsLang(row.sms_lang) ? row.sms_lang : "en"));
+          // Customers' notification settings apply when the audience includes customers.
+          const sms = await smsUsers(
+            userIds,
+            smsText(row, isSmsLang(row.sms_lang) ? row.sms_lang : "en"),
+            undefined,
+            (row.target_roles ?? []).includes("customer") ? { type: row.type } : undefined
+          );
           smsSent = sms.queued;
           if (sms.failed > 0) smsNote = `SMS: ${sms.failed} numbers refused by the gateway`;
         } catch (e) {
