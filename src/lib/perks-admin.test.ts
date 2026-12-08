@@ -132,3 +132,23 @@ describe("buildBenefitWrite", () => {
     assert.ok(r.ok && !("id" in r.value));
   });
 });
+
+describe("merchant audience", () => {
+  const merchant = { ...rider, target_trips: undefined, target_orders: 30 };
+  it("accepts a merchant challenge that targets orders", () => {
+    assert.ok(buildChallengeInsert("merchant", merchant).ok);
+  });
+  it("refuses another audience's target", () => {
+    assert.ok(!buildChallengeInsert("merchant", { ...merchant, target_trips: 5 }).ok);
+    assert.ok(!buildChallengeInsert("rider", { ...rider, target_orders: 5 }).ok);
+    assert.ok(!buildChallengeInsert("merchant", { ...merchant, target_orders: undefined }).ok);
+  });
+  it("freezes the target once a merchant joined", () => {
+    const r = checkChallengePatch("merchant", merchant, { target_orders: 40 }, 1);
+    assert.ok(!r.ok && r.status === 409);
+  });
+  it("uses the merchant benefit categories", () => {
+    assert.ok(buildBenefitWrite("merchant", { partner_name: "P", offer_text: "O", category: "services" }, false).ok);
+    assert.ok(!buildBenefitWrite("merchant", { partner_name: "P", offer_text: "O", category: "fuel" }, false).ok);
+  });
+});

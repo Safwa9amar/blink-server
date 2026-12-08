@@ -39,6 +39,8 @@ export * from "./merchant";
 export * from "./store-customers";
 export * from "./rider-order-declines";
 export * from "./rider-perks";
+export * from "./merchant-perks";
+export * from "./tutorial-videos";
 export * from "./staff-access-events";
 export * from "./support-desk";
 export * from "./referrals";

@@ -46,6 +46,7 @@ function toChallenge(r: Row, stats?: ParticipantStats) {
     reward_amount: Number(r.reward_amount),
     target_trips: r.target_trips != null ? Number(r.target_trips) : null,
     target_operations: r.target_operations != null ? Number(r.target_operations) : null,
+    target_orders: r.target_orders != null ? Number(r.target_orders) : null,
     operation_type: (r.operation_type as "deposit" | "withdrawal") ?? null,
     hour_from: r.hour_from ?? null,
     hour_to: r.hour_to ?? null,

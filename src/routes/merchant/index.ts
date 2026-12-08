@@ -43,6 +43,7 @@ import customers from "./customers";
 import categories from "./categories";
 import strategy from "./strategy";
 import posHandoff from "./pos-handoff";
+import perks from "./perks";
 
 const app = router();
 
@@ -97,6 +98,7 @@ app.route("/", dashboardGlobal);
 app.route("/", dashboard);
 app.route("/", uploads);
 app.route("/", posHandoff);
+app.route("/", perks);
 app.route("/", requiredActions);
 app.route("/", adminReview);
 app.route("/", adminCatalogReview);

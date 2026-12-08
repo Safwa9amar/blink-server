@@ -7205,6 +7205,94 @@
           "changed"
         ]
       },
+      "TutorialsResponse": {
+        "type": "object",
+        "properties": {
+          "videos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TutorialVideo"
+            }
+          }
+        },
+        "required": [
+          "videos"
+        ]
+      },
+      "TutorialVideo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "merchant",
+              "rider",
+              "agent"
+            ]
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "fr": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "ar": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "required": [
+              "en"
+            ]
+          },
+          "description": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "fr": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "ar": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "youtube_id": {
+            "type": "string"
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "nullable": true
+          },
+          "sort_order": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "role",
+          "title",
+          "description",
+          "youtube_id",
+          "duration_seconds",
+          "sort_order"
+        ]
+      },
       "AppTextList": {
         "type": "object",
         "properties": {
@@ -7607,6 +7695,218 @@
           "releases",
           "live_version",
           "pagination"
+        ]
+      },
+      "AdminTutorialListResponse": {
+        "type": "object",
+        "properties": {
+          "videos": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AdminTutorialVideo"
+            }
+          }
+        },
+        "required": [
+          "videos"
+        ]
+      },
+      "AdminTutorialVideo": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TutorialVideo"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "is_active": {
+                "type": "boolean"
+              },
+              "created_at": {
+                "type": "string"
+              },
+              "updated_at": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "is_active",
+              "created_at",
+              "updated_at"
+            ]
+          }
+        ]
+      },
+      "AdminTutorialResponse": {
+        "type": "object",
+        "properties": {
+          "video": {
+            "$ref": "#/components/schemas/AdminTutorialVideo"
+          }
+        },
+        "required": [
+          "video"
+        ]
+      },
+      "CreateTutorialBody": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "merchant",
+              "rider",
+              "agent"
+            ]
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "fr": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "ar": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "required": [
+              "en"
+            ]
+          },
+          "description": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "fr": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "ar": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "youtube": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 36000
+          },
+          "sort_order": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "role",
+          "title",
+          "youtube"
+        ]
+      },
+      "UpdateTutorialBody": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "merchant",
+              "rider",
+              "agent"
+            ]
+          },
+          "title": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 120
+              },
+              "fr": {
+                "type": "string",
+                "maxLength": 120
+              },
+              "ar": {
+                "type": "string",
+                "maxLength": 120
+              }
+            },
+            "required": [
+              "en"
+            ]
+          },
+          "description": {
+            "type": "object",
+            "properties": {
+              "en": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "fr": {
+                "type": "string",
+                "maxLength": 400
+              },
+              "ar": {
+                "type": "string",
+                "maxLength": 400
+              }
+            }
+          },
+          "youtube": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 300
+          },
+          "duration_seconds": {
+            "type": "integer",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 36000
+          },
+          "sort_order": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 100000
+          },
+          "is_active": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TutorialOk": {
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          }
+        },
+        "required": [
+          "ok"
         ]
       },
       "AdminPaymentListResponse": {
@@ -10537,6 +10837,10 @@
             "type": "integer",
             "nullable": true
           },
+          "target_orders": {
+            "type": "integer",
+            "nullable": true
+          },
           "operation_type": {
             "type": "string",
             "nullable": true,
@@ -10591,6 +10895,7 @@
           "reward_amount",
           "target_trips",
           "target_operations",
+          "target_orders",
           "operation_type",
           "hour_from",
           "hour_to",
@@ -10650,6 +10955,12 @@
             "minimum": 1,
             "maximum": 100000,
             "description": "agent challenges"
+          },
+          "target_orders": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "merchant challenges"
           },
           "operation_type": {
             "type": "string",
@@ -10732,6 +11043,12 @@
             "minimum": 1,
             "maximum": 100000,
             "description": "agent challenges"
+          },
+          "target_orders": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100000,
+            "description": "merchant challenges"
           },
           "operation_type": {
             "type": "string",
@@ -10927,7 +11244,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 30,
-            "description": "rider: fuel | maintenance | other; agent: supplies | telecom | other"
+            "description": "rider: fuel | maintenance | other; agent: supplies | telecom | other; merchant: supplies | services | other"
           },
           "image_url": {
             "type": "string",
@@ -11011,7 +11328,7 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 30,
-            "description": "rider: fuel | maintenance | other; agent: supplies | telecom | other"
+            "description": "rider: fuel | maintenance | other; agent: supplies | telecom | other; merchant: supplies | services | other"
           },
           "image_url": {
             "type": "string",
@@ -14980,6 +15297,200 @@
         },
         "required": [
           "store_id"
+        ]
+      },
+      "MerchantBenefitListResponse": {
+        "type": "object",
+        "properties": {
+          "benefits": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MerchantBenefit"
+            }
+          }
+        },
+        "required": [
+          "benefits"
+        ]
+      },
+      "MerchantBenefit": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "partner_name": {
+            "type": "string"
+          },
+          "offer_text": {
+            "type": "string"
+          },
+          "offer_title": {
+            "type": "string"
+          },
+          "subtext": {
+            "type": "string",
+            "nullable": true
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "supplies",
+              "services",
+              "other"
+            ]
+          },
+          "image_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "about_text": {
+            "type": "string",
+            "nullable": true
+          },
+          "redeem_steps": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "terms": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "location": {
+            "type": "string",
+            "nullable": true
+          },
+          "valid_until": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "partner_name",
+          "offer_text",
+          "offer_title",
+          "subtext",
+          "category",
+          "image_url",
+          "about_text",
+          "redeem_steps",
+          "terms",
+          "phone",
+          "location",
+          "valid_until"
+        ]
+      },
+      "MerchantBenefitResponse": {
+        "type": "object",
+        "properties": {
+          "benefit": {
+            "$ref": "#/components/schemas/MerchantBenefit"
+          }
+        },
+        "required": [
+          "benefit"
+        ]
+      },
+      "MerchantChallengeListResponse": {
+        "type": "object",
+        "properties": {
+          "challenges": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MerchantChallenge"
+            }
+          }
+        },
+        "required": [
+          "challenges"
+        ]
+      },
+      "MerchantChallenge": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "image_url": {
+            "type": "string",
+            "nullable": true
+          },
+          "rules": {
+            "type": "string"
+          },
+          "reward_amount": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "available",
+              "ongoing",
+              "won",
+              "lost",
+              "gave_up"
+            ]
+          },
+          "is_new": {
+            "type": "boolean"
+          },
+          "starts_at": {
+            "type": "string"
+          },
+          "ends_at": {
+            "type": "string"
+          },
+          "progress_current": {
+            "type": "integer"
+          },
+          "progress_target": {
+            "type": "integer"
+          },
+          "cancellations": {
+            "type": "integer"
+          },
+          "max_cancellations": {
+            "type": "integer",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "title",
+          "image_url",
+          "rules",
+          "reward_amount",
+          "status",
+          "is_new",
+          "starts_at",
+          "ends_at",
+          "progress_current",
+          "progress_target",
+          "cancellations",
+          "max_cancellations"
+        ]
+      },
+      "MerchantChallengeResponse": {
+        "type": "object",
+        "properties": {
+          "challenge": {
+            "$ref": "#/components/schemas/MerchantChallenge"
+          }
+        },
+        "required": [
+          "challenge"
         ]
       },
       "MerchantRequiredActionsResponse": {
@@ -38582,6 +39093,42 @@
         }
       }
     },
+    "/app-preferences/tutorials": {
+      "get": {
+        "operationId": "listTutorialVideos",
+        "tags": [
+          "app-preferences"
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "customer",
+                "merchant",
+                "rider",
+                "agent"
+              ]
+            },
+            "required": true,
+            "name": "role",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TutorialsResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/app-preferences/admin/translations": {
       "get": {
         "tags": [
@@ -39245,6 +39792,304 @@
           },
           "409": {
             "description": "Conflict",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app-preferences/admin/tutorials": {
+      "get": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "listTutorialVideosAdmin",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTutorialListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "createTutorialVideoAdmin",
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTutorialBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTutorialResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/app-preferences/admin/tutorials/{id}": {
+      "patch": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "updateTutorialVideoAdmin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTutorialBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminTutorialResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "admin-app-preferences"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "operationId": "deleteTutorialVideoAdmin",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TutorialOk"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
             "content": {
               "application/json": {
                 "schema": {
@@ -42140,7 +42985,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "agent"
+                "agent",
+                "merchant"
               ]
             },
             "required": true,
@@ -42217,7 +43063,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "agent"
+                "agent",
+                "merchant"
               ]
             },
             "required": true,
@@ -42307,7 +43154,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "agent"
+                "agent",
+                "merchant"
               ]
             },
             "required": true,
@@ -42424,7 +43272,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "agent"
+                "agent",
+                "merchant"
               ]
             },
             "required": true,
@@ -42532,7 +43381,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "agent"
+                "agent",
+                "merchant"
               ]
             },
             "required": true,
@@ -42609,7 +43459,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "agent"
+                "agent",
+                "merchant"
               ]
             },
             "required": true,
@@ -42699,7 +43550,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "agent"
+                "agent",
+                "merchant"
               ]
             },
             "required": true,
@@ -42806,7 +43658,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "agent"
+                "agent",
+                "merchant"
               ]
             },
             "required": true,
@@ -46741,6 +47594,256 @@
           },
           "503": {
             "description": "pos_not_configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/benefits": {
+      "get": {
+        "operationId": "listMerchantBenefits",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantBenefitListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/benefits/{id}": {
+      "get": {
+        "operationId": "getMerchantBenefit",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantBenefitResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/challenges": {
+      "get": {
+        "operationId": "listMerchantChallenges",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantChallengeListResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/challenges/{id}": {
+      "get": {
+        "operationId": "getMerchantChallenge",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantChallengeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/challenges/{id}/join": {
+      "post": {
+        "operationId": "joinMerchantChallenge",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantChallengeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/merchant/challenges/{id}/give-up": {
+      "post": {
+        "operationId": "giveUpMerchantChallenge",
+        "tags": [
+          "merchant"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MerchantChallengeResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
             "content": {
               "application/json": {
                 "schema": {
