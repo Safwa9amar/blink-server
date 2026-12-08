@@ -155,3 +155,56 @@ export const AppTextVersionParam = z.object({
 });
 
 export const RestoreAppTextBody = z.object({ expected_version: z.number().int().min(0) });
+
+// ─── Tutorial videos (per role) ──────────────────────────────────────
+
+const TutorialRoleEnum = z.enum(["customer", "merchant", "rider", "agent"]);
+const LocalizedTitle = z.object({
+  en: z.string().trim().min(1).max(120),
+  fr: z.string().trim().max(120).optional(),
+  ar: z.string().trim().max(120).optional(),
+});
+const LocalizedDescription = z.object({
+  en: z.string().trim().max(400).optional(),
+  fr: z.string().trim().max(400).optional(),
+  ar: z.string().trim().max(400).optional(),
+});
+
+export const TutorialVideoSchema = z
+  .object({
+    id: z.string(),
+    role: TutorialRoleEnum,
+    title: LocalizedTitle,
+    description: LocalizedDescription,
+    youtube_id: z.string(),
+    duration_seconds: z.number().int().nullable(),
+    sort_order: z.number().int(),
+  })
+  .openapi("TutorialVideo");
+
+export const TutorialsQuery = z.object({ role: TutorialRoleEnum });
+export const TutorialsResponse = z.object({ videos: z.array(TutorialVideoSchema) }).openapi("TutorialsResponse");
+
+export const AdminTutorialSchema = TutorialVideoSchema.extend({
+  is_active: z.boolean(),
+  created_at: z.string(),
+  updated_at: z.string(),
+}).openapi("AdminTutorialVideo");
+export const AdminTutorialListResponse = z
+  .object({ videos: z.array(AdminTutorialSchema) })
+  .openapi("AdminTutorialListResponse");
+export const AdminTutorialResponse = z.object({ video: AdminTutorialSchema }).openapi("AdminTutorialResponse");
+
+const tutorialBase = z.object({
+  role: TutorialRoleEnum,
+  title: LocalizedTitle,
+  description: LocalizedDescription.optional(),
+  /** A YouTube link or the 11-character id. */
+  youtube: z.string().trim().min(1).max(300),
+  duration_seconds: z.number().int().min(1).max(36000).nullable().optional(),
+  sort_order: z.number().int().min(0).max(100000).optional(),
+  is_active: z.boolean().optional(),
+});
+export const CreateTutorialBody = tutorialBase.openapi("CreateTutorialBody");
+export const UpdateTutorialBody = tutorialBase.partial().openapi("UpdateTutorialBody");
+export const TutorialOkResponse = z.object({ ok: z.literal(true) }).openapi("TutorialOk");

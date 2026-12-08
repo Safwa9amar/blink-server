@@ -3,8 +3,8 @@
 // Database triggers (20261202181000_growth_admin.sql) enforce the same freeze
 // rule, so a join racing an edit still can't change a joined challenge.
 
-export type Audience = "rider" | "agent";
-export const AUDIENCES = ["rider", "agent"] as const;
+export type Audience = "rider" | "agent" | "merchant";
+export const AUDIENCES = ["rider", "agent", "merchant"] as const;
 
 export const MAX_REWARD = 50_000;
 
@@ -23,6 +23,13 @@ export const AUDIENCE_CONFIG = {
     targetKey: "target_operations",
     categories: ["supplies", "telecom", "other"],
   },
+  merchant: {
+    challenges: "merchant_challenges",
+    participants: "merchant_challenge_participants",
+    benefits: "merchant_benefits",
+    targetKey: "target_orders",
+    categories: ["supplies", "services", "other"],
+  },
 } as const;
 
 type Row = Record<string, any>;
@@ -30,9 +37,9 @@ type Row = Record<string, any>;
 /** Columns nobody may change once a participant joined. */
 export function frozenFields(audience: Audience): string[] {
   const common = ["reward_amount", "starts_at", "hour_from", "hour_to", "max_cancellations"];
-  return audience === "rider"
-    ? [...common, "target_trips"]
-    : [...common, "target_operations", "operation_type"];
+  if (audience === "rider") return [...common, "target_trips"];
+  if (audience === "merchant") return [...common, "target_orders"];
+  return [...common, "target_operations", "operation_type"];
 }
 
 /** Columns a staff member may send for a challenge of this audience. */
@@ -40,7 +47,11 @@ function challengeFields(audience: Audience): string[] {
   return [
     "title", "image_url", "rules", "reward_amount", "hour_from", "hour_to", "max_cancellations",
     "starts_at", "ends_at", "is_active",
-    ...(audience === "rider" ? ["target_trips"] : ["target_operations", "operation_type"]),
+    ...(audience === "rider"
+      ? ["target_trips"]
+      : audience === "merchant"
+        ? ["target_orders"]
+        : ["target_operations", "operation_type"]),
   ];
 }
 
@@ -84,8 +95,8 @@ export function validateChallengeRow(audience: Audience, row: Row): Failure | nu
 /** Create: only known columns, defaults filled, then validated. */
 export function buildChallengeInsert(audience: Audience, body: Row): Failure | Success<Row> {
   const cfg = AUDIENCE_CONFIG[audience];
-  const other = audience === "rider" ? "target_operations" : "target_trips";
-  if (body[other] != null || (audience === "rider" && body.operation_type != null)) {
+  const others = ["target_trips", "target_operations", "target_orders"].filter((k) => k !== cfg.targetKey);
+  if (others.some((k) => body[k] != null) || (audience !== "agent" && body.operation_type != null)) {
     return bad(`${audience} challenges use ${cfg.targetKey}${audience === "agent" ? " and operation_type" : ""}`);
   }
   const row: Row = {};

@@ -130,13 +130,15 @@ export interface PostArgs {
   memo?: string;
   actorId?: string | null;
   allowNegative?: boolean;
+  /** Wallet owner's role; defaults to rider. */
+  role?: "rider" | "merchant";
 }
 
-/** One idempotent ledger entry on the rider's wallet. */
+/** One idempotent ledger entry on the user's wallet (rider unless `role` says otherwise). */
 export async function postToWallet(a: PostArgs) {
   const { data, error } = await supabaseAdmin.rpc("blink_wallet_post", {
     p_user: a.userId,
-    p_role: "rider",
+    p_role: a.role ?? "rider",
     p_amount: a.amount,
     p_kind: a.kind,
     p_idem: a.idem,
@@ -206,13 +208,19 @@ export async function postTripPenalty(tripId: string, riderId: string, penalty: 
 }
 
 /** Post a challenge reward the moment it is won (`challenge:<challenge_id>:<rider_id>`). */
-export async function postChallengeReward(challengeId: string, riderId: string, reward: number) {
+export async function postChallengeReward(
+  challengeId: string,
+  riderId: string,
+  reward: number,
+  role: "rider" | "merchant" = "rider"
+) {
   if (!reward) return;
   await postQuietly("challenge reward", {
     userId: riderId,
+    role,
     amount: reward,
     kind: "challenge_reward",
-    idem: `challenge:${challengeId}:${riderId}`,
+    idem: role === "rider" ? `challenge:${challengeId}:${riderId}` : `challenge:${role}:${challengeId}:${riderId}`,
     refType: "challenge",
     refId: challengeId,
     allowNegative: true,
