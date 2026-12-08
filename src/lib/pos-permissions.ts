@@ -442,6 +442,30 @@ export function canSeeDayProfit(staff: PermStaff | null): boolean {
   return override(staff, "see_costs") ?? staff.role !== "cashier";
 }
 
+// ─── Staff administration guards ────────────────────────────────────────────────────────────────────────────────────
+
+export type StaffWriteVerdict = { ok: true } | { ok: false; code: "owner_only" } | { ok: false; code: "pos_role_denied"; permission: PermissionKey };
+
+/**
+ * Who may write what on pos_staff. `title` and `permissions` are the OWNER's alone (any non-owner that sends either field,
+ * even null, gets owner_only). A non-owner (a manager, or any staff holding `staff_manage`) may only create / edit / delete a
+ * staff member whose effective permissions, before AND after the change, they hold themselves: nobody can lift anyone (or
+ * themselves) above what they hold. A manager with no overrides holds every key, so today's manager flow is unchanged.
+ */
+export function checkStaffWrite(
+  actor: PermStaff | null,
+  change: { sendsOwnerFields: boolean; before?: { role: PosStaffRole; permissions?: Permissions | null } | null; after?: { role: PosStaffRole; permissions?: Permissions | null } | null }
+): StaffWriteVerdict {
+  if (actor === null) return { ok: true };
+  if (change.sendsOwnerFields) return { ok: false, code: "owner_only" };
+  for (const side of [change.before, change.after]) {
+    if (!side) continue;
+    const missing = firstMissing(actor, effectiveOf(side.role, side.permissions));
+    if (missing) return { ok: false, code: "pos_role_denied", permission: missing };
+  }
+  return { ok: true };
+}
+
 /** Whether a staff member of this role (with these overrides) may record sales. */
 export const canSellAs = (role: PosStaffRole, permissions?: Permissions | null): boolean => effective({ role, permissions }, "till_sell");
 
