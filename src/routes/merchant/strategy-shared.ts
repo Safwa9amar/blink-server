@@ -344,7 +344,7 @@ export async function buildStrategy(merchantId: string, store: StoreRow) {
   const ownLib = new Set(catalog.map((p) => p.library_product_id).filter(Boolean));
   const { data: popular } = await supabaseAdmin
     .from("library_products")
-    .select("id, name_en, name_fr, photos, category, store_count")
+    .select("id, name_en, name_fr, photos, category, store_count, sold_by")
     .eq("status", "published")
     .gt("store_count", 0)
     .order("store_count", { ascending: false })
@@ -370,6 +370,7 @@ export async function buildStrategy(merchantId: string, store: StoreRow) {
         image: l.photos?.[0] ?? "",
         category: l.category,
         stores_stocking: l.store_count,
+        sold_by: (l.sold_by === "weight" ? "weight" : "unit") as "unit" | "weight",
         reason: "popular_nearby" as const,
         product_id: null,
       })),

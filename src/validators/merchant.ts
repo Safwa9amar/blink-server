@@ -1252,6 +1252,8 @@ export const MerchantStrategyResponse = z
           category: z.string(),
           stores_stocking: z.number().int(),
           reason: z.enum(["popular_nearby", "out_of_stock"]),
+          /** How the library item is sold (pre-selects the add sheet). */
+          sold_by: z.enum(["unit", "weight"]).optional(),
           product_id: z.string().nullable(),
         })
         .openapi("MissedDemandItem")
