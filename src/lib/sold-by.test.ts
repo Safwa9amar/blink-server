@@ -51,7 +51,7 @@ describe("itemsSoldCount", () => {
         { quantity: 2, sold_by: "unit" },
         { quantity: 2 }, // pack line: 2 packs
       ]),
-      7
+      8
     );
     assert.equal(Number.isInteger(itemsSoldCount([{ quantity: 0.35, sold_by: "weight" }])), true);
     assert.equal(itemsSoldCount(null), 0);

@@ -53,11 +53,13 @@ app.openapi(route, async (c) => {
     if (!isPinResetVerified(row.pin_reset_verified_until)) return resetRequired();
     // Consume the verification in the same write (compare-and-set), so two
     // racing requests cannot both use it. The lockout counters stay as they are.
+    // `.gt(now)` (never null) rather than echoing the timestamp string read above:
+    // a round-tripped string can differ in format and fail a legit reset.
     const { data: updated, error } = await supabaseAdmin
       .from("users")
       .update({ pin_hash: pinHash, pin_reset_verified_until: null })
       .eq("id", userId)
-      .eq("pin_reset_verified_until", row.pin_reset_verified_until as string)
+      .gt("pin_reset_verified_until", new Date().toISOString())
       .select("id");
     if (error) return c.json({ error: error.message }, 400);
     if (!updated?.length) return resetRequired();
