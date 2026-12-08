@@ -131,12 +131,12 @@ export function staffResolver(storeId: string, session: { id: string; role: PosS
   return async (staffId: string | null | undefined) => {
     // A rescue file is uploaded by someone else: an operation that names nobody must not become the uploader's own.
     if (staffId === undefined && opts.rescue) return { staffId: null, staffRole: "cashier" as PosStaffRole };
-    if (staffId === undefined) return { staffId: session?.id ?? null, staffRole: session?.role ?? null, staffPermissions: session?.permissions ?? null };
+    if (staffId === undefined) return { staffId: session?.id ?? null, staffRole: session?.role ?? null, ...(session?.permissions ? { staffPermissions: session.permissions } : {}) };
     if (staffId === null) return { staffId: null, staffRole: null };
     const hit = cache.get(staffId);
     if (hit) return hit;
     const row = await find(staffId);
-    const who = row ? { staffId: row.id, staffRole: row.role, staffPermissions: row.permissions ?? null } : { staffId: null, staffRole: "cashier" as PosStaffRole };
+    const who = row ? { staffId: row.id, staffRole: row.role, ...(row.permissions ? { staffPermissions: row.permissions } : {}) } : { staffId: null, staffRole: "cashier" as PosStaffRole };
     cache.set(staffId, who);
     return who;
   };

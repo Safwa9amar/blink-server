@@ -15974,12 +15974,28 @@
           },
           "role": {
             "$ref": "#/components/schemas/PosStaffRole"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40,
+            "description": "Label shown instead of the role name"
+          },
+          "permissions": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "description": "Stored overrides over the role defaults (not the effective set)"
           }
         },
         "required": [
           "id",
           "name",
-          "role"
+          "role",
+          "title",
+          "permissions"
         ],
         "description": "The staff member who unlocked the till; null = the owner"
       },
@@ -16379,12 +16395,37 @@
           "staff": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PosStaffBrief"
+              "$ref": "#/components/schemas/PosStaffPick"
             }
           }
         },
         "required": [
           "staff"
+        ]
+      },
+      "PosStaffPick": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/PosStaffRole"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "role",
+          "title"
         ]
       },
       "PosUnlockBody": {
@@ -16442,6 +16483,18 @@
           "role": {
             "$ref": "#/components/schemas/PosStaffRole"
           },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "permissions": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "boolean"
+            }
+          },
           "is_active": {
             "type": "boolean"
           },
@@ -16456,6 +16509,8 @@
           "id",
           "name",
           "role",
+          "title",
+          "permissions",
           "is_active",
           "created_at",
           "updated_at"
@@ -16486,6 +16541,18 @@
           "pin": {
             "type": "string",
             "pattern": "^\\d{4,6}$"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "permissions": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "boolean"
+            }
           }
         },
         "required": [
@@ -16511,6 +16578,18 @@
           },
           "is_active": {
             "type": "boolean"
+          },
+          "title": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "permissions": {
+            "type": "object",
+            "nullable": true,
+            "additionalProperties": {
+              "type": "boolean"
+            }
           }
         }
       },
@@ -49052,6 +49131,16 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "code not_ready: the permissions migration is not applied yet",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -49131,6 +49220,16 @@
           },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "code not_ready: the permissions migration is not applied yet",
             "content": {
               "application/json": {
                 "schema": {

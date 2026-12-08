@@ -91,7 +91,7 @@ export function replayStaff(
   if (!(author.role && author.staffId)) return null;
   const i = typeof info === "string" ? { name: info } : info;
   // `permissions` are the author's CURRENT ones (read at replay time); none = the role's defaults.
-  return { id: author.staffId, role: author.role, name: i.name, title: i.title ?? null, permissions: i.permissions ?? null };
+  return { id: author.staffId, role: author.role, name: i.name, ...(i.title ? { title: i.title } : {}), ...(i.permissions ? { permissions: i.permissions } : {}) };
 }
 
 /** An `Idempotency-Key` header counts only on a trusted in-process replay; a client's own is ignored. */

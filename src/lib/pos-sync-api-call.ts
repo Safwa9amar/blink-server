@@ -312,11 +312,11 @@ const rank = (role: PosStaffRole | null) => (role === null ? 4 : (RANK[role] ?? 
  */
 export function effectiveAuthor(
   ctx: Pick<OpContext, "staffId" | "staffRole" | "authorCap"> & { staffPermissions?: Permissions | null }
-): { staffId: string | null; role: PosStaffRole | null; permissions: Permissions | null } {
-  const claimed = { staffId: ctx.staffId, role: ctx.staffRole, permissions: ctx.staffPermissions ?? null };
+): { staffId: string | null; role: PosStaffRole | null; permissions?: Permissions } {
+  const claimed = { staffId: ctx.staffId, role: ctx.staffRole, ...(ctx.staffPermissions ? { permissions: ctx.staffPermissions } : {}) };
   const cap = ctx.authorCap;
   if (!cap) return claimed;
-  return rank(claimed.role) <= rank(cap.staffRole) ? claimed : { staffId: cap.staffId, role: cap.staffRole, permissions: cap.staffPermissions ?? null };
+  return rank(claimed.role) <= rank(cap.staffRole) ? claimed : { staffId: cap.staffId, role: cap.staffRole, ...(cap.staffPermissions ? { permissions: cap.staffPermissions } : {}) };
 }
 
 /**
