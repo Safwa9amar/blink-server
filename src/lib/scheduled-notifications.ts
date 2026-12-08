@@ -78,7 +78,7 @@ export async function processDueScheduledNotifications(
       const pushOn = Array.isArray(row.channels)
         ? row.channels.includes("push")
         : true;
-      const { userIds } = await broadcastToRoles(
+      const { userIds, customerIds } = await broadcastToRoles(
         (row.target_roles ?? []) as UserRole[],
         {
           type: row.type,
@@ -100,12 +100,14 @@ export async function processDueScheduledNotifications(
       let smsNote: string | null = null;
       if (row.channels?.includes("sms") && recipients > 0) {
         try {
-          // Customers' notification settings apply when the audience includes customers.
+          // Customers' notification settings apply to the customer-role recipients only.
+          const scope =
+            customerIds.length > 0 ? { type: row.type, onlyIds: new Set(customerIds) } : undefined;
           const sms = await smsUsers(
             userIds,
             smsText(row, isSmsLang(row.sms_lang) ? row.sms_lang : "en"),
             undefined,
-            (row.target_roles ?? []).includes("customer") ? { type: row.type } : undefined
+            scope
           );
           smsSent = sms.queued;
           if (sms.failed > 0) smsNote = `SMS: ${sms.failed} numbers refused by the gateway`;

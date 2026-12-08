@@ -41,6 +41,12 @@ export const users = pgTable(
     // Set by a fresh SMS code (POST /auth/pin/reset/verify): the one-time window in which
     // POST /auth/pin/setup may REPLACE an existing PIN (20261208100000_pin_reset_and_notification_preferences.sql).
     pinResetVerifiedUntil: timestamp("pin_reset_verified_until", { withTimezone: true, mode: "string" }),
+    // Forgot-PIN abuse limits (src/lib/pin-reset.ts), same migration; service role only.
+    pinResetFailedAttempts: integer("pin_reset_failed_attempts").notNull().default(0),
+    pinResetLockedUntil: timestamp("pin_reset_locked_until", { withTimezone: true, mode: "string" }),
+    pinResetLastSentAt: timestamp("pin_reset_last_sent_at", { withTimezone: true, mode: "string" }),
+    pinResetSendWindowStart: timestamp("pin_reset_send_window_start", { withTimezone: true, mode: "string" }),
+    pinResetSendCount: integer("pin_reset_send_count").notNull().default(0),
     ...timestamps,
   },
   (t) => [

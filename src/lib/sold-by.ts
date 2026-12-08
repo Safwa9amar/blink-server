@@ -29,3 +29,19 @@ export function validateLineQuantity(soldBy: SoldBy | string | null | undefined,
 
 /** A line total in money: unit price × quantity, rounded to cents (no float drift from decimal kg). */
 export const lineTotal = (unitPrice: number, qty: number): number => Math.round(unitPrice * qty * 100) / 100;
+
+/**
+ * Whole "items sold" for an order's lines: a unit line adds its quantity, a
+ * weight-sold line (1.5 kg) counts as ONE item, a pack line adds its pack count.
+ */
+export function itemsSoldCount(
+  items: readonly { quantity: number; sold_by?: string | null }[] | null | undefined
+): number {
+  let n = 0;
+  for (const it of items ?? []) {
+    const q = Number(it.quantity) || 0;
+    if (q <= 0) continue;
+    n += it.sold_by === "weight" ? 1 : Math.round(q);
+  }
+  return n;
+}

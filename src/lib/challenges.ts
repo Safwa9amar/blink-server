@@ -70,21 +70,31 @@ export async function riderChallenges(riderId: string, onlyId?: string) {
       const overLimit = c.max_cancellations != null && cancellations > c.max_cancellations;
       const next = progress >= c.target_trips && !overLimit ? "won" : overLimit || ended ? "lost" : null;
       if (next) {
-        // Settle once (conditional on still `joined` so a reward is never doubled).
-        const { data: settled } = await supabaseAdmin
-          .from("rider_challenge_participants")
-          .update({
-            status: next,
-            settled_at: nowIso,
-            reward_amount: next === "won" ? c.reward_amount : null,
-          })
-          .eq("challenge_id", c.id)
-          .eq("rider_id", riderId)
-          .eq("status", "joined")
-          .select("rider_id");
-        // The reward goes to the Blink Cash ledger once, when this call is the one that settled it.
-        if (next === "won" && settled?.length) await postChallengeReward(c.id, riderId, Number(c.reward_amount));
-        status = next;
+        // Pay first (idempotent ledger key, throws on failure), then flip the status
+        // conditionally on still `joined`. A failed payment leaves it `joined` so the
+        // next read retries; a retry cannot double-pay.
+        let settle = true;
+        if (next === "won") {
+          try {
+            await postChallengeReward(c.id, riderId, Number(c.reward_amount));
+          } catch (e) {
+            console.error("[challenges] reward not posted, will retry", c.id, (e as Error).message);
+            settle = false;
+          }
+        }
+        if (settle) {
+          await supabaseAdmin
+            .from("rider_challenge_participants")
+            .update({
+              status: next,
+              settled_at: nowIso,
+              reward_amount: next === "won" ? c.reward_amount : null,
+            })
+            .eq("challenge_id", c.id)
+            .eq("rider_id", riderId)
+            .eq("status", "joined");
+          status = next;
+        }
       }
     }
 

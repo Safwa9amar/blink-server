@@ -90,6 +90,21 @@ export const pinResetVerifySchema = z
   })
   .openapi("PinResetVerifyBody");
 
+/** Error body of the forgot-PIN endpoints: `code` tells the app which message to show. */
+export const PinResetError = z
+  .object({
+    error: z.string(),
+    code: z
+      .enum(["phone_unverified", "pin_reset_locked", "pin_reset_rate_limited"])
+      .optional()
+      .openapi({
+        description:
+          "phone_unverified (400): the saved number was never verified on this account (Google/Apple sign-in): link the phone first. pin_reset_locked (429): 5 wrong codes, locked 15 min (also refuses send); see retry_after. pin_reset_rate_limited (429): send cooldown 60 s / max 5 per hour; see retry_after.",
+      }),
+    retry_after: z.number().optional().openapi({ description: "Seconds until the action is allowed again" }),
+  })
+  .openapi("PinResetError");
+
 export const verifyPinSchema = z
   .object({
     pin: z.string().length(4).regex(/^\d{4}$/),
@@ -143,7 +158,17 @@ export const UserSchema = rowSchema(users, "UserRow", {
   // Every role unlocked on the account; `role` is the active one.
   granted_roles: z.array(z.enum(APP_ROLES)),
 })
-  .omit({ pin_hash: true, pin_failed_attempts: true, pin_locked_until: true, pin_reset_verified_until: true })
+  .omit({
+    pin_hash: true,
+    pin_failed_attempts: true,
+    pin_locked_until: true,
+    pin_reset_verified_until: true,
+    pin_reset_failed_attempts: true,
+    pin_reset_locked_until: true,
+    pin_reset_last_sent_at: true,
+    pin_reset_send_window_start: true,
+    pin_reset_send_count: true,
+  })
   .openapi("User");
 /** Named nullable wrapper: reusing a bare `UserSchema.nullable()` makes the
  *  OpenAPI generator mark the `User` component itself nullable app-wide. */
@@ -157,11 +182,24 @@ export function publicUser<T extends { pin_hash?: unknown } | null | undefined>(
     pin_failed_attempts: _attempts,
     pin_locked_until: _locked,
     pin_reset_verified_until: _resetUntil,
+    pin_reset_failed_attempts: _rf,
+    pin_reset_locked_until: _rl,
+    pin_reset_last_sent_at: _rs,
+    pin_reset_send_window_start: _rw,
+    pin_reset_send_count: _rc,
     ...rest
   } = row as { pin_hash?: unknown } & Record<string, unknown>;
   return rest as Omit<
     NonNullable<T>,
-    "pin_hash" | "pin_failed_attempts" | "pin_locked_until" | "pin_reset_verified_until"
+    | "pin_hash"
+    | "pin_failed_attempts"
+    | "pin_locked_until"
+    | "pin_reset_verified_until"
+    | "pin_reset_failed_attempts"
+    | "pin_reset_locked_until"
+    | "pin_reset_last_sent_at"
+    | "pin_reset_send_window_start"
+    | "pin_reset_send_count"
   >;
 }
 const riderStoredDocSchema = z

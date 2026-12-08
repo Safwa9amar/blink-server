@@ -1,15 +1,18 @@
 // A customer's notification settings and who they stop.
 //
 // Stored in notification_preferences (one row per user, none = everything on).
-// What a switch does:
-//   mute_all        no push, SMS or email for non-security notifications
-//   push / sms / email   that channel off
+// These settings control MARKETING / promotional messages only (types in
+// MARKETING_NOTIFICATION_TYPES: offers, promos, rewards, news, announcements).
+// Transactional ones (order, ride, courier, delivery status, security, alert,
+// OTP / PIN / account) are ALWAYS sent, whatever the switches say.
+// What a switch does, for marketing types:
+//   mute_all        no push, SMS or email
+//   push / sms      that channel off (email_enabled is stored but nothing sends
+//                   email from these types yet; the app hides that toggle)
 //   special_offers  offer + promo notifications off
 //   rewards         benefit + deposit (bonus) notifications off
-// Security notifications (types `security` and `alert`: login alerts, account
-// recovery) are NEVER switched off by any of these; the app shows them as
-// "always on". The in-app feed always keeps every notification: the settings
-// only stop the alerts that reach the phone or inbox.
+// The in-app feed always keeps every notification: the settings only stop the
+// alerts that reach the phone or inbox.
 import { supabaseAdmin } from "./supabase";
 
 export type PreferenceChannel = "push" | "sms" | "email";
@@ -34,8 +37,19 @@ export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
 
 const COLUMNS = "mute_all, push_enabled, sms_enabled, email_enabled, special_offers, rewards";
 
-/** Notification types that are security-critical and always get through. */
-export const MANDATORY_NOTIFICATION_TYPES: readonly string[] = ["security", "alert"];
+/** The only notification types the preferences can stop; every other type always gets through. */
+export const MARKETING_NOTIFICATION_TYPES: readonly string[] = [
+  "offer",
+  "promo",
+  "benefit",
+  "deposit",
+  "news",
+  "announcement",
+  "improvement",
+];
+
+/** Do the preferences apply to this notification type at all? (transactional / security: no) */
+const isPreferenceGated = (type: string) => MARKETING_NOTIFICATION_TYPES.includes(type);
 
 const CHANNEL_FLAG: Record<PreferenceChannel, keyof NotificationPreferences> = {
   push: "push_enabled",
@@ -56,7 +70,7 @@ export function notificationAllowed(
   channel: PreferenceChannel,
   type: string
 ): boolean {
-  if (MANDATORY_NOTIFICATION_TYPES.includes(type)) return true;
+  if (!isPreferenceGated(type)) return true;
   if (prefs.mute_all) return false;
   if (!prefs[CHANNEL_FLAG[channel]]) return false;
   const category = categoryFlag(type);
@@ -81,13 +95,15 @@ export async function saveNotificationPreferences(
   userId: string,
   patch: Partial<NotificationPreferences>
 ): Promise<{ ok: true; prefs: NotificationPreferences } | { ok: false; error: string }> {
-  const current = await getNotificationPreferences(userId);
-  const next = { ...current, ...patch };
+  // Upsert ONLY the patched columns (+ user_id): a concurrent toggle of another
+  // switch is never overwritten by a stale read-merge. Unset columns keep their
+  // stored value (or the column default on first insert).
+  const cols = Object.fromEntries(Object.entries(patch).filter(([, v]) => v !== undefined));
   const { error } = await supabaseAdmin
     .from("notification_preferences")
-    .upsert({ user_id: userId, ...next }, { onConflict: "user_id" });
+    .upsert({ user_id: userId, ...cols }, { onConflict: "user_id" });
   if (error) return { ok: false, error: error.message };
-  return { ok: true, prefs: next };
+  return { ok: true, prefs: await getNotificationPreferences(userId) };
 }
 
 /** Does this user's saved setting allow this alert? (one read; no row = yes) */
@@ -96,7 +112,7 @@ export async function userAllows(
   channel: PreferenceChannel,
   type: string
 ): Promise<boolean> {
-  if (MANDATORY_NOTIFICATION_TYPES.includes(type)) return true;
+  if (!isPreferenceGated(type)) return true;
   return notificationAllowed(await getNotificationPreferences(userId), channel, type);
 }
 
@@ -110,7 +126,7 @@ export async function blockedUserIds(
   type: string
 ): Promise<Set<string>> {
   const blocked = new Set<string>();
-  if (MANDATORY_NOTIFICATION_TYPES.includes(type) || userIds.length === 0) return blocked;
+  if (!isPreferenceGated(type) || userIds.length === 0) return blocked;
   const CHUNK = 200;
   for (let i = 0; i < userIds.length; i += CHUNK) {
     const { data, error } = await supabaseAdmin

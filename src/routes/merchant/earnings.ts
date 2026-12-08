@@ -1,5 +1,6 @@
 import { addSale, feeFromSales, type SalesByRate } from "../../lib/merchant-dues";
 import { inStoreFigures } from "../../lib/pos-in-store";
+import { itemsSoldCount } from "../../lib/sold-by";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { earningsQuerySchema, MerchantEarningsResponse } from "../../validators/merchant";
@@ -74,7 +75,7 @@ app.openapi(route, async (c) => {
       addSale(stampByRate, stampRate, orderSale(o));
       discounts += o.discount;
       salesCount += 1;
-      itemsSold += (o.items ?? []).reduce((n, it) => n + (Number(it.quantity) || 0), 0);
+      itemsSold += itemsSoldCount(o.items);
       const fee = round2(round2(orderSale(o) * commissionRate) + round2(orderSale(o) * stampRate));
       operations.push({ ...base, id: o.id, type: "sale", amount: orderSale(o), fee, status: "completed" });
     } else if (PENDING.has(o.status) && o.merchant_status !== "pending") {
