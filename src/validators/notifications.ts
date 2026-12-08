@@ -176,3 +176,20 @@ export const NotificationSmsStatusResponse = z
     max: z.number().int().openapi({ description: "Most numbers one notification may text (SMS_BROADCAST_MAX)" }),
   })
   .openapi("NotificationSmsStatusResponse");
+
+// Notification settings (Profile -> Settings -> Notifications). Security alerts
+// are not switches: they are always sent (see lib/notification-preferences.ts).
+export const NotificationPreferencesSchema = z
+  .object({
+    mute_all: z.boolean(),
+    push_enabled: z.boolean(),
+    sms_enabled: z.boolean(),
+    email_enabled: z.boolean(),
+    special_offers: z.boolean(),
+    rewards: z.boolean(),
+  })
+  .openapi("NotificationPreferences");
+
+export const updateNotificationPreferencesSchema = NotificationPreferencesSchema.partial().openapi(
+  "UpdateNotificationPreferencesBody"
+);
