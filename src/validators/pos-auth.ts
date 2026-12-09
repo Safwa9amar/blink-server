@@ -18,6 +18,10 @@ export const posUnlockSchema = z.object({ staff_id: z.string().uuid(), pin }).op
 /** Re-locking the till needs the OWNER's Blink PIN so a cashier cannot elevate. */
 export const posLockSchema = z.object({ pin: z.string().regex(/^\d{4,6}$/) }).openapi("PosLockBody");
 
+/** `pin` = the new till PIN (4 to 6 digits) or null to remove it; `account_pin` = the owner's Blink account PIN. */
+export const posSetOwnerPinSchema = z.object({ pin: pin.nullable(), account_pin: pin }).openapi("PosSetOwnerPinBody");
+export const PosOwnerPinResponse = z.object({ has_owner_pin: z.boolean() }).openapi("PosOwnerPinResponse");
+
 export const PosMessage = z.object({ message: z.string() }).openapi("PosMessage");
 
 export const PosStoreBrief = z

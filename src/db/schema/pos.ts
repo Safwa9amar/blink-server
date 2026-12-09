@@ -77,6 +77,15 @@ export const posStaff = pgTable(
   (t) => [index("idx_pos_staff_store").on(t.storeId)]
 );
 
+// 20261216130000_pos_owner_till_pin.sql: the owner's till-only PIN (RLS on, no policies: service role only). Never a column on stores.
+export const posOwnerPins = pgTable("pos_owner_pins", {
+  storeId: uuid("store_id")
+    .primaryKey()
+    .references(() => stores.id, { onDelete: "cascade" }),
+  pinHash: text("pin_hash").notNull(),
+  ...timestamps,
+});
+
 export const posSessions = pgTable(
   "pos_sessions",
   {

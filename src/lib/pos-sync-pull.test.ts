@@ -12,6 +12,8 @@ import {
   tillPaymentRow,
   tillProductRow,
   tillRepairRow,
+  tillSettingsRow,
+  isMissingOwnerPinTable,
   tillStaffRow,
   tombstoneResync,
 } from "./pos-sync-pull";
@@ -24,6 +26,18 @@ const productRow = {
 };
 
 describe("pos-sync-pull", () => {
+  it("adds owner_pin_verifier to the settings row (null when unset)", () => {
+    const store = { id: "st", name: "Shop", logo: null, phone: "+213", pos_settings: {} };
+    assert.deepEqual(tillSettingsRow(store, "scrypt$aa$bb"), { ...store, owner_pin_verifier: "scrypt$aa$bb" });
+    assert.equal(tillSettingsRow(store, null).owner_pin_verifier, null);
+    assert.equal(tillSettingsRow(store, undefined).owner_pin_verifier, null);
+  });
+  it("recognises a missing pos_owner_pins table", () => {
+    assert.equal(isMissingOwnerPinTable({ code: "42P01" }), true);
+    assert.equal(isMissingOwnerPinTable({ message: "Could not find the table 'public.pos_owner_pins' in the schema cache" }), true);
+    assert.equal(isMissingOwnerPinTable({ code: "23505", message: "dup" }), false);
+    assert.equal(isMissingOwnerPinTable(null), false);
+  });
   it("asks for another page only when this one is full", () => {
     const full = Array.from({ length: PULL_PAGE }, (_, i) => ({ id: `id-${i}` }));
     assert.equal(nextPage(full), `id-${PULL_PAGE - 1}`);

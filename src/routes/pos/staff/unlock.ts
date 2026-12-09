@@ -1,10 +1,11 @@
-import { checkPin, pinFailureBody } from "../../../lib/pin";
+import { checkPin, hashPin, lockRemainingSeconds, pinFailureBody, verifyPin } from "../../../lib/pin";
 import { cleanTitle, isMissingColumn } from "../../../lib/pos-permissions";
+import { isMissingOwnerPinTable } from "../../../lib/pos-sync-pull";
 import { rotatePosSession } from "../../../lib/pos-auth";
 import { supabaseAdmin } from "../../../lib/supabase";
-import { getPos } from "../../../middleware/pos-auth";
+import { getPos, requirePosRole } from "../../../middleware/pos-auth";
 import { bearer, createRoute, ErrorSchema, errorResponses, json, router } from "../../../openapi";
-import { posLockSchema, PosStaffPickResponse, posUnlockSchema, PosTokens } from "../../../validators/pos-auth";
+import { posLockSchema, PosOwnerPinResponse, posSetOwnerPinSchema, PosStaffPickResponse, posUnlockSchema, PosTokens } from "../../../validators/pos-auth";
 import { checkStaffPin } from "./shared";
 
 const app = router();
@@ -71,6 +72,17 @@ const lockRoute = createRoute({
 app.openapi(lockRoute, async (c) => {
   const pos = getPos(c);
   const { pin } = c.req.valid("json");
+  // The owner's till PIN (what the till also checks offline) works too, unless the account PIN is locked out: it must not bypass that.
+  const user = c.get("user");
+  const { data: acct } = await supabaseAdmin.from("users").select("pin_locked_until").eq("id", user.id).maybeSingle();
+  if (lockRemainingSeconds(acct?.pin_locked_until) === 0) {
+    const till = await supabaseAdmin.from("pos_owner_pins").select("pin_hash").eq("store_id", pos.storeId).maybeSingle();
+    if (till.data?.pin_hash && (await verifyPin(pin, till.data.pin_hash))) {
+      const tokens = await rotatePosSession(pos.sessionId, { staff_id: null, locked_at: null });
+      if (!tokens) return c.json({ error: "Session expired, sign in again", code: "session_ended" }, 401);
+      return c.json(tokens, 200);
+    }
+  }
   // The Blink account PIN (users.pin_hash) with its own lockout — a cashier cannot elevate.
   const result = await checkPin(c.get("user"), pin);
   if (!result.ok) {
@@ -80,6 +92,45 @@ app.openapi(lockRoute, async (c) => {
   const tokens = await rotatePosSession(pos.sessionId, { staff_id: null, locked_at: null });
   if (!tokens) return c.json({ error: "Session expired, sign in again", code: "session_ended" }, 401);
   return c.json(tokens, 200);
+});
+
+// ─── PUT /pos/staff/owner-pin — the owner's till-only PIN (works offline) ─
+const ownerPinRoute = createRoute({
+  method: "put",
+  path: "/owner-pin",
+  operationId: "posStaffSetOwnerPin",
+  tags: ["pos"],
+  security: bearer,
+  middleware: [requirePosRole()] as const, // owner only: no staff role is listed
+  request: { body: { ...json(posSetOwnerPinSchema), required: true } },
+  responses: {
+    200: json(PosOwnerPinResponse),
+    400: json(ErrorSchema, "Account PIN not set up, or code same_as_account_pin"),
+    401: errorResponses[401],
+    403: PinError,
+    503: json(ErrorSchema, "code not_ready: the owner-pin migration is not applied yet"),
+  },
+});
+app.openapi(ownerPinRoute, async (c) => {
+  const pos = getPos(c);
+  const { pin, account_pin } = c.req.valid("json");
+  const result = await checkPin(c.get("user"), account_pin);
+  if (!result.ok) {
+    const f = pinFailureBody(result);
+    return f.status === 403 ? c.json(f.body, 403) : c.json(f.body, 400);
+  }
+  if (pin === null) {
+    const { error } = await supabaseAdmin.from("pos_owner_pins").delete().eq("store_id", pos.storeId);
+    if (error && !isMissingOwnerPinTable(error)) return c.json({ error: error.message }, 400);
+    return c.json({ has_owner_pin: false }, 200);
+  }
+  if (pin === account_pin) return c.json({ error: "The till PIN must differ from your Blink account PIN", code: "same_as_account_pin" }, 400);
+  const { error } = await supabaseAdmin.from("pos_owner_pins").upsert({ store_id: pos.storeId, pin_hash: await hashPin(pin) }, { onConflict: "store_id" });
+  if (error) {
+    if (isMissingOwnerPinTable(error)) return c.json({ error: "Owner till PIN is not available yet, try again shortly", code: "not_ready" }, 503);
+    return c.json({ error: error.message }, 400);
+  }
+  return c.json({ has_owner_pin: true }, 200);
 });
 
 // ─── POST /pos/staff/lock-screen — put the till on the PIN screen ────

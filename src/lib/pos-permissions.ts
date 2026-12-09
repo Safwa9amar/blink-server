@@ -198,6 +198,7 @@ export const POS_ROUTES: Entry[] = [
   r("POST", "/pos/staff/unlock", ANY),
   r("POST", "/pos/staff/lock", ANY),
   r("POST", "/pos/staff/lock-screen", ANY),
+  r("PUT", "/pos/staff/owner-pin", OWNER),
   r("GET POST", "/pos/staff", K("staff_manage")),
   r("PATCH DELETE", "/pos/staff/:id", K("staff_manage")),
   // cash drawer

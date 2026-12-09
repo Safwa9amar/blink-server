@@ -17103,6 +17103,35 @@
           "pin"
         ]
       },
+      "PosOwnerPinResponse": {
+        "type": "object",
+        "properties": {
+          "has_owner_pin": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "has_owner_pin"
+        ]
+      },
+      "PosSetOwnerPinBody": {
+        "type": "object",
+        "properties": {
+          "pin": {
+            "type": "string",
+            "nullable": true,
+            "pattern": "^\\d{4,6}$"
+          },
+          "account_pin": {
+            "type": "string",
+            "pattern": "^\\d{4,6}$"
+          }
+        },
+        "required": [
+          "pin",
+          "account_pin"
+        ]
+      },
       "PosStaffListResponse": {
         "type": "object",
         "properties": {
@@ -50548,6 +50577,82 @@
           },
           "403": {
             "description": "Wrong PIN (attempts_left) or code pin_locked (retry_after)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/staff/owner-pin": {
+      "put": {
+        "operationId": "posStaffSetOwnerPin",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PosSetOwnerPinBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosOwnerPinResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Account PIN not set up, or code same_as_account_pin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Wrong PIN (attempts_left) or code pin_locked (retry_after)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "code not_ready: the owner-pin migration is not applied yet",
             "content": {
               "application/json": {
                 "schema": {

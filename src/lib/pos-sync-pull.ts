@@ -135,6 +135,27 @@ export function tillStaffRow(row: any) {
   };
 }
 
+/**
+ * The pulled `settings` row: the store row + `owner_pin_verifier`, the hash of the owner's TILL PIN (pos_owner_pins), never the
+ * Blink account PIN (it also protects the wallet). null = no till PIN set (or the table is not there yet).
+ */
+export function tillSettingsRow<T extends object>(store: T, ownerPinHash: string | null | undefined) {
+  return { ...store, owner_pin_verifier: ownerPinHash || null };
+}
+
+/** True when pos_owner_pins does not exist yet (20261216130000_pos_owner_till_pin.sql not applied). */
+export const isMissingOwnerPinTable = (err: { code?: string | null; message?: string | null } | null | undefined): boolean =>
+  !!err && (err.code === "42P01" || err.code === "PGRST205" || /pos_owner_pins/i.test(err.message ?? ""));
+
+async function ownerPinVerifier(storeId: string): Promise<string | null> {
+  const { data, error } = await supabaseAdmin.from("pos_owner_pins").select("pin_hash").eq("store_id", storeId).maybeSingle();
+  if (error) {
+    if (isMissingOwnerPinTable(error)) return null;
+    throw new Error(error.message);
+  }
+  return (data?.pin_hash as string | undefined) ?? null;
+}
+
 const num = (v: unknown) => Number(v ?? 0);
 
 /** Other customer sales are kept on the till for this long; credit sales are kept whatever their age (the statement needs them). */
@@ -265,7 +286,8 @@ export const PULL_TABLES: PullTable[] = [
     async load({ storeId }) {
       const { data, error } = await supabaseAdmin.from("stores").select("id, name, logo, phone, pos_settings").eq("id", storeId).maybeSingle();
       if (error) throw new Error(error.message);
-      return data ? [data] : [];
+      if (!data) return [];
+      return [tillSettingsRow(data, await ownerPinVerifier(storeId))];
     },
   },
   {
