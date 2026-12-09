@@ -9524,6 +9524,22 @@
             "type": "number",
             "nullable": true
           },
+          "pack_qty": {
+            "type": "number",
+            "nullable": true
+          },
+          "pack_price": {
+            "type": "number",
+            "nullable": true
+          },
+          "price_2": {
+            "type": "number",
+            "nullable": true
+          },
+          "price_3": {
+            "type": "number",
+            "nullable": true
+          },
           "min_stock": {
             "type": "number"
           },
@@ -9607,6 +9623,10 @@
           "stock",
           "pos_price",
           "cost_price",
+          "pack_qty",
+          "pack_price",
+          "price_2",
+          "price_3",
           "min_stock",
           "sale_unit",
           "sold_by",
@@ -17727,7 +17747,14 @@
             "items": {
               "type": "string"
             },
-            "description": "All codes, the primary one first"
+            "description": "Unit codes (carton codes excluded), the primary one first"
+          },
+          "pack_barcodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Codes printed on the carton (pos_barcodes.is_pack)"
           },
           "price": {
             "type": "number",
@@ -17736,6 +17763,26 @@
           "pos_price": {
             "type": "number",
             "nullable": true
+          },
+          "pack_qty": {
+            "type": "number",
+            "nullable": true,
+            "description": "Units inside one carton; null = no carton"
+          },
+          "pack_price": {
+            "type": "number",
+            "nullable": true,
+            "description": "Price of the whole carton at the till"
+          },
+          "price_2": {
+            "type": "number",
+            "nullable": true,
+            "description": "Till price level 2 (semi-wholesale); null = not set"
+          },
+          "price_3": {
+            "type": "number",
+            "nullable": true,
+            "description": "Till price level 3 (wholesale); null = not set"
           },
           "online_price": {
             "type": "number",
@@ -17858,8 +17905,13 @@
           "brand",
           "category",
           "barcodes",
+          "pack_barcodes",
           "price",
           "pos_price",
+          "pack_qty",
+          "pack_price",
+          "price_2",
+          "price_3",
           "online_price",
           "cost_price",
           "stock",
@@ -17997,12 +18049,51 @@
               "maxLength": 64
             },
             "maxItems": 20,
-            "description": "First = primary"
+            "description": "Unit codes, first = primary. Carton codes are left alone unless pack_barcodes is sent"
+          },
+          "pack_barcodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 20,
+            "description": "Codes printed on the carton; absent = unchanged, [] = none. A code cannot be both a unit and a pack code"
           },
           "pos_price": {
             "type": "number",
             "minimum": 0,
             "description": "Till price"
+          },
+          "pack_qty": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 999999999,
+            "description": "Units in one carton; absent = unchanged, null = no carton"
+          },
+          "pack_price": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 99999999.99,
+            "description": "Carton price at the till; absent = unchanged, null = clear"
+          },
+          "price_2": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 99999999.99,
+            "description": "Till price level 2; absent = unchanged, null = clear"
+          },
+          "price_3": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 99999999.99,
+            "description": "Till price level 3; absent = unchanged, null = clear"
           },
           "cost_price": {
             "type": "number",
@@ -18085,12 +18176,51 @@
               "maxLength": 64
             },
             "maxItems": 20,
-            "description": "First = primary"
+            "description": "Unit codes, first = primary. Carton codes are left alone unless pack_barcodes is sent"
+          },
+          "pack_barcodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 64
+            },
+            "maxItems": 20,
+            "description": "Codes printed on the carton; absent = unchanged, [] = none. A code cannot be both a unit and a pack code"
           },
           "pos_price": {
             "type": "number",
             "minimum": 0,
             "description": "Till price"
+          },
+          "pack_qty": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "exclusiveMinimum": true,
+            "maximum": 999999999,
+            "description": "Units in one carton; absent = unchanged, null = no carton"
+          },
+          "pack_price": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 99999999.99,
+            "description": "Carton price at the till; absent = unchanged, null = clear"
+          },
+          "price_2": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 99999999.99,
+            "description": "Till price level 2; absent = unchanged, null = clear"
+          },
+          "price_3": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 99999999.99,
+            "description": "Till price level 3; absent = unchanged, null = clear"
           },
           "cost_price": {
             "type": "number",
