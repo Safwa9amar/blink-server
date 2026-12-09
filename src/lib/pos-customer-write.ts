@@ -10,6 +10,10 @@ export interface CustomerFields {
   phone?: string | null;
   email?: string | null;
   address?: string | null;
+  nif?: string | null;
+  nis?: string | null;
+  rc?: string | null;
+  ai?: string | null;
   credit_limit?: number | null;
 }
 
@@ -22,6 +26,10 @@ export async function customerColumns(f: CustomerFields): Promise<Record<string,
   if (f.name !== undefined) out.name = f.name;
   if (f.email !== undefined) out.email = blankToNull(f.email);
   if (f.address !== undefined) out.address = blankToNull(f.address);
+  if (f.nif !== undefined) out.nif = blankToNull(f.nif);
+  if (f.nis !== undefined) out.nis = blankToNull(f.nis);
+  if (f.rc !== undefined) out.rc = blankToNull(f.rc);
+  if (f.ai !== undefined) out.ai = blankToNull(f.ai);
   if (f.credit_limit !== undefined) out.credit_limit = f.credit_limit === null ? null : round2(f.credit_limit);
   if (f.phone !== undefined) {
     const phone = blankToNull(f.phone);

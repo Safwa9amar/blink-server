@@ -13,6 +13,12 @@ const KEYS = {
   scale_value: z.enum(["weight", "price"]),
   till_favorites: z.array(uuid).max(40),
   till_require_session: z.boolean(),
+  // Legal invoices (facture): number prefix and the stamp duty (droit de timbre) on cash invoices.
+  invoice_prefix: z.string().regex(/^[A-Za-z0-9-]{1,8}$/),
+  stamp_mode: z.enum(["none", "cash"]),
+  stamp_rate: z.number().min(0).max(100),
+  stamp_min: z.number().min(0),
+  stamp_max: z.number().min(0),
 } as const;
 
 export const TILL_SETTING_KEYS = Object.keys(KEYS) as (keyof typeof KEYS)[];

@@ -235,6 +235,8 @@ export const POS_ROUTES: Entry[] = [
   r("GET", "/pos/sales/:id", K("till_sell")),
   r("POST", "/pos/sales/:id/returns", K("sale_return")),
   r("POST", "/pos/sales/:id/cancel", K("sale_cancel")),
+  // legal sales invoices (created by the invoice.create sync op, which is gated by till_sell)
+  r("GET", "/pos/invoices", K("till_sell")),
   // customers and debts (write-off / voiding a payment were manager + repair, which is `expenses`' default set)
   r("GET", "/pos/customers/debts", K("debts")),
   r("POST", "/pos/customers/:id/payments", K("debts")),

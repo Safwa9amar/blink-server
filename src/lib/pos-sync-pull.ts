@@ -11,6 +11,7 @@ import { canSellAs, cleanTitle, isMissingColumn, storedPermissions, type Permiss
 import { resolveNames } from "../routes/pos/customers/shared";
 import { toSaleReturns } from "../routes/pos/sales/shared";
 import { isMissingReturnsSchema } from "./pos-sale-returns-db";
+import { INVOICE_COLUMNS, tillInvoiceRow } from "./pos-sync-invoices";
 import { supabaseAdmin } from "./supabase";
 
 export const PULL_PAGE = 1000;
@@ -309,7 +310,7 @@ export const PULL_TABLES: PullTable[] = [
     async load({ storeId, since, after }) {
       let q = supabaseAdmin
         .from("pos_customers")
-        .select("id, name, phone, email, address, balance, credit_limit, last_reminded_at, blink_user_id, created_at, updated_at")
+        .select("id, name, phone, email, address, nif, nis, rc, ai, balance, credit_limit, last_reminded_at, blink_user_id, created_at, updated_at")
         .eq("store_id", storeId);
       if (since) q = q.gte("updated_at", since);
       if (after) q = q.gt("id", after);
@@ -349,6 +350,12 @@ export const PULL_TABLES: PullTable[] = [
       return rows.map((s) => tillCustomerSaleRow(s, start));
     },
   }),
+  // Legal invoices: all of the store's, no time window. Invoices are never deleted, so no tombstones.
+  // Before 20261217120000_pos_invoices.sql is applied the table is not there: an empty list, not a failed pull.
+  (() => {
+    const inner = deltaTable({ name: "invoices", table: "pos_invoices", tombstones: false, columns: INVOICE_COLUMNS, map: (rows) => rows.map(tillInvoiceRow) });
+    return { ...inner, load: (ctx: PullCtx) => inner.load(ctx).catch((e) => (isMissingReturnsSchema({ message: e instanceof Error ? e.message : "" }) ? [] : Promise.reject(e))) } as PullTable;
+  })(),
   deltaTable({
     name: "customerRepairs",
     table: "pos_repair_jobs",

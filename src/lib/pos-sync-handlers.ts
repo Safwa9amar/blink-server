@@ -9,6 +9,7 @@ import { storeOfflineLimits, type OfflineLimits, type OpHandler } from "./pos-sy
 import { CATALOG_SYNC_HANDLERS } from "./pos-sync-catalog-handlers";
 import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, manualLinePrices, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 import { mapSaleProductIds, resolveAlias, resolveAliases } from "./pos-sync-aliases";
+import { INVOICE_HANDLERS } from "./pos-sync-invoice-handlers";
 import { MONEY_HANDLERS } from "./pos-sync-money-handlers";
 import { SUPPLIER_SYNC_HANDLERS } from "./pos-sync-supplier-handlers";
 import { API_CALL_HANDLER } from "./pos-sync-api-call";
@@ -110,6 +111,9 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
     }
     return { status: "applied", result: data };
   },
+
+  // Legal sales invoices (facture): invoice.create, invoice.update.
+  ...INVOICE_HANDLERS,
 
   // Customers, payments, expenses, income and their categories (stage 2).
   ...MONEY_HANDLERS,

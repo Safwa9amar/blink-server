@@ -14,6 +14,13 @@ const tillShape = {
   scale_value: z.enum(["weight", "price"]),
   till_favorites: z.array(z.string().uuid()).max(40),
   till_require_session: z.boolean(),
+  /** Legal invoices (facture): prefix of the invoice number ("" clears it). */
+  invoice_prefix: z.union([z.literal(""), z.string().trim().regex(/^[A-Za-z0-9-]{1,8}$/, "1 to 8 letters, digits or dashes")]),
+  /** Stamp duty (droit de timbre): "none", or "cash" = on cash invoices at stamp_rate %, between stamp_min and stamp_max. */
+  stamp_mode: z.enum(["none", "cash"]),
+  stamp_rate: z.number().min(0).max(100),
+  stamp_min: z.number().min(0),
+  stamp_max: z.number().min(0).nullable().describe("null clears the cap"),
 };
 const TillFields = z.object(tillShape).partial();
 
@@ -26,6 +33,10 @@ export const PosSettingsFields = z
     tax_id1_value: z.string().optional(),
     tax_id2_label: z.string().optional(),
     tax_id2_value: z.string().optional(),
+    tax_id3_label: z.string().optional(),
+    tax_id3_value: z.string().optional(),
+    tax_id4_label: z.string().optional(),
+    tax_id4_value: z.string().optional(),
     address: z.string().optional(),
     email: z.string().optional(),
     website: z.string().optional(),
@@ -48,6 +59,10 @@ export const posSettingsBody = z
     tax_id1_value: text(80),
     tax_id2_label: text(60),
     tax_id2_value: text(80),
+    tax_id3_label: text(60),
+    tax_id3_value: text(80),
+    tax_id4_label: text(60),
+    tax_id4_value: text(80),
     address: text(300),
     email: z.union([z.literal(""), z.string().trim().email().max(120)]),
     website: z.union([z.literal(""), z.string().trim().url().max(200)]),

@@ -20030,6 +20030,26 @@
             "type": "string",
             "nullable": true
           },
+          "nif": {
+            "type": "string",
+            "nullable": true,
+            "description": "Tax id (NIF)"
+          },
+          "nis": {
+            "type": "string",
+            "nullable": true,
+            "description": "Statistics id (NIS)"
+          },
+          "rc": {
+            "type": "string",
+            "nullable": true,
+            "description": "Trade register (RC)"
+          },
+          "ai": {
+            "type": "string",
+            "nullable": true,
+            "description": "Tax article (AI)"
+          },
           "balance": {
             "type": "number",
             "description": "What the customer owes the shop (negative = in credit)"
@@ -20061,6 +20081,10 @@
           "phone",
           "email",
           "address",
+          "nif",
+          "nis",
+          "rc",
+          "ai",
           "balance",
           "credit_limit",
           "last_reminded_at",
@@ -20116,6 +20140,26 @@
             "nullable": true,
             "maxLength": 300
           },
+          "nif": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "nis": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "rc": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "ai": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
           "credit_limit": {
             "type": "number",
             "nullable": true,
@@ -20161,6 +20205,26 @@
             "type": "string",
             "nullable": true,
             "maxLength": 300
+          },
+          "nif": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "nis": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "rc": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
+          },
+          "ai": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 40
           },
           "credit_limit": {
             "type": "number",
@@ -23010,6 +23074,192 @@
               "title"
             ]
           }
+        ]
+      },
+      "PosInvoiceListResponse": {
+        "type": "object",
+        "properties": {
+          "invoices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PosInvoice"
+            }
+          },
+          "next_cursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "Pass back as `cursor` for the next page; null = no more"
+          }
+        },
+        "required": [
+          "invoices",
+          "next_cursor"
+        ]
+      },
+      "PosInvoice": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "sale_id": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string"
+          },
+          "issued_at": {
+            "type": "string"
+          },
+          "customer_id": {
+            "type": "string",
+            "nullable": true
+          },
+          "customer": {
+            "$ref": "#/components/schemas/PosInvoiceCustomer"
+          },
+          "payment_mode": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "card",
+              "credit",
+              "cheque",
+              "transfer"
+            ]
+          },
+          "stamp": {
+            "type": "number"
+          },
+          "totals": {
+            "$ref": "#/components/schemas/PosInvoiceTotals"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "created_by_name": {
+            "type": "string",
+            "nullable": true
+          },
+          "updated_at": {
+            "type": "string"
+          },
+          "sale": {
+            "$ref": "#/components/schemas/PosInvoiceSaleSummary"
+          }
+        },
+        "required": [
+          "id",
+          "sale_id",
+          "number",
+          "issued_at",
+          "customer_id",
+          "customer",
+          "payment_mode",
+          "stamp",
+          "totals",
+          "note",
+          "created_by_name",
+          "updated_at",
+          "sale"
+        ]
+      },
+      "PosInvoiceCustomer": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "address": {
+            "type": "string",
+            "nullable": true
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true
+          },
+          "nif": {
+            "type": "string",
+            "nullable": true
+          },
+          "nis": {
+            "type": "string",
+            "nullable": true
+          },
+          "rc": {
+            "type": "string",
+            "nullable": true
+          },
+          "ai": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "name",
+          "address",
+          "phone",
+          "nif",
+          "nis",
+          "rc",
+          "ai"
+        ]
+      },
+      "PosInvoiceTotals": {
+        "type": "object",
+        "properties": {
+          "ht": {
+            "type": "number"
+          },
+          "vat": {
+            "type": "number"
+          },
+          "vat_rate": {
+            "type": "number"
+          },
+          "ttc": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "ht",
+          "vat",
+          "vat_rate",
+          "ttc"
+        ]
+      },
+      "PosInvoiceSaleSummary": {
+        "type": "object",
+        "nullable": true,
+        "properties": {
+          "receipt_no": {
+            "type": "string",
+            "nullable": true
+          },
+          "sale_date": {
+            "type": "string",
+            "nullable": true
+          },
+          "total_amount": {
+            "type": "number",
+            "nullable": true
+          },
+          "discount": {
+            "type": "number",
+            "nullable": true
+          },
+          "cancelled_at": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "receipt_no",
+          "sale_date",
+          "total_amount",
+          "discount",
+          "cancelled_at"
         ]
       },
       "PosPartPurchaseListResponse": {
@@ -26516,6 +26766,18 @@
           "tax_id2_value": {
             "type": "string"
           },
+          "tax_id3_label": {
+            "type": "string"
+          },
+          "tax_id3_value": {
+            "type": "string"
+          },
+          "tax_id4_label": {
+            "type": "string"
+          },
+          "tax_id4_value": {
+            "type": "string"
+          },
           "address": {
             "type": "string"
           },
@@ -26573,6 +26835,42 @@
           },
           "till_require_session": {
             "type": "boolean"
+          },
+          "invoice_prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  ""
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,8}$"
+              }
+            ]
+          },
+          "stamp_mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "cash"
+            ]
+          },
+          "stamp_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "stamp_min": {
+            "type": "number",
+            "minimum": 0
+          },
+          "stamp_max": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "description": "null clears the cap"
           }
         }
       },
@@ -26600,6 +26898,22 @@
             "maxLength": 60
           },
           "tax_id2_value": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "tax_id3_label": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "tax_id3_value": {
+            "type": "string",
+            "maxLength": 80
+          },
+          "tax_id4_label": {
+            "type": "string",
+            "maxLength": 60
+          },
+          "tax_id4_value": {
             "type": "string",
             "maxLength": 80
           },
@@ -26685,6 +26999,42 @@
           },
           "till_require_session": {
             "type": "boolean"
+          },
+          "invoice_prefix": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  ""
+                ]
+              },
+              {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9-]{1,8}$"
+              }
+            ]
+          },
+          "stamp_mode": {
+            "type": "string",
+            "enum": [
+              "none",
+              "cash"
+            ]
+          },
+          "stamp_rate": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "stamp_min": {
+            "type": "number",
+            "minimum": 0
+          },
+          "stamp_max": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "description": "null clears the cap"
           }
         }
       },
@@ -56971,6 +57321,116 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PosInvoiceScanError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/pos/invoices": {
+      "get": {
+        "operationId": "posListInvoices",
+        "tags": [
+          "pos"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "description": "ISO date/time, inclusive (issued_at >= from)"
+            },
+            "required": false,
+            "description": "ISO date/time, inclusive (issued_at >= from)",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "ISO date/time, exclusive (issued_at < to)"
+            },
+            "required": false,
+            "description": "ISO date/time, exclusive (issued_at < to)",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "maxLength": 100,
+              "description": "Invoice number or customer name contains"
+            },
+            "required": false,
+            "description": "Invoice number or customer name contains",
+            "name": "q",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "pattern": "^\\d{1,9}$",
+              "description": "next_cursor of the previous page"
+            },
+            "required": false,
+            "description": "next_cursor of the previous page",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PosInvoiceListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
                 }
               }
             }

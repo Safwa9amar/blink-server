@@ -3,7 +3,7 @@ import { pickBlinkUser, round2 } from "../../../lib/pos-customers";
 import { supabaseAdmin } from "../../../lib/supabase";
 
 export const CUSTOMER_COLUMNS =
-  "id, name, phone, email, address, balance, credit_limit, last_reminded_at, blink_user_id, created_at, updated_at";
+  "id, name, phone, email, address, nif, nis, rc, ai, balance, credit_limit, last_reminded_at, blink_user_id, created_at, updated_at";
 
 export const ANY_POS_ROLE = ["manager", "cashier", "repair"] as const;
 
@@ -13,6 +13,10 @@ export interface CustomerRow {
   phone: string | null;
   email: string | null;
   address: string | null;
+  nif: string | null;
+  nis: string | null;
+  rc: string | null;
+  ai: string | null;
   balance: number;
   credit_limit: number | null;
   last_reminded_at: string | null;

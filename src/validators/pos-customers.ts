@@ -13,6 +13,10 @@ export const PosCustomer = z
     phone: z.string().nullable(),
     email: z.string().nullable(),
     address: z.string().nullable(),
+    nif: z.string().nullable().describe("Tax id (NIF)"),
+    nis: z.string().nullable().describe("Statistics id (NIS)"),
+    rc: z.string().nullable().describe("Trade register (RC)"),
+    ai: z.string().nullable().describe("Tax article (AI)"),
     balance: z.number().describe("What the customer owes the shop (negative = in credit)"),
     credit_limit: z.number().nullable().describe("null = no limit; 0 = no credit at all"),
     last_reminded_at: z.string().nullable(),
@@ -28,6 +32,10 @@ export const posCustomerBodySchema = z
     phone: optText(40),
     email: z.union([z.string().trim().email("Invalid email").max(190), z.literal("")]).nullish(),
     address: optText(300),
+    nif: optText(40),
+    nis: optText(40),
+    rc: optText(40),
+    ai: optText(40),
     credit_limit: z.number().nonnegative("Credit limit cannot be negative").finite().nullish(),
   })
   .openapi("PosCustomerBody");

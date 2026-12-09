@@ -102,7 +102,7 @@ const customerHandlers: Record<string, OpHandler> = {
     const parsed = parse(customerCreatePayload, payload);
     if (!parsed.ok) return parsed.out;
     const p = parsed.data;
-    const cols = await customerColumns({ name: p.name, phone: p.phone ?? null, email: p.email ?? null, address: p.address ?? null, credit_limit: p.credit_limit ?? null });
+    const cols = await customerColumns({ name: p.name, phone: p.phone ?? null, email: p.email ?? null, address: p.address ?? null, nif: p.nif ?? null, nis: p.nis ?? null, rc: p.rc ?? null, ai: p.ai ?? null, credit_limit: p.credit_limit ?? null });
     const { data, error } = await supabaseAdmin.rpc("pos_customer_create_offline", {
       p_store_id: ctx.storeId,
       p_customer_id: p.customer_id,
@@ -114,7 +114,14 @@ const customerHandlers: Record<string, OpHandler> = {
       p_blink_user_id: cols.blink_user_id,
     });
     if (error || !data) return failed("customer.create", error, { name: p.name });
-    return customerCreateOutcome(data as CustomerCreateResult);
+    const created = data as CustomerCreateResult;
+    // The tax ids ride on a customer the till really created (not a replay, not one merged into an existing row).
+    const tax = { nif: cols.nif, nis: cols.nis, rc: cols.rc, ai: cols.ai };
+    if (!created.duplicate && !created.merged && Object.values(tax).some((v) => v != null)) {
+      const up = await supabaseAdmin.from("pos_customers").update(tax).eq("id", created.customer_id).eq("store_id", ctx.storeId);
+      if (up.error) throw new Error(up.error.message);
+    }
+    return customerCreateOutcome(created);
   },
 
   /** Field by field: a field is applied only if the server still has what the till saw (`base`). */

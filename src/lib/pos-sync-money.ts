@@ -23,6 +23,10 @@ const profileBase = z.object({
   phone: z.string().nullish(),
   email: z.string().nullish(),
   address: z.string().nullish(),
+  nif: z.string().nullish(),
+  nis: z.string().nullish(),
+  rc: z.string().nullish(),
+  ai: z.string().nullish(),
   credit_limit: z.number().nullish(),
 });
 export const customerCreatePayload = posCustomerBodySchema.extend({ customer_id: uuid });
@@ -94,7 +98,7 @@ export function canDo(kind: string, role: PosStaffRole | null, permissions?: Per
 
 // ─── Field-by-field edits ───────────────────────────────────────────────
 export type FieldKind = "text" | "money" | "date" | "id";
-export const CUSTOMER_FIELDS: Record<string, FieldKind> = { name: "text", phone: "text", email: "text", address: "text", credit_limit: "money" };
+export const CUSTOMER_FIELDS: Record<string, FieldKind> = { name: "text", phone: "text", email: "text", address: "text", nif: "text", nis: "text", rc: "text", ai: "text", credit_limit: "money" };
 export const EXPENSE_FIELDS: Record<string, FieldKind> = { description: "text", amount: "money", expense_date: "date", category_id: "id", person_name: "text" };
 export const INCOME_FIELDS: Record<string, FieldKind> = { details: "text", amount: "money", entry_date: "date", category_id: "id", person_name: "text" };
 export const CATEGORY_FIELDS: Record<string, FieldKind> = { name: "text" };
@@ -190,7 +194,7 @@ export async function runEdit(store: EditStore, fields: Record<string, FieldKind
 export function normalizeCustomerFields(f: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   if (typeof f.name === "string") out.name = f.name.trim();
-  for (const key of ["phone", "email", "address"] as const) {
+  for (const key of ["phone", "email", "address", "nif", "nis", "rc", "ai"] as const) {
     if (f[key] !== undefined) out[key] = blankToNull(f[key] as string | null);
   }
   if (f.credit_limit !== undefined) out.credit_limit = f.credit_limit === null ? null : round2(Number(f.credit_limit));

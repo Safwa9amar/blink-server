@@ -79,6 +79,10 @@ app.openapi(createCustomerRoute, async (c) => {
         phone: body.phone ?? null,
         email: body.email ?? null,
         address: body.address ?? null,
+        nif: body.nif ?? null,
+        nis: body.nis ?? null,
+        rc: body.rc ?? null,
+        ai: body.ai ?? null,
         credit_limit: body.credit_limit ?? null,
       })),
     })

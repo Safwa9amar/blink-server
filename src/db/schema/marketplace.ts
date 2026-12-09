@@ -32,6 +32,15 @@ export interface PosSettings {
   tax_id1_value?: string;
   tax_id2_label?: string;
   tax_id2_value?: string;
+  tax_id3_label?: string;
+  tax_id3_value?: string;
+  tax_id4_label?: string;
+  tax_id4_value?: string;
+  invoice_prefix?: string;
+  stamp_mode?: "none" | "cash";
+  stamp_rate?: number;
+  stamp_min?: number;
+  stamp_max?: number;
   address?: string;
   email?: string;
   website?: string;

@@ -91,7 +91,7 @@ app.openapi(
     const next: Record<string, unknown> = { ...current.raw };
     for (const [k, v] of Object.entries(patch)) {
       if (v === undefined) continue;
-      if (v === "") delete next[k];
+      if (v === "" || v === null) delete next[k];
       else next[k] = v;
     }
     const { error } = await supabaseAdmin.from("stores").update({ pos_settings: next }).eq("id", storeId);
