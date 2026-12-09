@@ -1173,3 +1173,17 @@ export const posCashMovements = pgTable(
   },
   (t) => [index("idx_pos_cash_movements_session").on(t.sessionId, t.createdAt), index("idx_pos_cash_movements_store").on(t.storeId)]
 );
+
+// 20261218120000_pos_usage_stats.sql: per-store daily counters of which pages / features the till uses (counts only, no personal data). Service role only.
+export const posUsageDaily = pgTable(
+  "pos_usage_daily",
+  {
+    storeId: storeId(),
+    day: date("day", { mode: "string" }).notNull(),
+    kind: text("kind").$type<"page" | "feature">().notNull(),
+    key: text("key").notNull(),
+    count: integer("count").notNull().default(0),
+    updatedAt: ts("updated_at").notNull().default(sql`now()`),
+  },
+  (t) => [primaryKey({ columns: [t.storeId, t.day, t.kind, t.key] }), index("idx_pos_usage_daily_day_kind").on(t.day, t.kind)]
+);

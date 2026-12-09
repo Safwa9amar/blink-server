@@ -26,6 +26,7 @@ import zakat from "./zakat";
 import settings from "./settings";
 import staff from "./staff";
 import suppliers from "./suppliers";
+import usage from "./usage";
 
 const app = router();
 
@@ -73,5 +74,6 @@ app.route("/search", search);
 app.route("/backup", backup);
 app.route("/zakat", zakat);
 app.route("/sync", sync);
+app.route("/usage", usage);
 
 export default app;

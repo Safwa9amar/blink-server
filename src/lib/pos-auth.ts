@@ -319,7 +319,7 @@ export function supportChatCaller(
 }
 
 /** What a locked till may still call: list staff, unlock, owner PIN back, profile, sign out, and background sync. */
-const LOCKED_ALLOWED = /^\/pos\/(staff\/(pick|unlock|lock)|me|auth\/logout|sync\/(push|pull|heartbeat))\/?$/;
+const LOCKED_ALLOWED = /^\/pos\/(staff\/(pick|unlock|lock)|me|auth\/logout|usage|sync\/(push|pull|heartbeat))\/?$/;
 export function allowedWhileLocked(path: string, basePath = ""): boolean {
   return LOCKED_ALLOWED.test(stripBasePath(path, basePath));
 }

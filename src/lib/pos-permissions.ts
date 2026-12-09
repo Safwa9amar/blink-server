@@ -342,6 +342,7 @@ export const POS_ROUTES: Entry[] = [
   r("POST", "/pos/backup/restore/preview", OWNER),
   r("POST", "/pos/backup/restore", OWNER),
   // sync (the till's background channel: any unlocked staff; the review / device admin is `settings`)
+  r("POST", "/pos/usage", ANY),
   r("POST", "/pos/sync/heartbeat", ANY),
   r("POST", "/pos/sync/push", ANY),
   r("GET", "/pos/sync/pull", ANY),
