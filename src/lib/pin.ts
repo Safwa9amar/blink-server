@@ -77,47 +77,96 @@ export type PinResult =
   | { ok: false; reason: "invalid"; attempts_left: number }
   | { ok: false; reason: "locked"; retry_after: number };
 
+export type PinReservation =
+  | { kind: "reserved"; attempts: number }
+  | { kind: "locked"; retry_after: number }
+  | { kind: "busy" }
+  | { kind: "none" };
+
+type ReserveRow = { status?: unknown; attempts?: unknown; retry_after?: unknown };
+
+/** Parse the row returned by `pin_attempt_reserve`. Anything unexpected is null (caller fails closed). */
+export function parseReservation(data: unknown): PinReservation | null {
+  const row = (Array.isArray(data) ? data[0] : data) as ReserveRow | null | undefined;
+  if (!row || typeof row !== "object") return null;
+  if (row.status === "reserved") return { kind: "reserved", attempts: Number(row.attempts) };
+  if (row.status === "locked") return { kind: "locked", retry_after: Math.max(1, Number(row.retry_after) || 0) };
+  if (row.status === "busy") return { kind: "busy" };
+  if (row.status === "none") return { kind: "none" };
+  return null;
+}
+
+/** Result for a wrong PIN whose reservation used attempt number `attempts`. */
+export function failureAfterReservation(attempts: number): PinResult | null {
+  return attempts >= PIN_MAX_ATTEMPTS ? null : { ok: false, reason: "invalid", attempts_left: PIN_MAX_ATTEMPTS - attempts };
+}
+
+const LOCK_SECONDS = Math.ceil(PIN_LOCK_MS / 1000);
+// Every attempt is reserved and still being verified: nothing was checked, retry in a moment.
+export const PIN_BUSY_RETRY_SECONDS = 2;
+// Fail closed when the counter RPC itself errors (e.g. migration missing): never accept. The
+// shape is "locked" (the union has no other refusal) but the retry is short, and it is logged.
+export const PIN_UNAVAILABLE_RETRY_SECONDS = 5;
+const UNAVAILABLE: PinResult = { ok: false, reason: "locked", retry_after: PIN_UNAVAILABLE_RETRY_SECONDS };
+
 /**
- * Check `pin` against the user's stored PIN, with lockout. Reads the counters
- * fresh (the auth middleware's user row may be stale). A wrong PIN is a 403
- * for the caller, never 401 (the app's 401 backstop signs the user out).
+ * Check `pin` against the user's stored PIN, with lockout. The attempt is
+ * reserved atomically in the database BEFORE the PIN is verified, so parallel
+ * guesses cannot all see the same counter: at most PIN_MAX_ATTEMPTS guesses are
+ * ever verified per lock window and the rest are answered `busy` (short retry,
+ * unverified) or `locked`. Only a wrong guess writes the lock; a correct PIN
+ * resets the counter.
+ * A wrong PIN is a 403 for the caller, never 401 (the app's 401 backstop signs
+ * the user out).
  */
 export async function checkPin(user: PinUser, pin: string): Promise<PinResult> {
-  const { data } = await supabaseAdmin
-    .from("users")
-    .select("pin_hash, pin_failed_attempts, pin_locked_until")
-    .eq("id", user.id)
-    .maybeSingle();
+  const { data } = await supabaseAdmin.from("users").select("pin_hash").eq("id", user.id).maybeSingle();
   const hash = data?.pin_hash ?? user.pin_hash;
   if (!hash) return { ok: false, reason: "not_set" };
 
-  const now = new Date();
-  const retry = lockRemainingSeconds(data?.pin_locked_until, now);
-  if (retry > 0) return { ok: false, reason: "locked", retry_after: retry };
+  const { data: rdata, error: rerr } = await supabaseAdmin.rpc("pin_attempt_reserve", {
+    p_user: user.id,
+    p_max: PIN_MAX_ATTEMPTS,
+    p_lock_seconds: LOCK_SECONDS,
+  });
+  if (rerr) {
+    console.error("[pin] ALERT attempt reservation failed, PIN checks are refusing everyone (is migration 20261215120000 applied?)", rerr.message);
+    return UNAVAILABLE;
+  }
+  const res = parseReservation(rdata);
+  if (!res) {
+    console.error("[pin] ALERT unexpected reservation result, PIN checks are refusing everyone", JSON.stringify(rdata));
+    return UNAVAILABLE;
+  }
+  if (res.kind === "none") return { ok: false, reason: "not_set" };
+  if (res.kind === "busy") return { ok: false, reason: "locked", retry_after: PIN_BUSY_RETRY_SECONDS };
+  if (res.kind === "locked") return { ok: false, reason: "locked", retry_after: res.retry_after };
 
-  const failed = Number(data?.pin_failed_attempts ?? 0);
   if (await verifyPin(pin, hash)) {
-    const patch: Record<string, unknown> = {};
-    if (failed > 0 || data?.pin_locked_until) {
-      patch.pin_failed_attempts = 0;
-      patch.pin_locked_until = null;
-    }
-    if (isLegacyPinHash(hash)) patch.pin_hash = await hashPin(pin);
-    if (Object.keys(patch).length) {
-      const { error } = await supabaseAdmin.from("users").update(patch).eq("id", user.id);
-      if (error) console.error("[pin] counter/rehash update failed", error.message);
+    const { error } = await supabaseAdmin.rpc("pin_attempt_reset", { p_user: user.id });
+    if (error) console.error("[pin] counter reset failed", error.message);
+    if (isLegacyPinHash(hash)) {
+      const { error: e2 } = await supabaseAdmin
+        .from("users")
+        .update({ pin_hash: await hashPin(pin) })
+        .eq("id", user.id);
+      if (e2) console.error("[pin] rehash update failed", e2.message);
     }
     return { ok: true };
   }
 
-  const next = afterFailure(failed, now);
-  const { error } = await supabaseAdmin
-    .from("users")
-    .update({ pin_failed_attempts: next.pin_failed_attempts, pin_locked_until: next.pin_locked_until })
-    .eq("id", user.id);
-  if (error) console.error("[pin] failure counter update failed", error.message);
-  if (next.locked) return { ok: false, reason: "locked", retry_after: Math.ceil(PIN_LOCK_MS / 1000) };
-  return { ok: false, reason: "invalid", attempts_left: PIN_MAX_ATTEMPTS - next.pin_failed_attempts };
+  const left = failureAfterReservation(res.attempts);
+  if (left) return left;
+  // The last attempt was wrong: write the lock.
+  const { data: fdata, error: ferr } = await supabaseAdmin.rpc("pin_attempt_fail", {
+    p_user: user.id,
+    p_max: PIN_MAX_ATTEMPTS,
+    p_lock_seconds: LOCK_SECONDS,
+  });
+  if (ferr) console.error("[pin] lock write failed (next attempt will lock)", ferr.message);
+  const frow = (Array.isArray(fdata) ? fdata[0] : fdata) as { status?: string; retry_after?: number } | undefined;
+  const retry = frow?.status === "locked" && Number(frow.retry_after) > 0 ? Number(frow.retry_after) : LOCK_SECONDS;
+  return { ok: false, reason: "locked", retry_after: retry };
 }
 
 /** A first PIN starts with a clean counter. Replacing a PIN (forgot PIN) leaves an active lockout alone. */

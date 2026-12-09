@@ -9,7 +9,10 @@ const app = router();
 
 // ─── Cancel a request (rider) ───────────────────────────────────────
 // The owner may cancel while it is pending (QR) or in review; a withdrawal's
-// hold on the funds is released. Anything else answers 409 not_pending.
+// hold on the funds is released. Anything else answers 409 not_pending. While an
+// agent is handing over the cash (the QR was scanned in the last 5 minutes) it
+// answers 409 agent_processing + retry_after (seconds); blink_cash_cancel
+// enforces that under the row lock.
 const route = createRoute({
   method: "post",
   path: "/{id}/cancel",
@@ -22,7 +25,7 @@ const route = createRoute({
     200: json(TransactionResponse),
     403: errorResponses[403],
     404: errorResponses[404],
-    409: json(WalletFunctionError, "Already processed (code not_pending)"),
+    409: json(WalletFunctionError, "Already processed (code not_pending), or an agent is processing it (code agent_processing, with retry_after in seconds)"),
   },
 });
 
@@ -51,8 +54,14 @@ app.openapi(route, async (c) => {
     }
   }
 
-  const { data, error } = await cancelTransaction(id, "rider", user.id);
+  const { data, error } = await cancelTransaction(id, "rider", user.id, true);
   const known = walletError(error);
+  if (known?.body.code === "agent_processing") {
+    return c.json(
+      { error: known.body.error, code: "agent_processing" as const, retry_after: known.body.retry_after ?? 0 },
+      409
+    );
+  }
   if (known?.status === 409) return c.json({ error: known.body.error, code: "not_pending" as const }, 409);
   if (known?.status === 404 || !data) return c.json({ error: "Transaction not found" }, 404);
   return c.json({ transaction: data as any }, 200);

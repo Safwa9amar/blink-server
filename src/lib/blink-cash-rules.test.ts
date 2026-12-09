@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import {
+  AGENT_SCAN_LOCK_SECONDS,
+  isOwnTransaction,
+  scanLockCutoffIso,
+  scanLockRemaining,
   agentCapacity,
   agentLimit,
   algiersDayStartIso,
@@ -11,6 +15,8 @@ import {
   expiresAtFor,
   feeFor,
   isNearLimit,
+  isTerminalCashStatus,
+  sameCashRequest,
   offerRefusal,
   totalFor,
   type CashRules,
@@ -196,5 +202,57 @@ describe("agent cash limit", () => {
     assert.equal(isNearLimit(159999, 200000), false);
     assert.equal(isNearLimit(160000, 200000), true);
     assert.equal(isNearLimit(10, 0), false);
+  });
+});
+
+describe("agent scan lock", () => {
+  const now = Date.parse("2026-12-09T10:00:00.000Z");
+  it("locks the rider for 5 minutes after the scan", () => {
+    assert.equal(AGENT_SCAN_LOCK_SECONDS, 300);
+    assert.equal(scanLockRemaining("2026-12-09T10:00:00.000Z", now), 300);
+    assert.equal(scanLockRemaining("2026-12-09T09:57:30.000Z", now), 150);
+    assert.equal(scanLockRemaining("2026-12-09T09:55:00.000Z", now), 0); // exactly 5 min: released
+    assert.equal(scanLockRemaining("2026-12-09T09:00:00.000Z", now), 0);
+  });
+  it("is not locked without a (valid) scan", () => {
+    assert.equal(scanLockRemaining(null, now), 0);
+    assert.equal(scanLockRemaining(undefined, now), 0);
+    assert.equal(scanLockRemaining("garbage", now), 0);
+  });
+  it("rounds a partial second up", () => {
+    assert.equal(scanLockRemaining("2026-12-09T09:55:00.500Z", now), 1);
+  });
+  it("cutoff is 5 minutes back", () => {
+    assert.equal(scanLockCutoffIso(now), "2026-12-09T09:55:00.000Z");
+  });
+});
+
+describe("isOwnTransaction", () => {
+  it("compares ids case-insensitively", () => {
+    assert.equal(isOwnTransaction({ user_id: "AAA-1" }, "aaa-1"), true);
+    assert.equal(isOwnTransaction({ user_id: "aaa-1" }, "bbb-2"), false);
+    assert.equal(isOwnTransaction({ user_id: null }, "bbb-2"), false);
+  });
+});
+
+describe("isTerminalCashStatus", () => {
+  it("is true for ended requests only", () => {
+    for (const s of ["cancelled", "rejected", "failed", "expired", "reversed"]) assert.equal(isTerminalCashStatus(s), true, s);
+    for (const s of ["pending", "review", "completed", null, undefined]) assert.equal(isTerminalCashStatus(s), false, String(s));
+  });
+});
+
+describe("sameCashRequest", () => {
+  it("compares amount (2 decimals) and method", () => {
+    assert.equal(sameCashRequest({ amount: "100.00", method: "agent" }, { amount: 100, method: "agent" }), true);
+    assert.equal(sameCashRequest({ amount: 100.004, method: "agent" }, { amount: 100, method: "agent" }), true);
+    assert.equal(sameCashRequest({ amount: 100, method: "agent" }, { amount: 101, method: "agent" }), false);
+    assert.equal(sameCashRequest({ amount: 100, method: "agent" }, { amount: 100, method: "electronic" }), false);
+  });
+  it("compares the gateway method of an online deposit", () => {
+    const row = { amount: 500, method: "online" };
+    assert.equal(sameCashRequest(row, { amount: 500, method: "online", payment_method: "cib" }, "cib"), true);
+    assert.equal(sameCashRequest(row, { amount: 500, method: "online", payment_method: "card" }, "cib"), false);
+    assert.equal(sameCashRequest(row, { amount: 500, method: "online", payment_method: "cib" }, null), false);
   });
 });

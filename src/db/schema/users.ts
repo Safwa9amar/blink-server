@@ -38,6 +38,9 @@ export const users = pgTable(
     // PIN lockout (20261016120000_blink_cash_full.sql): 5 failures lock it for 15 min.
     pinFailedAttempts: integer("pin_failed_attempts").notNull().default(0),
     pinLockedUntil: timestamp("pin_locked_until", { withTimezone: true, mode: "string" }),
+    // Last PIN attempt reservation (20261215120000_pin_attempt_atomic.sql): tells in-flight
+    // verifications from a crashed request when the counter sits at the maximum.
+    pinLastAttemptAt: timestamp("pin_last_attempt_at", { withTimezone: true, mode: "string" }),
     // Set by a fresh SMS code (POST /auth/pin/reset/verify): the one-time window in which
     // POST /auth/pin/setup may REPLACE an existing PIN (20261208100000_pin_reset_and_notification_preferences.sql).
     pinResetVerifiedUntil: timestamp("pin_reset_verified_until", { withTimezone: true, mode: "string" }),

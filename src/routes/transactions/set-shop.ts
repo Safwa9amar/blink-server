@@ -1,8 +1,9 @@
 import { notifyAgentOfRequest } from "../../lib/blink-cash-requests";
+import { scanLockCutoffIso, scanLockRemaining } from "../../lib/blink-cash-rules";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireRole } from "../../middleware/auth";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
-import { setTransactionShopSchema, TransactionResponse } from "../../validators/transactions";
+import { setTransactionShopSchema, TransactionResponse, WalletFunctionError } from "../../validators/transactions";
 import { operationAgent } from "../agents/shared";
 
 const app = router();
@@ -24,6 +25,7 @@ const route = createRoute({
     400: errorResponses[400],
     403: errorResponses[403],
     404: errorResponses[404],
+    409: json(WalletFunctionError, "An agent is processing it (code agent_processing, with retry_after in seconds)"),
   },
 });
 
@@ -51,10 +53,26 @@ app.openapi(route, async (c) => {
     .eq("user_id", user.id)
     .eq("method", "agent")
     .eq("status", "pending") // only while no agent has processed it
+    // …and not while one is handing over the cash (scanned in the last 5 minutes): in the
+    // same statement, so a scan can't slip in between a check and the write.
+    .or(`scanned_at.is.null,scanned_at.lte.${scanLockCutoffIso()}`)
     .select()
     .maybeSingle();
 
   if (!data) {
+    const { data: now } = await supabaseAdmin
+      .from("transactions")
+      .select("status, method, scanned_at")
+      .eq("id", txId)
+      .eq("user_id", user.id)
+      .maybeSingle();
+    const retryAfter = scanLockRemaining(now?.scanned_at);
+    if (now?.status === "pending" && now.method === "agent" && retryAfter > 0) {
+      return c.json(
+        { error: "An agent is processing this request", code: "agent_processing" as const, retry_after: retryAfter },
+        409
+      );
+    }
     return c.json({ error: "Transaction not found or already processed" }, 404);
   }
 

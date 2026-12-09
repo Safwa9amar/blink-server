@@ -10,6 +10,7 @@ import {
   primaryKey,
   smallint,
   text,
+  uniqueIndex,
   timestamp,
   uuid,
 } from "drizzle-orm/pg-core";
@@ -44,10 +45,13 @@ export const agentDuesPayments = pgTable(
     confirmedBy: uuid("confirmed_by").references(() => users.id, { onDelete: "set null" }),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: "string" }),
     rejectedReason: text("rejected_reason"),
+    // Idempotency key of POST /agents/dues/pay (20261215140000_dues_payment_client_ref.sql).
+    clientRef: uuid("client_ref"),
     ...timestamps,
   },
   (t) => [
     index("idx_agent_dues_agent").on(t.agentId),
+    uniqueIndex("uq_agent_dues_client_ref").on(t.agentId, t.clientRef).where(sql`client_ref is not null`),
     pgPolicy("agent_dues_select_own", { for: "select", using: sql`auth.uid() = agent_id` }),
   ]
 );

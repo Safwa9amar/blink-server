@@ -256,7 +256,7 @@ const ACCOUNT_RULES: Rule[] = [
   [/^(GET|POST)$/, new RegExp(`^/support-chat/conversations/${ID}/messages$`)],
   [/^POST$/, new RegExp(`^/support-chat/conversations/${ID}/(escalate|rate)$`)],
   [/^(GET|PATCH)$/, /^\/auth\/profile$/],
-  [/^POST$/, /^\/auth\/(avatar|pin\/setup|pin\/change|pin\/verify|account\/deletion-request)$/],
+  [/^POST$/, /^\/auth\/(avatar|pin\/setup|pin\/change|pin\/verify|pin\/reset\/send|pin\/reset\/verify|account\/deletion-request)$/],
 ];
 /** Reads the owner may make across ALL their stores ("All stores" mode); edits stay on the session's store. */
 const OWNER_WIDE_READS: Rule[] = [

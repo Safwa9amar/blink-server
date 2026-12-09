@@ -2,6 +2,7 @@
 // client_ref replay, lazy expiry, offers, and the pushes to an agent.
 import { agentLimit, algiersDayStartIso, algiersMonthStartIso, checkLimits, type CashType, isNearLimit } from "./blink-cash-rules";
 import type { BlinkCashSettings } from "./blink-cash-settings";
+import { fetchAllRows } from "./agent-finance";
 import { createNotification } from "./notifications";
 import { supabaseAdmin } from "./supabase";
 import { expirePending } from "./wallet";
@@ -10,20 +11,28 @@ type Row = Record<string, any>;
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString("fr-DZ")} DA`;
 
-/** Σ amount of the user's pending + review + completed operations of `type` since `fromIso`. */
+/** Σ amount of the user's pending + review + completed operations of `type` since `fromIso` (paged: PostgREST caps a response at 1000 rows). */
 async function usedSince(userId: string, type: CashType, fromIso: string) {
-  const { data } = await supabaseAdmin
-    .from("transactions")
-    .select("amount")
-    .eq("user_id", userId)
-    .eq("type", type)
-    .in("status", ["pending", "review", "completed"])
-    .gte("created_at", fromIso)
-    .limit(5000);
-  return (data ?? []).reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
+  const rows = await fetchAllRows<{ amount: number | string | null }>((from, to) =>
+    supabaseAdmin
+      .from("transactions")
+      .select("amount")
+      .eq("user_id", userId)
+      .eq("type", type)
+      .in("status", ["pending", "review", "completed"])
+      .gte("created_at", fromIso)
+      .order("id")
+      .range(from, to) as any
+  );
+  return rows.reduce((sum, r) => sum + Number(r.amount ?? 0), 0);
 }
 
-/** The limit `amount` breaks for this rider (min / max / daily / monthly), or null. */
+/**
+ * The limit `amount` breaks for this rider (min / max / daily / monthly), or null.
+ * A fast, friendly pre-check only: the create functions re-check the daily /
+ * monthly usage in SQL under the wallet lock (blink_cash_create_deposit /
+ * blink_cash_create_withdrawal), which is the authority against parallel requests.
+ */
 export async function limitBreach(userId: string, type: CashType, amount: number, settings: BlinkCashSettings) {
   const now = new Date();
   const [today, month] = await Promise.all([
@@ -43,6 +52,12 @@ export async function findByClientRef(userId: string, clientRef: string | undefi
     .eq("client_ref", clientRef)
     .maybeSingle();
   return data ?? null;
+}
+
+/** Releases a request's client_ref (a ended request is never replayed: the retry runs as a new one). */
+export async function detachClientRef(id: string) {
+  const { error } = await supabaseAdmin.from("transactions").update({ client_ref: null }).eq("id", id);
+  if (error) console.error("[blink-cash] could not detach client_ref", id, error.message);
 }
 
 /** True for a unique-violation (a lost client_ref race). */

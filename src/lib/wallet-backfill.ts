@@ -7,6 +7,7 @@ import { riderWalletDerived } from "./dispatch";
 import { fetchAllRows } from "./agent-finance";
 import { isExtraEntry, type LedgerEntryLite } from "./blink-cash-admin";
 import { supabaseAdmin } from "./supabase";
+import { walletErrorCode } from "./wallet";
 
 /**
  * The opening entry: what the derived balance holds that the posted entries
@@ -27,7 +28,28 @@ export interface BackfillResult {
   already: boolean;
 }
 
+const MAX_ATTEMPTS = 4;
+
+/** What the SQL re-check compares: the non-opening entries (they only ever grow). */
+export function postedFingerprint(entries: readonly LedgerEntryLite[]) {
+  const rows = entries.filter((e) => e.kind !== "opening_balance");
+  return {
+    count: rows.length,
+    sum: Math.round(rows.reduce((t, e) => t + Number(e.amount), 0) * 100) / 100,
+  };
+}
+
+/**
+ * The opening is computed here (derived total minus what the ledger holds) but
+ * POSTED by blink_wallet_post_opening, which — under the wallet lock — checks
+ * that the non-opening entries are still the ones this computation saw
+ * (count + sum) and only then posts the opening and marks the wallet
+ * backfilled, in one transaction. A trip posting in between makes it raise
+ * stale_backfill and we recompute (up to MAX_ATTEMPTS).
+ */
 export async function backfillRider(userId: string): Promise<BackfillResult> {
+  // Only creates / reads the wallet row (its lock ends with this call): the
+  // consistency check is the SQL function's, under its own lock.
   const { data: locked, error: lockError } = await supabaseAdmin.rpc("blink_wallet_lock", {
     p_user: userId,
     p_role: "rider",
@@ -36,35 +58,32 @@ export async function backfillRider(userId: string): Promise<BackfillResult> {
   const wallet = locked as { id: string; backfilled_at: string | null };
   if (wallet.backfilled_at) return { wallet_id: wallet.id, opening: 0, already: true };
 
-  const [derived, entries] = await Promise.all([
-    riderWalletDerived(userId),
-    fetchAllRows<LedgerEntryLite>((from, to) =>
+  for (let attempt = 1; ; attempt++) {
+    // Entries FIRST, derived second: a posting that lands after the entries
+    // were read changes the fingerprint and is caught by the SQL re-check.
+    const entries = await fetchAllRows<LedgerEntryLite>((from, to) =>
       supabaseAdmin
         .from("blink_wallet_entries")
         .select("kind, amount, idempotency_key")
         .eq("wallet_id", wallet.id)
         .order("created_at")
-        .range(from, to)
-    ),
-  ]);
-  const opening = openingAmount(derived.total, entries);
-  if (opening !== 0) {
-    const { error } = await supabaseAdmin.rpc("blink_wallet_post", {
+        .order("id")
+        .range(from, to) as any
+    );
+    const derived = await riderWalletDerived(userId);
+    const opening = openingAmount(derived.total, entries);
+    const fp = postedFingerprint(entries);
+    const { data, error } = await supabaseAdmin.rpc("blink_wallet_post_opening", {
       p_user: userId,
-      p_role: "rider",
       p_amount: opening,
-      p_kind: "opening_balance",
-      p_idem: `opening:${userId}`,
-      p_ref_type: "backfill",
-      p_allow_negative: true,
+      p_expected_count: fp.count,
+      p_expected_sum: fp.sum,
     });
-    if (error) throw new Error(`[backfill] opening not posted: ${error.message}`);
+    if (!error) {
+      const r = (data ?? {}) as { already?: boolean };
+      return { wallet_id: wallet.id, opening: r.already ? 0 : opening, already: !!r.already };
+    }
+    if (walletErrorCode(error) === "stale_backfill" && attempt < MAX_ATTEMPTS) continue;
+    throw new Error(`[backfill] opening not posted: ${error.message}`);
   }
-  const { error } = await supabaseAdmin
-    .from("blink_wallets")
-    .update({ backfilled_at: new Date().toISOString() })
-    .eq("id", wallet.id)
-    .is("backfilled_at", null);
-  if (error) throw new Error(`[backfill] could not mark wallet: ${error.message}`);
-  return { wallet_id: wallet.id, opening, already: false };
 }

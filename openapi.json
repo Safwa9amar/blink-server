@@ -200,6 +200,10 @@
             "type": "string",
             "nullable": true
           },
+          "pin_last_attempt_at": {
+            "type": "string",
+            "nullable": true
+          },
           "created_at": {
             "type": "string"
           },
@@ -225,6 +229,7 @@
           "wilaya",
           "wilaya_code",
           "bank_rib",
+          "pin_last_attempt_at",
           "created_at",
           "updated_at"
         ]
@@ -536,6 +541,10 @@
             "type": "string",
             "nullable": true
           },
+          "pin_last_attempt_at": {
+            "type": "string",
+            "nullable": true
+          },
           "created_at": {
             "type": "string"
           },
@@ -561,6 +570,7 @@
           "wilaya",
           "wilaya_code",
           "bank_rib",
+          "pin_last_attempt_at",
           "created_at",
           "updated_at"
         ]
@@ -2208,6 +2218,15 @@
             "type": "string",
             "nullable": true
           },
+          "scanned_at": {
+            "type": "string",
+            "nullable": true
+          },
+          "scanned_by": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
           "created_at": {
             "type": "string"
           },
@@ -2285,6 +2304,8 @@
           "offer_id",
           "bonus_amount",
           "staff_note",
+          "scanned_at",
+          "scanned_by",
           "created_at",
           "updated_at"
         ]
@@ -2395,6 +2416,7 @@
               "limit_daily",
               "limit_monthly",
               "insufficient_funds",
+              "invalid_amount",
               "pin_required",
               "reference_required",
               "payout_account_required",
@@ -2403,7 +2425,8 @@
               "offer_ended",
               "offer_min_deposit",
               "offer_limit_reached",
-              "offer_budget_exhausted"
+              "offer_budget_exhausted",
+              "client_ref_conflict"
             ]
           },
           "limit": {
@@ -2594,7 +2617,8 @@
               "not_your_transaction",
               "pin_locked",
               "wrong_agent",
-              "wallet_frozen"
+              "wallet_frozen",
+              "own_transaction"
             ]
           },
           "retry_after": {
@@ -2625,7 +2649,8 @@
               "not_found",
               "not_completed",
               "not_in_review",
-              "agent_limit_reached"
+              "agent_limit_reached",
+              "agent_processing"
             ]
           },
           "limit": {
@@ -2633,10 +2658,31 @@
           },
           "total_dues": {
             "type": "number"
+          },
+          "retry_after": {
+            "type": "number"
           }
         },
         "required": [
           "error"
+        ]
+      },
+      "ProcessFailedError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "process_failed"
+            ]
+          }
+        },
+        "required": [
+          "error",
+          "code"
         ]
       },
       "ProcessTransactionBody": {
@@ -14737,13 +14783,17 @@
             "items": {
               "$ref": "#/components/schemas/DuesPayment"
             }
+          },
+          "payments_total": {
+            "type": "integer"
           }
         },
         "required": [
           "total_dues",
           "commission_rate",
           "stores",
-          "payments"
+          "payments",
+          "payments_total"
         ]
       },
       "StoreDues": {
@@ -14784,10 +14834,15 @@
               "store_name": {
                 "type": "string",
                 "nullable": true
+              },
+              "payment_id": {
+                "type": "string",
+                "nullable": true
               }
             },
             "required": [
-              "store_name"
+              "store_name",
+              "payment_id"
             ]
           }
         ]
@@ -14853,6 +14908,11 @@
             "type": "string",
             "nullable": true
           },
+          "client_ref": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
           "created_at": {
             "type": "string"
           },
@@ -14874,6 +14934,7 @@
           "confirmed_by",
           "confirmed_at",
           "rejected_reason",
+          "client_ref",
           "created_at",
           "updated_at"
         ]
@@ -14892,6 +14953,32 @@
           "payment"
         ]
       },
+      "DuesPayError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number",
+            "description": "dues_min_amount: the smallest allowed amount"
+          },
+          "pending_amount": {
+            "type": "number",
+            "description": "payment_pending: sum of the manual requests still awaiting finance"
+          },
+          "outstanding": {
+            "type": "number",
+            "description": "payment_pending: the outstanding dues the request was checked against"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
       "PayDuesBody": {
         "type": "object",
         "properties": {
@@ -14907,7 +14994,7 @@
           "method": {
             "type": "string",
             "minLength": 1,
-            "description": "A manual method id, or a gateway method (edahabia | cib | card) to pay online"
+            "description": "A manual method id (one of blink-cash settings dues_payment_methods), or a gateway method (edahabia | cib | card) to pay online"
           },
           "pin": {
             "type": "string",
@@ -14921,6 +15008,11 @@
               "en"
             ],
             "description": "Gateway methods: language of the payment page"
+          },
+          "client_ref": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Idempotency key: a repeat with the same key returns the first request's response (200) instead of creating a second payment"
           }
         },
         "required": [
@@ -28796,6 +28888,25 @@
         ]
       },
       "AgentDuesPayment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/AgentDuesPaymentRow"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "payment_id": {
+                "type": "string",
+                "nullable": true
+              }
+            },
+            "required": [
+              "payment_id"
+            ]
+          }
+        ]
+      },
+      "AgentDuesPaymentRow": {
         "type": "object",
         "properties": {
           "id": {
@@ -28851,6 +28962,11 @@
             "type": "string",
             "nullable": true
           },
+          "client_ref": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
           "created_at": {
             "type": "string"
           },
@@ -28871,6 +28987,7 @@
           "confirmed_by",
           "confirmed_at",
           "rejected_reason",
+          "client_ref",
           "created_at",
           "updated_at"
         ]
@@ -28889,6 +29006,29 @@
           "payment"
         ]
       },
+      "AgentDuesPayError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "limit": {
+            "type": "number"
+          },
+          "pending_amount": {
+            "type": "number"
+          },
+          "outstanding": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
       "PayAgentDuesBody": {
         "type": "object",
         "properties": {
@@ -28901,7 +29041,7 @@
           "method": {
             "type": "string",
             "minLength": 1,
-            "description": "A manual method id, or a gateway method (edahabia | cib | card) to pay online"
+            "description": "A manual method id (one of blink-cash settings dues_payment_methods), or a gateway method (edahabia | cib | card) to pay online"
           },
           "pin": {
             "type": "string",
@@ -28915,6 +29055,11 @@
               "en"
             ],
             "description": "Gateway methods: language of the payment page"
+          },
+          "client_ref": {
+            "type": "string",
+            "format": "uuid",
+            "description": "Idempotency key: a repeat with the same key returns the first request's response (200) instead of creating a second payment"
           }
         },
         "required": [
@@ -35342,6 +35487,16 @@
               }
             }
           },
+          "409": {
+            "description": "code: client_ref_conflict (the client_ref belongs to a different live request: renew the key and submit again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashRequestError"
+                }
+              }
+            }
+          },
           "502": {
             "description": "The payment provider could not create the checkout (nothing was charged)",
             "content": {
@@ -35414,6 +35569,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PinError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "code: client_ref_conflict (the client_ref belongs to a different live request: renew the key and submit again)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashRequestError"
                 }
               }
             }
@@ -35511,11 +35676,11 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request: shop not found, PIN format, or a withdrawal above the rider's balance (code insufficient_funds / invalid_amount)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/CashRequestError"
                 }
               }
             }
@@ -35531,7 +35696,7 @@
             }
           },
           "403": {
-            "description": "Forbidden: wrong PIN (no code), pin_locked (with retry_after), shop_not_approved | not_your_transaction",
+            "description": "Forbidden: wrong PIN (no code), pin_locked (with retry_after), shop_not_approved | not_your_transaction | own_transaction | wrong_agent | wallet_frozen",
             "content": {
               "application/json": {
                 "schema": {
@@ -35540,8 +35705,18 @@
               }
             }
           },
+          "404": {
+            "description": "No such transaction (code not_found)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletFunctionError"
+                }
+              }
+            }
+          },
           "409": {
-            "description": "Already processed (not_pending), or the agent's cash limit would be exceeded (agent_limit_reached)",
+            "description": "Not pending / already processed / an online deposit (not_pending), or the agent's cash limit would be exceeded (agent_limit_reached, with limit + total_dues)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35556,6 +35731,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WalletFunctionError"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "The confirmation / cancellation failed unexpectedly (code process_failed); safe to retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProcessFailedError"
                 }
               }
             }
@@ -35607,7 +35792,7 @@
             }
           },
           "403": {
-            "description": "Forbidden: code shop_not_approved | not_your_transaction (no code: not an agent)",
+            "description": "Forbidden: code shop_not_approved | not_your_transaction | own_transaction (no code: not an agent)",
             "content": {
               "application/json": {
                 "schema": {
@@ -35843,6 +36028,16 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "An agent is processing it (code agent_processing, with retry_after in seconds)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WalletFunctionError"
+                }
+              }
+            }
           }
         }
       }
@@ -35900,7 +36095,7 @@
             }
           },
           "409": {
-            "description": "Already processed (code not_pending)",
+            "description": "Already processed (code not_pending), or an agent is processing it (code agent_processing, with retry_after in seconds)",
             "content": {
               "application/json": {
                 "schema": {
@@ -47281,6 +47476,32 @@
             "bearerAuth": []
           }
         ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 100,
+              "description": "Payments per page (default 100, newest first)"
+            },
+            "required": false,
+            "description": "Payments per page (default 100, newest first)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "default": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          }
+        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -47338,6 +47559,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Replay: a request with this client_ref already exists; the first request's response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayDuesResponse"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Created",
             "content": {
@@ -47349,11 +47580,11 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request. code: method_unavailable (unknown manual method / gateway off), online_min_amount (with limit), dues_min_amount (with limit), exceeds_outstanding, invalid_amount, or a PIN failure",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/DuesPayError"
                 }
               }
             }
@@ -47379,21 +47610,31 @@
             }
           },
           "404": {
-            "description": "Not found",
+            "description": "code: store_not_found",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/DuesPayError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "code: payment_pending (manual requests awaiting finance already cover the dues): pending_amount, outstanding; or client_ref_conflict (the client_ref belongs to a different request: renew the key)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DuesPayError"
                 }
               }
             }
           },
           "502": {
-            "description": "Gateway methods: the provider could not create the checkout (nothing was charged)",
+            "description": "code: gateway_error. Gateway methods: the provider could not create the checkout (nothing was charged)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/DuesPayError"
                 }
               }
             }
@@ -63541,6 +63782,16 @@
           }
         },
         "responses": {
+          "200": {
+            "description": "Replay: a request with this client_ref already exists; the first request's response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PayAgentDuesResponse"
+                }
+              }
+            }
+          },
           "201": {
             "description": "Created",
             "content": {
@@ -63552,11 +63803,11 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request. code: method_unavailable (unknown manual method / gateway off), online_min_amount (with limit), dues_min_amount (with limit), invalid_amount, or a PIN failure",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/AgentDuesPayError"
                 }
               }
             }
@@ -63581,12 +63832,22 @@
               }
             }
           },
-          "502": {
-            "description": "Gateway methods: the provider could not create the checkout (nothing was charged)",
+          "409": {
+            "description": "code: payment_pending (manual requests awaiting finance already cover the dues): pending_amount, outstanding; or client_ref_conflict (the client_ref belongs to a different request: renew the key)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "$ref": "#/components/schemas/AgentDuesPayError"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "code: gateway_error. Gateway methods: the provider could not create the checkout (nothing was charged)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentDuesPayError"
                 }
               }
             }

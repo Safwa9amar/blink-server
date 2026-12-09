@@ -1,6 +1,7 @@
 import { quoteBlinkCashFee } from "../../lib/pricing/fees";
-import { expiresAtFor, offerRefusal } from "../../lib/blink-cash-rules";
+import { algiersDayStartIso, algiersMonthStartIso, expiresAtFor, isTerminalCashStatus, offerRefusal, sameCashRequest } from "../../lib/blink-cash-rules";
 import {
+  detachClientRef,
   findByClientRef,
   isUniqueViolation,
   limitBreach,
@@ -15,7 +16,7 @@ import { requireRole } from "../../middleware/auth";
 import { bearer, createRoute, ErrorSchema, errorResponses, json, router } from "../../openapi";
 import { CashRequestError, createDepositSchema, TransactionResponse } from "../../validators/transactions";
 import { operationAgent } from "../agents/shared";
-import { cancelTransaction } from "../../lib/wallet";
+import { cancelTransaction, createDeposit, walletError } from "../../lib/wallet";
 import { gatewayFees, gatewayRefusal, PaymentStartError, startCheckout, toCheckout } from "../../lib/payments/service";
 import { round2 } from "../../lib/agent-finance";
 import { randomUUID } from "crypto";
@@ -42,6 +43,7 @@ const route = createRoute({
     201: json(TransactionResponse, "Created"),
     400: json(CashRequestError, "Bad request, or a limit / offer rule (code)"),
     403: errorResponses[403],
+    409: json(CashRequestError, "code: client_ref_conflict (the client_ref belongs to a different live request: renew the key and submit again)"),
     502: json(ErrorSchema, "The payment provider could not create the checkout (nothing was charged)"),
   },
 });
@@ -51,8 +53,24 @@ app.openapi(route, async (c) => {
   const body = c.req.valid("json");
   const settings = await getBlinkCashSettings();
 
+  // A request that ended (cancelled / reversed / ...) is never the answer: it releases its key and
+  // this one runs as a NEW request. A live row for a DIFFERENT request is a conflict (409).
+  const answerFromExisting = async (row: NonNullable<Awaited<ReturnType<typeof findByClientRef>>>) => {
+    if (isTerminalCashStatus(row.status)) {
+      await detachClientRef(row.id);
+      return null;
+    }
+    const rowPaymentMethod = row.method === "online" ? await paymentMethodOf(row.id) : null;
+    if (!sameCashRequest(row, body, rowPaymentMethod)) {
+      return c.json({ error: "This client_ref belongs to a different request", code: "client_ref_conflict" as const }, 409);
+    }
+    return c.json({ transaction: row, checkout: await pendingCheckout(row) }, 200);
+  };
   const replay = await findByClientRef(user.id, body.client_ref);
-  if (replay) return c.json({ transaction: replay, checkout: await pendingCheckout(replay) }, 200);
+  if (replay) {
+    const answer = await answerFromExisting(replay);
+    if (answer) return answer;
+  }
 
   // No payment provider is wired: an electronic request is only taken when
   // finance verifies it (review), and only once they switched it on.
@@ -110,34 +128,52 @@ app.openapi(route, async (c) => {
   const fees = online ? gatewayFees(body.payment_method!, body.amount, quote.fees) : quote.fees;
   const total = online ? round2(body.amount + fees) : quote.total;
 
-  const { data, error } = await supabaseAdmin
-    .from("transactions")
-    .insert({
-      type: "deposit",
-      user_id: user.id,
-      rider_id: user.id,
-      agent_id: target.agent_id,
-      shop_id: target.shop_id,
-      amount: body.amount,
-      fees,
-      fee_rate,
-      total,
-      status: electronic ? "review" : "pending",
-      method: body.method,
-      pending_id: electronic || online ? null : randomUUID(),
-      expires_at: electronic || online ? null : expiresAtFor(settings.pending_expiry_minutes),
-      client_ref: body.client_ref ?? null,
-      offer_id: body.offer_id ?? null,
-      reference: electronic ? body.reference : null,
-      receipt_url: electronic ? (body.receipt_url ?? null) : null,
-    })
-    .select()
-    .single();
+  // The insert runs under the rider's wallet lock after the daily / monthly usage is
+  // re-checked in SQL (the pre-check above is only the fast path).
+  const { data, error } = await createDeposit({
+    userId: user.id,
+    amount: body.amount,
+    fees,
+    feeRate: fee_rate,
+    total,
+    method: body.method,
+    agentId: target.agent_id,
+    shopId: target.shop_id,
+    status: electronic ? "review" : "pending",
+    expiresAt: electronic || online ? null : expiresAtFor(settings.pending_expiry_minutes),
+    clientRef: body.client_ref ?? null,
+    pendingId: electronic || online ? null : randomUUID(),
+    offerId: body.offer_id ?? null,
+    reference: electronic ? body.reference! : null,
+    receiptUrl: electronic ? (body.receipt_url ?? null) : null,
+    usage: {
+      dayStart: algiersDayStartIso(),
+      monthStart: algiersMonthStartIso(),
+      dailyLimit: settings.daily_deposit_limit,
+      monthlyLimit: settings.monthly_deposit_limit,
+    },
+  });
 
   if (isUniqueViolation(error)) {
     // Lost a client_ref race: the other request is the answer.
     const winner = await findByClientRef(user.id, body.client_ref);
-    if (winner) return c.json({ transaction: winner, checkout: await pendingCheckout(winner) }, 200);
+    if (winner) {
+      const answer = await answerFromExisting(winner);
+      if (answer) return answer;
+    }
+  }
+  const known = walletError(error);
+  if (known) {
+    const b = known.body;
+    return c.json(
+      {
+        error: b.error,
+        code: b.code as "invalid_amount" | "limit_daily" | "limit_monthly",
+        ...(b.limit !== undefined ? { limit: b.limit } : {}),
+        ...(b.used !== undefined ? { used: b.used } : {}),
+      },
+      400
+    );
   }
   if (error || !data) {
     return c.json({ error: error?.message ?? "Could not create the deposit" }, 400);
@@ -169,6 +205,19 @@ app.openapi(route, async (c) => {
   void notifyAgentOfRequest(data);
   return c.json({ transaction: data, checkout: null }, 201);
 });
+
+/** The gateway method an online deposit's (latest) payment was started with. */
+async function paymentMethodOf(txId: string): Promise<string | null> {
+  const { data } = await supabaseAdmin
+    .from("payments")
+    .select("method")
+    .eq("purpose", "wallet_topup")
+    .eq("ref_id", txId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  return data?.method ?? null;
+}
 
 /** The open checkout of a still-pending online deposit (a client_ref replay returns the same one). */
 async function pendingCheckout(tx: { id: string; method?: string | null; status?: string | null }) {

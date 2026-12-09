@@ -1,7 +1,6 @@
 import { quoteBlinkCashFee } from "../../lib/pricing/fees";
-import { supabaseAdmin } from "../../lib/supabase";
-import { expiresAtFor } from "../../lib/blink-cash-rules";
-import { findByClientRef, isUniqueViolation, limitBreach, notifyAgentOfRequest } from "../../lib/blink-cash-requests";
+import { algiersDayStartIso, algiersMonthStartIso, expiresAtFor, isTerminalCashStatus, sameCashRequest } from "../../lib/blink-cash-rules";
+import { detachClientRef, findByClientRef, isUniqueViolation, limitBreach, notifyAgentOfRequest } from "../../lib/blink-cash-requests";
 import { getBlinkCashSettings } from "../../lib/blink-cash-settings";
 import { checkPin, pinFailureBody } from "../../lib/pin";
 import { createWithdrawal, expirePending, ledgerWallet, walletError } from "../../lib/wallet";
@@ -33,6 +32,7 @@ const route = createRoute({
     201: json(TransactionResponse, "Created"),
     400: json(CashRequestError, "Bad request, or a limit / balance rule (code)"),
     403: json(PinError, "Wrong or locked PIN (pin_locked), or a frozen wallet"),
+    409: json(CashRequestError, "code: client_ref_conflict (the client_ref belongs to a different live request: renew the key and submit again)"),
   },
 });
 
@@ -41,8 +41,23 @@ app.openapi(route, async (c) => {
   const body = c.req.valid("json");
   const settings = await getBlinkCashSettings();
 
+  // A request that ended (cancelled / reversed / ...) is never the answer: it releases its key and
+  // this one runs as a NEW request. A live row for a DIFFERENT request is a conflict (409).
+  const answerFromExisting = async (row: NonNullable<Awaited<ReturnType<typeof findByClientRef>>>) => {
+    if (isTerminalCashStatus(row.status)) {
+      await detachClientRef(row.id);
+      return null;
+    }
+    if (!sameCashRequest(row, body)) {
+      return c.json({ error: "This client_ref belongs to a different request", code: "client_ref_conflict" as const }, 409);
+    }
+    return c.json({ transaction: row }, 200);
+  };
   const replay = await findByClientRef(user.id, body.client_ref);
-  if (replay) return c.json({ transaction: replay }, 200);
+  if (replay) {
+    const answer = await answerFromExisting(replay);
+    if (answer) return answer;
+  }
 
   const electronic = body.method === "electronic";
   if (electronic && !settings.electronic_enabled) {
@@ -67,6 +82,7 @@ app.openapi(route, async (c) => {
   }
 
   await expirePending(user.id);
+  // Fast, friendly pre-check; createWithdrawal re-checks daily / monthly under the wallet lock.
   const breach = await limitBreach(user.id, "withdrawal", body.amount, settings);
   if (breach) {
     return c.json({ error: "Amount outside your Blink Cash limits", code: breach.code, limit: breach.limit, used: breach.used }, 400);
@@ -105,29 +121,42 @@ app.openapi(route, async (c) => {
     clientRef: body.client_ref ?? null,
     payoutAccount: electronic ? (body.payout_account ?? null) : null,
     pendingId: electronic ? null : randomUUID(),
+    feeRate: fee_rate,
+    usage: {
+      dayStart: algiersDayStartIso(),
+      monthStart: algiersMonthStartIso(),
+      dailyLimit: settings.daily_withdrawal_limit,
+      monthlyLimit: settings.monthly_withdrawal_limit,
+    },
   });
 
   if (isUniqueViolation(error)) {
     const winner = await findByClientRef(user.id, body.client_ref);
-    if (winner) return c.json({ transaction: winner }, 200);
+    if (winner) {
+      const answer = await answerFromExisting(winner);
+      if (answer) return answer;
+    }
   }
   const known = walletError(error);
   if (known) {
-    return known.status === 403
-      ? c.json({ error: known.body.error, code: "wallet_frozen" as const }, 403)
-      : c.json(known.body as { error: string; code: "insufficient_funds" }, 400);
+    if (known.status === 403) return c.json({ error: known.body.error, code: "wallet_frozen" as const }, 403);
+    const b = known.body;
+    return c.json(
+      {
+        error: b.error,
+        code: b.code as "insufficient_funds" | "invalid_amount" | "limit_daily" | "limit_monthly",
+        ...(b.limit !== undefined ? { limit: b.limit } : {}),
+        ...(b.used !== undefined ? { used: b.used } : {}),
+      },
+      400
+    );
   }
   if (error || !data) {
     return c.json({ error: error?.message ?? "Could not create the withdrawal" }, 400);
   }
 
-  // Snapshot the rate it was priced at (the RPC predates fee_rate). Only the
-  // record of the rate: the fee itself is already on the row.
-  const { error: rateErr } = await supabaseAdmin.from("transactions").update({ fee_rate }).eq("id", (data as any).id);
-  if (rateErr) console.error("[withdrawal] fee_rate snapshot failed", rateErr.message);
-
   void notifyAgentOfRequest(data);
-  return c.json({ transaction: { ...(data as any), fee_rate } }, 201);
+  return c.json({ transaction: data as any }, 201);
 });
 
 export default app;

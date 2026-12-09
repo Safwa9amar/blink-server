@@ -75,6 +75,10 @@ export const transactions = pgTable(
     offerId: uuid("offer_id").references(() => blinkCashOffers.id, { onDelete: "set null" }),
     bonusAmount: money("bonus_amount"),
     staffNote: text("staff_note"),
+    // Set when an agent scans the rider's QR (20261215130000_blink_cash_hardening.sql): for
+    // AGENT_SCAN_LOCK_SECONDS after it the rider can't cancel or re-point the operation.
+    scannedAt: timestamp("scanned_at", { withTimezone: true, mode: "string" }),
+    scannedBy: uuid("scanned_by").references(() => users.id, { onDelete: "set null" }),
     ...timestamps,
   },
   (t) => [
