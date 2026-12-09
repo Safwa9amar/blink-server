@@ -33,14 +33,24 @@ export type OpOk = { ok: true; id: string };
 const round2 = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const round3 = (n: number) => Math.round((n + Number.EPSILON) * 1000) / 1000;
 
-/** A code already used by ANOTHER product of the store, or null. */
-async function takenBarcode(storeId: string, codes: string[], exceptProductId?: string): Promise<string | null> {
+/**
+ * A code that cannot be used: it belongs to ANOTHER product of the store, or it already is a code of the
+ * other kind (unit vs pack) of this one. `isPack` = the kind the caller wants to write. Null = all free.
+ */
+async function takenBarcode(storeId: string, codes: string[], exceptProductId?: string, isPack = false): Promise<string | null> {
   if (!codes.length) return null;
-  let q = supabaseAdmin.from("pos_barcodes").select("code, product_id").eq("store_id", storeId).in("code", codes);
-  if (exceptProductId) q = q.neq("product_id", exceptProductId);
-  const { data } = await q.limit(1);
-  return data?.[0]?.code ?? null;
+  const { data } = await supabaseAdmin.from("pos_barcodes").select("code, product_id, is_pack").eq("store_id", storeId).in("code", codes);
+  const hit = (data ?? []).find((r) => r.product_id !== exceptProductId || !!r.is_pack !== isPack);
+  return hit?.code ?? null;
 }
+
+/** The first code present in both lists (a code can't be a unit and a pack code at once), or null. */
+export function overlappingCode(units: readonly string[], packs: readonly string[]): string | null {
+  const set = new Set(units);
+  return packs.find((c) => set.has(c)) ?? null;
+}
+
+const barcodeTaken = (code: string): OpFail => ({ ok: false, status: 400, error: `Barcode(s) already exist: ${code}`, code: "barcode_taken", field: "barcodes" });
 
 const photosFor = (image: string | undefined, current: string[]) => {
   if (image === undefined) return undefined;
@@ -56,8 +66,16 @@ export interface ProductInput {
   image?: string;
   brand?: string;
   category?: string;
+  /** Unit codes, first = primary. */
   barcodes?: string[];
+  /** Carton codes. Absent = unchanged; [] = none. */
+  pack_barcodes?: string[];
   pos_price?: number;
+  /** Carton / price-level columns: absent = unchanged, null = clear. */
+  pack_qty?: number | null;
+  pack_price?: number | null;
+  price_2?: number | null;
+  price_3?: number | null;
   cost_price?: number | null;
   stock?: number;
   min_stock?: number;
@@ -75,8 +93,11 @@ export async function createProduct(ctx: OpCtx, body: ProductInput): Promise<OpO
   if (priceError) return { ok: false, status: 400, error: priceError, code: "price_invalid", field: "price" };
 
   const codes = normalizeBarcodes(body.barcodes);
-  const taken = await takenBarcode(ctx.storeId, codes);
-  if (taken) return { ok: false, status: 400, error: `Barcode(s) already exist: ${taken}`, code: "barcode_taken", field: "barcodes" };
+  const packCodes = normalizeBarcodes(body.pack_barcodes);
+  const both = overlappingCode(codes, packCodes);
+  if (both) return barcodeTaken(both);
+  const taken = (await takenBarcode(ctx.storeId, codes)) ?? (await takenBarcode(ctx.storeId, packCodes, undefined, true));
+  if (taken) return barcodeTaken(taken);
 
   const photos = body.image ? [body.image] : [];
   const { data, error } = await supabaseAdmin
@@ -97,6 +118,10 @@ export async function createProduct(ctx: OpCtx, body: ProductInput): Promise<OpO
       price_updated_by: ctx.userId,
       review_status: "pending" as const,
       pos_price: body.pos_price === undefined ? null : round2(body.pos_price),
+      pack_qty: body.pack_qty == null ? null : round3(body.pack_qty),
+      pack_price: body.pack_price == null ? null : round2(body.pack_price),
+      price_2: body.price_2 == null ? null : round2(body.price_2),
+      price_3: body.price_3 == null ? null : round2(body.price_3),
       cost_price: body.cost_price == null ? null : round2(body.cost_price),
       stock: round3(body.stock ?? 0),
       min_stock: round3(body.min_stock ?? 0),
@@ -109,11 +134,13 @@ export async function createProduct(ctx: OpCtx, body: ProductInput): Promise<OpO
     .single();
   if (error || !data) return { ok: false, status: 400, error: error?.message ?? "Failed to add product" };
 
-  if (codes.length) {
+  for (const [list, isPack] of [[codes, false], [packCodes, true]] as const) {
+    if (!list.length) continue;
     const { error: bErr } = await supabaseAdmin.rpc("pos_replace_barcodes", {
       p_store_id: ctx.storeId,
       p_product_id: data.id,
-      p_codes: codes,
+      p_codes: list,
+      p_is_pack: isPack,
     });
     if (bErr) {
       await supabaseAdmin.from("store_products").delete().eq("id", data.id);
@@ -146,6 +173,15 @@ export async function updateProduct(
       return { ok: false, status: 400, error: `Barcode ${taken} is already in use by another product.`, code: "barcode_taken", field: "barcodes" };
     }
   }
+  let packCodes: string[] | undefined;
+  if (body.pack_barcodes !== undefined) {
+    packCodes = normalizeBarcodes(body.pack_barcodes);
+    const both = overlappingCode(codes ?? [], packCodes);
+    const taken = both ?? (await takenBarcode(ctx.storeId, packCodes, existing.id, true));
+    if (taken) {
+      return { ok: false, status: 400, error: `Barcode ${taken} is already in use by another product.`, code: "barcode_taken", field: "barcodes" };
+    }
+  }
 
   const photos = photosFor(body.image, currentPhotos);
   // Content (identity) + the merchant-owned columns: library products only take category/availability.
@@ -169,6 +205,10 @@ export async function updateProduct(
   // POS-only columns: always the merchant's, no review.
   const posOnly: Record<string, unknown> = {};
   if (body.pos_price !== undefined) posOnly.pos_price = round2(body.pos_price);
+  if (body.pack_qty !== undefined) posOnly.pack_qty = body.pack_qty === null ? null : round3(body.pack_qty);
+  if (body.pack_price !== undefined) posOnly.pack_price = body.pack_price === null ? null : round2(body.pack_price);
+  if (body.price_2 !== undefined) posOnly.price_2 = body.price_2 === null ? null : round2(body.price_2);
+  if (body.price_3 !== undefined) posOnly.price_3 = body.price_3 === null ? null : round2(body.price_3);
   if (body.cost_price !== undefined) posOnly.cost_price = body.cost_price === null ? null : round2(body.cost_price);
   if (body.min_stock !== undefined) posOnly.min_stock = round3(body.min_stock);
   if (body.sale_unit !== undefined) posOnly.sale_unit = body.sale_unit;
@@ -195,11 +235,13 @@ export async function updateProduct(
     }
   }
 
-  if (codes) {
+  for (const [list, isPack] of [[codes, false], [packCodes, true]] as const) {
+    if (!list) continue;
     const { error: bErr } = await supabaseAdmin.rpc("pos_replace_barcodes", {
       p_store_id: ctx.storeId,
       p_product_id: existing.id,
-      p_codes: codes,
+      p_codes: list,
+      p_is_pack: isPack,
     });
     if (bErr) {
       const e = parsePosDbError(bErr.message);

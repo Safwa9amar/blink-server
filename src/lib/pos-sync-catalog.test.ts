@@ -51,9 +51,36 @@ describe("rules", () => {
       price: "120.00", pos_price: "110.00", cost_price: null, min_stock: "2.000", sale_unit: "EACH", production_date: null, expiry_date: "2026-12-30", is_available: true, photos: ["a.jpg"], image: "",
     });
     assert.deepEqual(v, {
-      title: "Milk", description: null, brand: "", category: "Dairy", barcodes: ["111", "222"], pos_price: 110, online_price: 120, cost_price: null,
+      title: "Milk", description: null, brand: "", category: "Dairy", barcodes: ["111", "222"], pack_barcodes: [], pos_price: 110, pack_qty: null, pack_price: null, price_2: null, price_3: null, online_price: 120, cost_price: null,
       min_stock: 2, sale_unit: "each", production_date: null, expiry_date: "2026-12-30", is_available: true, image: "a.jpg",
     });
+  });
+});
+
+describe("cartons and price levels", () => {
+  it("accepts the optional fields on create and update; absent stays absent, null clears", () => {
+    const c = productCreatePayload.safeParse({ product_id: id, title: "Milk", barcodes: ["111"], pos_price: 110, pack_qty: 12, pack_price: 1200, price_2: 105, price_3: null, pack_barcodes: ["999"] });
+    assert.equal(c.success, true);
+    const u = productUpdatePayload.safeParse({ product_id: id, base: { pack_qty: 12 }, changes: { pack_qty: null, pack_barcodes: [] } });
+    assert.equal(u.success, true);
+    assert.deepEqual(u.success && u.data.changes, { pack_qty: null, pack_barcodes: [] });
+    assert.equal(productUpdatePayload.safeParse({ product_id: id, base: {}, changes: { price_2: 5 } }).success, true);
+  });
+  it("refuses a carton of zero units, negative prices and too many codes", () => {
+    const upd = (changes: object) => productUpdatePayload.safeParse({ product_id: id, base: {}, changes }).success;
+    assert.equal(upd({ pack_qty: 0 }), false);
+    assert.equal(upd({ pack_price: -1 }), false);
+    assert.equal(upd({ price_2: -0.01 }), false);
+    assert.equal(upd({ price_3: -1 }), false);
+    assert.equal(upd({ pack_barcodes: Array.from({ length: 21 }, (_, i) => String(i + 1)) }), false);
+    assert.equal(upd({ pack_barcodes: [""] }), false);
+  });
+  it("reads the new columns off a stored row, carton codes apart from unit codes", () => {
+    const v = productFieldValues({
+      title: "Milk", barcode: "111", price: "120", pos_price: "110", pack_qty: "12.000", pack_price: "1200.00", price_2: "105.00", price_3: null,
+      barcodes: [{ code: "111", created_at: "1", is_pack: false }, { code: "999", created_at: "2", is_pack: true }, { code: "222", created_at: "3", is_pack: false }],
+    });
+    assert.deepEqual([v.barcodes, v.pack_barcodes, v.pack_qty, v.pack_price, v.price_2, v.price_3], [["111", "222"], ["999"], 12, 1200, 105, null]);
   });
 });
 

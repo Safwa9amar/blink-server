@@ -38,6 +38,26 @@ export function productBarcodes(primary: string | null | undefined, extra: reado
   return normalizeBarcodes([primary ?? "", ...(extra ?? [])]);
 }
 
+/** A pos_barcodes row as the product queries join it. */
+export interface BarcodeRow {
+  code: string;
+  created_at?: string;
+  /** true = printed on the carton. Absent (old rows / selects) = a unit code. */
+  is_pack?: boolean | null;
+}
+
+/**
+ * The codes of a product split by kind: `barcodes` = unit codes (the primary first, then the others in
+ * creation order), `pack_barcodes` = carton codes. A code is never in both.
+ */
+export function splitProductBarcodes(primary: string | null | undefined, rows: readonly BarcodeRow[] | null | undefined): { barcodes: string[]; pack_barcodes: string[] } {
+  const sorted = [...(rows ?? [])].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? "")));
+  const pack_barcodes = normalizeBarcodes(sorted.filter((b) => b.is_pack).map((b) => b.code));
+  const packSet = new Set(pack_barcodes);
+  const barcodes = productBarcodes(primary, sorted.filter((b) => !b.is_pack).map((b) => b.code)).filter((c) => !packSet.has(c));
+  return { barcodes, pack_barcodes };
+}
+
 export type StockLevel = "out" | "low" | "ok";
 
 /** minStock 0 = no alert level set: only "out". A product AT minStock counts as low. */
@@ -89,7 +109,11 @@ export interface PosProductRow {
   library_product_id?: string | null;
   created_at: string;
   updated_at: string;
-  barcodes?: { code: string; created_at?: string }[] | null;
+  pack_qty?: number | string | null;
+  pack_price?: number | string | null;
+  price_2?: number | string | null;
+  price_3?: number | string | null;
+  barcodes?: BarcodeRow[] | null;
 }
 
 const n = (v: unknown) => Number(v ?? 0);
@@ -107,7 +131,7 @@ export function toPosProduct(row: PosProductRow, opts: { showCost: boolean; cost
   const costs = opts.costs ?? null;
   const lastCost = Number(row.cost_price ?? 0) > 0 ? Number(row.cost_price) : null;
   const avgCost = costs?.avg_cost ?? null;
-  const extra = [...(row.barcodes ?? [])].sort((a, b) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))).map((b) => b.code);
+  const codes = splitProductBarcodes(row.barcode, row.barcodes);
   return {
     id: row.id,
     title: row.title,
@@ -116,9 +140,14 @@ export function toPosProduct(row: PosProductRow, opts: { showCost: boolean; cost
     photos,
     brand: row.brand ?? "",
     category: row.category ?? "",
-    barcodes: productBarcodes(row.barcode, extra),
+    barcodes: codes.barcodes,
+    pack_barcodes: codes.pack_barcodes,
     price: tillPrice(row.pos_price, row.price),
     pos_price: nn(row.pos_price),
+    pack_qty: nn(row.pack_qty),
+    pack_price: nn(row.pack_price),
+    price_2: nn(row.price_2),
+    price_3: nn(row.price_3),
     online_price: n(row.price),
     cost_price: opts.showCost ? nn(row.cost_price) : null,
     stock: n(row.stock),

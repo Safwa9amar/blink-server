@@ -6,6 +6,7 @@ import {
   normalizeSaleUnit,
   productBarcodes,
   searchTerm,
+  splitProductBarcodes,
   stockLevel,
   tillPrice,
   toPosProduct,
@@ -68,5 +69,21 @@ describe("pos catalog", () => {
   });
   it("sanitizes search terms for PostgREST or()", () => {
     assert.equal(searchTerm("a,b(c)%d"), "a b c d");
+  });
+});
+
+describe("splitProductBarcodes", () => {
+  it("separates unit and carton codes, primary first", () => {
+    const r = splitProductBarcodes("111", [
+      { code: "999", created_at: "2", is_pack: true },
+      { code: "222", created_at: "3", is_pack: false },
+      { code: "111", created_at: "1" },
+    ]);
+    assert.deepEqual(r, { barcodes: ["111", "222"], pack_barcodes: ["999"] });
+    assert.deepEqual(splitProductBarcodes("", null), { barcodes: [], pack_barcodes: [] });
+  });
+  it("toPosProduct exposes the new fields", () => {
+    const p = toPosProduct({ id: "p", title: "x", price: 10, pos_price: 9, pack_qty: "6", pack_price: "50", price_2: null, price_3: "7", cost_price: null, stock: 1, min_stock: 0, sale_unit: "each", created_at: "", updated_at: "", barcode: "1", barcodes: [{ code: "9", is_pack: true }] }, { showCost: false });
+    assert.deepEqual([p.barcodes, p.pack_barcodes, p.pack_qty, p.pack_price, p.price_2, p.price_3], [["1"], ["9"], 6, 50, null, 7]);
   });
 });

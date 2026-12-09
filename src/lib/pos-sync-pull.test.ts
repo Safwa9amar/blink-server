@@ -31,11 +31,22 @@ describe("pos-sync-pull", () => {
     assert.equal(nextPage([]), null);
   });
 
+  it("sends carton and price-level fields, with carton codes out of `barcodes`", () => {
+    const row = tillProductRow({
+      ...productRow, pack_qty: "12.000", pack_price: "1200.00", price_2: "105.00", price_3: null,
+      barcodes: [{ code: "111", created_at: "1", is_pack: false }, { code: "999", created_at: "2", is_pack: true }, { code: "222", created_at: "3", is_pack: false }],
+    });
+    assert.deepEqual([row.barcodes, row.pack_barcodes, row.pack_qty, row.pack_price, row.price_2, row.price_3], [["111", "222"], ["999"], 12, 1200, 105, null]);
+    // A carton code can never leak into the unit list, even when it is the product's primary column.
+    const odd = tillProductRow({ ...productRow, barcode: "999", barcodes: [{ code: "999", created_at: "1", is_pack: true }, { code: "111", created_at: "2" }] });
+    assert.deepEqual([odd.barcodes, odd.pack_barcodes], [["111"], ["999"]]);
+  });
+
   it("gives the till every editable field of a product and still no cost field", () => {
     const row = tillProductRow(productRow);
     assert.deepEqual(row, {
-      id: "p1", title: "Milk", image: "a.jpg", category: "Dairy", barcodes: ["111", "222"], price: 110, stock: 8, min_stock: 2, sale_unit: "each", updated_at: "2026-12-06T10:00:00Z",
-      description: "1 L", photos: ["a.jpg"], brand: "Candia", pos_price: 110, online_price: 120, blink_price: 120, production_date: null, expiry_date: "2026-12-30",
+      id: "p1", title: "Milk", image: "a.jpg", category: "Dairy", barcodes: ["111", "222"], pack_barcodes: [], price: 110, stock: 8, min_stock: 2, sale_unit: "each", updated_at: "2026-12-06T10:00:00Z",
+      description: "1 L", photos: ["a.jpg"], brand: "Candia", pos_price: 110, pack_qty: null, pack_price: null, price_2: null, price_3: null, online_price: 120, blink_price: 120, production_date: null, expiry_date: "2026-12-30",
       is_available: true, review_status: "approved", review_note: null, suggested_price: null, suggestion_status: null, library_product_id: null, created_at: "2026-01-01T00:00:00Z",
     });
     assert.equal("cost_price" in row, false);

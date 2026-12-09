@@ -66,30 +66,51 @@ export interface OfflineSaleResult {
   renumbered?: boolean;
 }
 
-/** Products whose every product line in the sale carries `manual` (a product on one line with and one without still counts as differing). */
-export function manualProductIds(items: readonly object[]): Set<string> {
-  const manual = new Set<string>();
-  const plain = new Set<string>();
+const cents = (n: unknown) => Math.round(Number(n) * 100);
+const manualKey = (productId: string, price: unknown) => `${productId}|${cents(price)}`;
+
+/**
+ * How many `manual` lines of each product were charged at each price (key `product_id|price in cents`).
+ * A carton is a second line of the same product, marked `manual` at a lower unit price, next to a loose-unit
+ * line: only a price_differs entry that matches one of these lines is hidden, the plain line is still checked.
+ * Derived from the payload alone, so a replay gives the same issues.
+ */
+export function manualLinePrices(items: readonly object[]): Map<string, number> {
+  const out = new Map<string, number>();
   for (const line of items) {
-    const it = line as { product_id?: unknown; manual?: unknown };
-    if (typeof it.product_id !== "string") continue;
-    (it.manual ? manual : plain).add(it.product_id);
+    const it = line as { product_id?: unknown; manual?: unknown; price?: unknown };
+    if (typeof it.product_id !== "string" || !it.manual || typeof it.price !== "number") continue;
+    const k = manualKey(it.product_id, it.price);
+    out.set(k, (out.get(k) ?? 0) + 1);
   }
-  for (const id of plain) manual.delete(id);
-  return manual;
+  return out;
+}
+
+/** The price_diffs left after removing one entry per `manual` line charged at that price (a plain line at the same price still counts as differing only if there are more entries than manual lines). */
+export function unexplainedPriceDiffs<D extends { product_id: string; charged: number }>(diffs: readonly D[] | undefined, manual: ReadonlyMap<string, number> | undefined): D[] {
+  if (!diffs?.length) return [];
+  if (!manual?.size) return [...diffs];
+  const left = new Map(manual);
+  return diffs.filter((d) => {
+    const k = manualKey(d.product_id, d.charged);
+    const n = left.get(k) ?? 0;
+    if (n <= 0) return true;
+    left.set(k, n - 1);
+    return false;
+  });
 }
 
 /**
  * A duplicate answer carries the flags stored with the sale, so the issues come out the same as the first time.
- * `ctx.manualProductIds` (from the payload, after alias mapping) hides price_diffs of lines the cashier priced on purpose;
+ * `ctx.manualPrices` (manualLinePrices of the payload, after alias mapping) hides the price_diffs of lines the cashier priced on purpose;
  * the stored flags stay unfiltered, so a replay with the same payload gives the same issues.
  */
-export function saleOutcome(r: OfflineSaleResult, ctx: { occurredAt: string; serverNow: Date; blockHours: number; manualProductIds?: ReadonlySet<string> }): OpOutcome {
+export function saleOutcome(r: OfflineSaleResult, ctx: { occurredAt: string; serverNow: Date; blockHours: number; manualPrices?: ReadonlyMap<string, number> }): OpOutcome {
   const result = { sale_id: r.sale_id, receipt_no: r.receipt_no };
 
   const about = { sale_id: r.sale_id, receipt_no: r.receipt_no, final_amount: r.final_amount ?? 0 };
   const issues: OpIssue[] = [];
-  const diffs = ctx.manualProductIds?.size ? r.price_diffs?.filter((d) => !ctx.manualProductIds!.has(d.product_id)) : r.price_diffs;
+  const diffs = unexplainedPriceDiffs(r.price_diffs, ctx.manualPrices);
   if (diffs?.length) issues.push({ kind: "price_differs", severity: "review", details: { ...about, lines: diffs } });
   if (r.missing_products?.length) issues.push({ kind: "product_deleted", severity: "review", details: { ...about, lines: r.missing_products } });
   if (r.over_limit) issues.push({ kind: "credit_limit_passed", severity: "review", details: { ...about, debt: r.debt ?? 0, balance_after: r.balance_after ?? null, credit_limit: r.credit_limit ?? null } });

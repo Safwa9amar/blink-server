@@ -2,7 +2,7 @@
 // and the outcomes. Pure; the handlers are in pos-sync-handlers.ts and call the same code as the online routes.
 import { z } from "zod";
 import { ADJUST_IN_REASONS, ADJUST_OUT_REASONS } from "./pos-inventory";
-import { dateOnly, normalizeSaleUnit, productBarcodes, SALE_UNITS } from "./pos-catalog";
+import { dateOnly, normalizeSaleUnit, SALE_UNITS, splitProductBarcodes } from "./pos-catalog";
 import type { PosStaffRole } from "./pos-auth";
 import { effective, type PermissionKey, type Permissions } from "./pos-permissions";
 import type { Conflict, MergeFields } from "./pos-sync-merge";
@@ -18,7 +18,15 @@ const FIELD_SCHEMAS = {
   brand: z.string(),
   category: z.string().trim(),
   barcodes: z.array(z.string().trim().min(1).max(64)).min(1).max(20),
+  /** Codes printed on the carton. [] = none. Absent from an edit = unchanged. */
+  pack_barcodes: z.array(z.string().trim().min(1).max(64)).max(20),
   pos_price: z.number().nonnegative(),
+  /** Units in one carton; null = no carton. */
+  pack_qty: z.number().positive().max(999_999_999).nullable(),
+  pack_price: z.number().nonnegative().max(99_999_999.99).nullable(),
+  /** Till price levels 2 and 3; null = level not set. */
+  price_2: z.number().nonnegative().max(99_999_999.99).nullable(),
+  price_3: z.number().nonnegative().max(99_999_999.99).nullable(),
   online_price: z.number().positive(),
   cost_price: z.number().nonnegative().nullable(),
   min_stock: z.number().nonnegative(),
@@ -32,7 +40,7 @@ export type ProductField = keyof typeof FIELD_SCHEMAS;
 export const PRODUCT_FIELDS = Object.keys(FIELD_SCHEMAS) as ProductField[];
 /** How each product field is compared when merging an edit (see pos-sync-merge.ts). */
 export const PRODUCT_FIELD_KINDS: MergeFields<ProductField> = {
-  title: "text", description: "text", brand: "text", category: "text", barcodes: "list", pos_price: "money", online_price: "money", cost_price: "money",
+  title: "text", description: "text", brand: "text", category: "text", barcodes: "list", pack_barcodes: "list", pos_price: "money", pack_qty: "quantity", pack_price: "money", price_2: "money", price_3: "money", online_price: "money", cost_price: "money",
   min_stock: "quantity", sale_unit: "text", production_date: "date", expiry_date: "date", is_available: "boolean", image: "text",
 };
 const partialFields = z.object(FIELD_SCHEMAS).partial().strict();
@@ -46,7 +54,12 @@ export const productCreatePayload = z
     product_id: uuid,
     title: FIELD_SCHEMAS.title,
     barcodes: FIELD_SCHEMAS.barcodes,
+    pack_barcodes: FIELD_SCHEMAS.pack_barcodes.optional(),
     pos_price: FIELD_SCHEMAS.pos_price,
+    pack_qty: FIELD_SCHEMAS.pack_qty.optional(),
+    pack_price: FIELD_SCHEMAS.pack_price.optional(),
+    price_2: FIELD_SCHEMAS.price_2.optional(),
+    price_3: FIELD_SCHEMAS.price_3.optional(),
     online_price: FIELD_SCHEMAS.online_price.optional(),
     cost_price: FIELD_SCHEMAS.cost_price.optional(),
     stock: z.number().nonnegative().optional(),
@@ -101,15 +114,20 @@ export const canWriteCatalog = (role: PosStaffRole | null, permissions?: Permiss
 
 /** A store_products row (with its pos_barcodes) as the editable fields, ready to compare with what a till sent. */
 export function productFieldValues(row: any): Record<ProductField, unknown> {
-  const extra = [...(row.barcodes ?? [])].sort((a: any, b: any) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))).map((b: any) => b.code);
+  const codes = splitProductBarcodes(row.barcode, row.barcodes);
   const nn = (v: unknown) => (v == null ? null : Number(v));
   return {
     title: row.title,
     description: row.description ?? null,
     brand: row.brand ?? "",
     category: row.category ?? "",
-    barcodes: productBarcodes(row.barcode, extra),
+    barcodes: codes.barcodes,
+    pack_barcodes: codes.pack_barcodes,
     pos_price: nn(row.pos_price),
+    pack_qty: nn(row.pack_qty),
+    pack_price: nn(row.pack_price),
+    price_2: nn(row.price_2),
+    price_3: nn(row.price_3),
     online_price: Number(row.price ?? 0),
     cost_price: nn(row.cost_price),
     min_stock: Number(row.min_stock ?? 0),

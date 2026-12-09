@@ -2,7 +2,7 @@
 //  delta tables   rows changed since the cursor, paged by id, deletes from pos_tombstones
 //  replace tables the whole (small) list every time; the till replaces its copy
 // The till copy never holds cost fields: the local database is shared by everyone who uses the PC.
-import { dateOnly, normalizeSaleUnit, productBarcodes, tillPrice } from "./pos-catalog";
+import { dateOnly, normalizeSaleUnit, splitProductBarcodes, tillPrice } from "./pos-catalog";
 import { CATALOG_PULL_TABLES, costAccess } from "./pos-sync-catalog-pull";
 import { SUPPLIER_PULL_TABLES } from "./pos-sync-supplier-pull";
 import { sellablePacks } from "./pos-sellable-packs";
@@ -78,7 +78,7 @@ export function nextPage(rows: { id?: unknown }[]): string | null {
 
 /** A store_products row (with its pos_barcodes) as the till keeps it. NEVER a cost field. */
 export function tillProductRow(row: any) {
-  const extra = [...(row.barcodes ?? [])].sort((a: any, b: any) => String(a.created_at ?? "").localeCompare(String(b.created_at ?? ""))).map((b: any) => b.code);
+  const codes = splitProductBarcodes(row.barcode, row.barcodes);
   const photos = (row.photos ?? []) as string[];
   const nnum = (v: unknown) => (v == null ? null : Number(v));
   return {
@@ -86,7 +86,8 @@ export function tillProductRow(row: any) {
     title: row.title as string,
     image: (photos[0] ?? row.image ?? "") as string,
     category: (row.category ?? "") as string,
-    barcodes: productBarcodes(row.barcode, extra),
+    barcodes: codes.barcodes,
+    pack_barcodes: codes.pack_barcodes,
     price: tillPrice(row.pos_price, row.price),
     stock: Number(row.stock ?? 0),
     min_stock: Number(row.min_stock ?? 0),
@@ -97,6 +98,10 @@ export function tillProductRow(row: any) {
     photos,
     brand: (row.brand ?? "") as string,
     pos_price: nnum(row.pos_price),
+    pack_qty: nnum(row.pack_qty),
+    pack_price: nnum(row.pack_price),
+    price_2: nnum(row.price_2),
+    price_3: nnum(row.price_3),
     online_price: Number(row.price ?? 0),
     blink_price: nnum(row.blink_price),
     production_date: dateOnly(row.production_date),
@@ -234,7 +239,7 @@ function deltaTable(spec: {
 }
 
 const PRODUCT_COLS =
-  "id, title, description, brand, image, photos, category, barcode, price, pos_price, blink_price, stock, min_stock, sale_unit, production_date, expiry_date, is_available, review_status, review_note, suggested_price, suggestion_status, library_product_id, created_at, updated_at, barcodes:pos_barcodes(code, created_at)";
+  "id, title, description, brand, image, photos, category, barcode, price, pos_price, pack_qty, pack_price, price_2, price_3, blink_price, stock, min_stock, sale_unit, production_date, expiry_date, is_available, review_status, review_note, suggested_price, suggestion_status, library_product_id, created_at, updated_at, barcodes:pos_barcodes(code, created_at, is_pack)";
 
 export const PULL_TABLES: PullTable[] = [
   {

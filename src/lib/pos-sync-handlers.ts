@@ -7,7 +7,7 @@ import { SALE_HAS_RETURNS_MESSAGE, saleHasReturns } from "./pos-sale-returns-db"
 import { parseDueDateInput, parsePosDbError } from "./pos-sales";
 import { storeOfflineLimits, type OfflineLimits, type OpHandler } from "./pos-sync";
 import { CATALOG_SYNC_HANDLERS } from "./pos-sync-catalog-handlers";
-import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, manualProductIds, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
+import { cancelOutcome, rpcErrorOutcome, saleCancelPayload, manualLinePrices, saleCreatePayload, saleOutcome, type OfflineSaleResult } from "./pos-sync-sales";
 import { mapSaleProductIds, resolveAlias, resolveAliases } from "./pos-sync-aliases";
 import { MONEY_HANDLERS } from "./pos-sync-money-handlers";
 import { SUPPLIER_SYNC_HANDLERS } from "./pos-sync-supplier-handlers";
@@ -84,7 +84,7 @@ export const SYNC_HANDLERS: Record<string, OpHandler> = {
       // Same low-stock alert as the online till; it never throws.
       await notifyLowStock(ctx.storeId, (result.stock_before ?? []).map((s) => ({ productId: s.product_id, before: Number(s.before) })));
     }
-    return saleOutcome(result, { occurredAt: ctx.occurredAt, serverNow: new Date(), blockHours: (await loadStoreOfflineLimits(ctx.storeId)).block_h, manualProductIds: manualProductIds(items) });
+    return saleOutcome(result, { occurredAt: ctx.occurredAt, serverNow: new Date(), blockHours: (await loadStoreOfflineLimits(ctx.storeId)).block_h, manualPrices: manualLinePrices(items) });
   },
 
   /** Cancel / refund a sale. Queued after its sale.create on the same till, so the sale is always there first. */

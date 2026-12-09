@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   date,
   doublePrecision,
   index,
@@ -217,6 +218,13 @@ export const storeProducts = pgTable(
     // In-store till price (null = use `price`); merchant-controlled, no Blink review.
     posPrice: numeric("pos_price", { precision: 10, scale: 2 }).$type<number>(),
     costPrice: numeric("cost_price", { precision: 10, scale: 2 }).$type<number>(),
+    // Till cartons and price levels (20261216120000_pos_cartons_price_levels.sql); all null = not set.
+    // packQty = units inside one carton; packPrice = price of the whole carton;
+    // price2 / price3 = till price levels 2 (semi-wholesale) and 3 (wholesale).
+    packQty: numeric("pack_qty", { precision: 12, scale: 3 }).$type<number>(),
+    packPrice: numeric("pack_price", { precision: 10, scale: 2 }).$type<number>(),
+    price2: numeric("price_2", { precision: 10, scale: 2 }).$type<number>(),
+    price3: numeric("price_3", { precision: 10, scale: 2 }).$type<number>(),
     minStock: numeric("min_stock", { precision: 12, scale: 3 }).$type<number>().notNull().default(0),
     // each | kg | g | l | ml | m | box | pack
     saleUnit: text("sale_unit").notNull().default("each"),
@@ -243,6 +251,10 @@ export const storeProducts = pgTable(
   },
   (t) => [
     index("idx_store_products_store").on(t.storeId),
+    check("store_products_pack_qty_check", sql`${t.packQty} IS NULL OR ${t.packQty} > 0`),
+    check("store_products_pack_price_check", sql`${t.packPrice} IS NULL OR ${t.packPrice} >= 0`),
+    check("store_products_price_2_check", sql`${t.price2} IS NULL OR ${t.price2} >= 0`),
+    check("store_products_price_3_check", sql`${t.price3} IS NULL OR ${t.price3} >= 0`),
     pgPolicy("store_products_select_all", {
       for: "select",
       using: sql`auth.role() = 'authenticated' AND EXISTS (SELECT 1 FROM stores s WHERE s.id = store_id AND (s.visibility = 'public' OR s.owner_id = auth.uid() OR EXISTS (SELECT 1 FROM store_customers c WHERE c.store_id = s.id AND c.user_id = auth.uid() AND c.status = 'member')))`,

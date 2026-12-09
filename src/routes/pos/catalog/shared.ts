@@ -7,7 +7,7 @@ import { canSeeCosts } from "../../../lib/pos-permissions";
 import { getPos } from "../../../middleware/pos-auth";
 import type { AuthEnv } from "../../../middleware/auth";
 
-export const PRODUCT_SELECT = "*, barcodes:pos_barcodes(code, created_at)";
+export const PRODUCT_SELECT = "*, barcodes:pos_barcodes(code, created_at, is_pack)";
 
 /** The owner and staff holding `see_costs` (managers by default) see buying prices; the others never do. */
 export const canSeeCost = (c: Context<AuthEnv>) => canSeeCosts(getPos(c).staff);

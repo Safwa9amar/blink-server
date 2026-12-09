@@ -44,7 +44,7 @@ export const CATALOG_SYNC_HANDLERS: Record<string, OpHandler> = {
     const codes = normalizeBarcodes(p.barcodes);
     const findExisting = async (): Promise<string | null> => {
       if (!codes.length) return null;
-      const { data: hit, error: hitErr } = await supabaseAdmin.from("pos_barcodes").select("product_id").eq("store_id", ctx.storeId).in("code", codes).limit(1);
+      const { data: hit, error: hitErr } = await supabaseAdmin.from("pos_barcodes").select("product_id").eq("store_id", ctx.storeId).eq("is_pack", false).in("code", codes).limit(1);
       if (hitErr) throw new Error(hitErr.message);
       return (hit?.[0]?.product_id as string | undefined) ?? null;
     };

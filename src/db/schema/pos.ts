@@ -127,6 +127,8 @@ export const posBarcodes = pgTable(
       .notNull()
       .references(() => storeProducts.id, { onDelete: "cascade" }),
     code: text("code").notNull(),
+    // true = printed on the carton (store_products.pack_qty units); false = a unit code.
+    isPack: boolean("is_pack").notNull().default(false),
     ...timestamps,
   },
   (t) => [
