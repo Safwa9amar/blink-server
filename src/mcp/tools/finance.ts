@@ -121,7 +121,7 @@ export const listCashReviews = defineTool({
     const { offset, from, to } = page(a);
     let q = supabaseAdmin
       .from("transactions")
-      .select("id, type, user_id, amount, fees, total, method, reference, payout_account, receipt_url, created_at", {
+      .select("id, type, user_id, wallet_role, amount, fees, total, method, reference, payout_account, receipt_url, created_at", {
         count: "exact",
       })
       .eq("status", "review");
@@ -134,6 +134,7 @@ export const listCashReviews = defineTool({
       id: r.id,
       type: r.type,
       user_id: r.user_id,
+      wallet_role: r.wallet_role ?? "rider",
       rider_name: names.get(r.user_id) ?? null,
       amount: num(r.amount),
       fees: num(r.fees),

@@ -79,3 +79,22 @@ describe("20261219120000_blink_cash_customer_wallet.sql", () => {
     assert.equal((body("blink_cash_check_usage").match(/t\.wallet_role = p_wallet_role/g) ?? []).length, 2);
   });
 });
+
+describe("staff wallet actions target the wallet by its own role", () => {
+  const actions = readFileSync(new URL("./blink-cash-staff-actions.ts", import.meta.url), "utf8");
+  const routes = readFileSync(new URL("../routes/blink-cash/admin-wallets.ts", import.meta.url), "utf8");
+
+  it("findWallet always filters on the role and the wallet writes use it, never a hard-coded rider", () => {
+    const wallets = actions.slice(actions.indexOf("// ─── Wallets (rider + customer)"), actions.indexOf("// ─── Offers"));
+    assert.match(wallets, /\.eq\("role", role\)/);
+    assert.match(wallets, /p_role: role,/);
+    assert.match(wallets, /\{ user_id: userId, role, status: "frozen"/);
+    assert.doesNotMatch(wallets, /p_role: "rider"/);
+    assert.doesNotMatch(wallets, /role: "rider", status/);
+  });
+
+  it("the admin routes pass ?role through to every wallet action and default to rider", () => {
+    for (const fn of ["adjustWallet", "freezeWallet", "unfreezeWallet", "findWallet"]) assert.match(routes, new RegExp(`${fn}\\(.*role \\?\\? "rider"`));
+    assert.match(routes, /\.eq\("role", role \?\? "rider"\)/);
+  });
+});

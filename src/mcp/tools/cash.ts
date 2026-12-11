@@ -3,12 +3,13 @@ import { supabaseAdmin } from "../../lib/supabase";
 import { dateRange } from "../../lib/mcp-util";
 import { computeAgentDues } from "../../lib/agent-finance";
 import { riderWallet } from "../../lib/dispatch";
+import { customerLedgerWallet } from "../../lib/wallet";
 import { defineTool } from "../registry";
 import { createdFrom, createdTo, limitField, listResult, must, offsetField, page, uuidField } from "./_shared";
 
 const ROLES = ["finance_admin", "ops_admin"] as const;
 const TX_COLS =
-  "id, type, status, method, user_id, agent_id, rider_id, shop_id, amount, fees, total, offer_title, created_at, updated_at";
+  "id, type, status, method, wallet_role, user_id, agent_id, rider_id, shop_id, amount, fees, total, offer_title, created_at, updated_at";
 const TX_DETAIL_COLS = `${TX_COLS}, offer_detail, rating, feedback, rider_rating, rider_feedback`;
 
 export const listTransactions = defineTool({
@@ -18,7 +19,8 @@ export const listTransactions = defineTool({
     "List Blink Cash deposits/withdrawals newest first (read-only), via an agent or electronic. Filters: user_id (owner), agent_id (processor), type, status (pending|review|completed|cancelled|reversed), created_from/to. Amount, fees, total in DZD.",
   roles: [...ROLES],
   input: {
-    user_id: uuidField("Owner (rider or agent) user id").optional(),
+    user_id: uuidField("Owner (rider, customer or agent) user id").optional(),
+    wallet_role: z.enum(["rider", "customer"]).optional().describe("Which wallet the row belongs to"),
     agent_id: uuidField("Agent who processed it").optional(),
     type: z.enum(["deposit", "withdrawal"]).optional(),
     status: z.enum(["pending", "review", "completed", "cancelled", "reversed"]).optional(),
@@ -33,6 +35,7 @@ export const listTransactions = defineTool({
     let q = supabaseAdmin.from("transactions").select(TX_COLS, { count: "exact" });
     if (a.user_id) q = q.eq("user_id", a.user_id);
     if (a.agent_id) q = q.eq("agent_id", a.agent_id);
+    if (a.wallet_role) q = q.eq("wallet_role", a.wallet_role);
     if (a.type) q = q.eq("type", a.type);
     if (a.status) q = q.eq("status", a.status);
     if (r.gte) q = q.gte("created_at", r.gte);
@@ -66,7 +69,7 @@ export const getWallet = defineTool({
   name: "get_wallet",
   title: "Get Blink Cash wallet",
   description:
-    "A user's Blink Cash position in DZD (read-only): rider wallet (total, available, pending), agent dues (owed to Blink, credit, breakdown), merchant dues payments. Sections follow the user's roles. For ledger entries use get_wallet_ledger.",
+    "A user's Blink Cash position in DZD (read-only): rider wallet and customer wallet (total, available, pending), agent dues (owed to Blink, credit, breakdown), merchant dues payments. Sections follow the user's roles. For ledger entries use get_wallet_ledger.",
   roles: [...ROLES],
   input: { user_id: uuidField("User id (from find_users).") },
   handler: async ({ user_id }) => {
@@ -80,6 +83,8 @@ export const getWallet = defineTool({
       currency: "DZD",
     };
     if (roles.has("rider")) out.rider_wallet = await riderWallet(user_id);
+    // A customer wallet is separate from the rider one.
+    if (roles.has("customer")) out.customer_wallet = await customerLedgerWallet(user_id);
     if (roles.has("agent")) out.agent_dues = await computeAgentDues(user_id);
     if (roles.has("merchant")) {
       const { data } = must(
@@ -91,8 +96,8 @@ export const getWallet = defineTool({
         completed_total: Math.round(rows.reduce((s, r) => s + Number(r.amount), 0) * 100) / 100,
       };
     }
-    if (!roles.has("rider") && !roles.has("agent") && !roles.has("merchant")) {
-      out.note = "Customer accounts have no Blink Cash wallet.";
+    if (!roles.has("rider") && !roles.has("customer") && !roles.has("agent") && !roles.has("merchant")) {
+      out.note = "This account has no Blink Cash wallet.";
     }
     return { data: out, rowCount: 1 };
   },

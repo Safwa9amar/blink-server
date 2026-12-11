@@ -1,12 +1,12 @@
-// Staff rider wallets: list / statement, manual adjustments and freeze.
-// Tagged admin-* so orval skips it; every write is audited and notifies the rider.
+// Staff Blink Cash wallets (rider by default, ?role=customer for the customer wallet): list / statement, manual adjustments and freeze.
+// Tagged admin-* so orval skips it; every write is audited and notifies the owner.
 import { mapLimit, round2 } from "../../lib/blink-cash-admin";
 import {
-  adjustRiderWallet,
-  findRiderWallet,
-  freezeRiderWallet,
-  unfreezeRiderWallet,
-  type RiderWalletRow as WalletRow,
+  adjustWallet,
+  findWallet,
+  freezeWallet,
+  unfreezeWallet,
+  type WalletRow,
 } from "../../lib/blink-cash-staff-actions";
 import { supabaseAdmin } from "../../lib/supabase";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
@@ -18,6 +18,7 @@ import {
   FreezeResponse,
   ReasonBody,
   UserIdParam,
+  WalletRoleQuery,
   WalletEntriesQuery,
   WalletsQuery,
 } from "../../validators/blink-cash-admin";
@@ -32,6 +33,7 @@ function toSummary(w: WalletRow, user: UserLite | undefined, lastActivity: strin
   const held = Number(w.held);
   return {
     user_id: w.user_id,
+    role: w.role,
     name: nameOf(user),
     phone: user?.phone_number ?? null,
     email: user?.email ?? null,
@@ -46,7 +48,7 @@ function toSummary(w: WalletRow, user: UserLite | undefined, lastActivity: strin
   };
 }
 
-const WALLET_COLS = "id, user_id, balance, held, status, frozen_reason, frozen_at, backfilled_at";
+const WALLET_COLS = "id, user_id, role, balance, held, status, frozen_reason, frozen_at, backfilled_at";
 
 async function lastActivity(walletId: string): Promise<string | null> {
   const { data } = await supabaseAdmin
@@ -58,8 +60,6 @@ async function lastActivity(walletId: string): Promise<string | null> {
     .maybeSingle();
   return data?.created_at ?? null;
 }
-
-const findWallet = findRiderWallet;
 
 // ─── List ────────────────────────────────────────────────────────────
 app.openapi(
@@ -74,9 +74,10 @@ app.openapi(
     responses: { 200: json(AdminWalletsResponse), 401: errorResponses[401], 403: errorResponses[403] },
   }),
   async (c) => {
-    const { q, status, page } = c.req.valid("query");
+    const { q, status, page, role } = c.req.valid("query");
 
-    let query = supabaseAdmin.from("blink_wallets").select(WALLET_COLS, { count: "exact" }).eq("role", "rider");
+    // No role = rider wallets only (the list the deployed dashboard expects); "customer" lists the customer wallets.
+    let query = supabaseAdmin.from("blink_wallets").select(WALLET_COLS, { count: "exact" }).eq("role", role ?? "rider");
     if (status) query = query.eq("status", status);
 
     const term = q ? searchTerm(q) : "";
@@ -133,8 +134,8 @@ app.openapi(
   }),
   async (c) => {
     const { user_id } = c.req.valid("param");
-    const { page } = c.req.valid("query");
-    const wallet = await findWallet(user_id);
+    const { page, role } = c.req.valid("query");
+    const wallet = await findWallet(user_id, role ?? "rider");
     if (!wallet) return c.json({ error: "Wallet not found" }, 404);
 
     const [{ data: entries, count, error }, users] = await Promise.all([
@@ -171,7 +172,7 @@ app.openapi(
     tags: TAG,
     security: bearer,
     middleware: [staff] as const,
-    request: { params: UserIdParam, body: { ...json(AdjustWalletBody), required: true } },
+    request: { params: UserIdParam, query: WalletRoleQuery, body: { ...json(AdjustWalletBody), required: true } },
     responses: {
       200: json(AdjustWalletResponse),
       400: errorResponses[400],
@@ -185,7 +186,8 @@ app.openapi(
     const actor = c.get("user");
     const { user_id } = c.req.valid("param");
     const { amount, reason } = c.req.valid("json");
-    const r = await adjustRiderWallet({ actorId: actor.id, staffRole: actor.staff_role, userId: user_id, amount, reason });
+    const { role } = c.req.valid("query");
+    const r = await adjustWallet({ actorId: actor.id, staffRole: actor.staff_role, userId: user_id, amount, reason, role: role ?? "rider" });
     if (r.ok) return c.json({ ok: true as const, balance: r.balance, entry_id: r.entry_id }, 200);
     const { status, body } = r;
     return status === 403 ? c.json(body, 403) : status === 409 ? c.json(body, 409) : status === 404 ? c.json(body, 404) : c.json(body, 400);
@@ -201,7 +203,7 @@ app.openapi(
     tags: TAG,
     security: bearer,
     middleware: [staff] as const,
-    request: { params: UserIdParam, body: { ...json(ReasonBody), required: true } },
+    request: { params: UserIdParam, query: WalletRoleQuery, body: { ...json(ReasonBody), required: true } },
     responses: {
       200: json(FreezeResponse),
       400: errorResponses[400],
@@ -213,7 +215,8 @@ app.openapi(
   async (c) => {
     const { user_id } = c.req.valid("param");
     const { reason } = c.req.valid("json");
-    const r = await freezeRiderWallet(c.get("user").id, user_id, reason);
+    const { role } = c.req.valid("query");
+    const r = await freezeWallet(c.get("user").id, user_id, reason, role ?? "rider");
     if (!r.ok) return c.json(r.body, 404);
     return c.json({ ok: true as const, status: "frozen" as const }, 200);
   }
@@ -227,12 +230,13 @@ app.openapi(
     tags: TAG,
     security: bearer,
     middleware: [staff] as const,
-    request: { params: UserIdParam },
+    request: { params: UserIdParam, query: WalletRoleQuery },
     responses: { 200: json(FreezeResponse), 401: errorResponses[401], 403: errorResponses[403], 404: errorResponses[404] },
   }),
   async (c) => {
     const { user_id } = c.req.valid("param");
-    const r = await unfreezeRiderWallet(c.get("user").id, user_id);
+    const { role } = c.req.valid("query");
+    const r = await unfreezeWallet(c.get("user").id, user_id, role ?? "rider");
     if (!r.ok) return c.json(r.body, 404);
     return c.json({ ok: true as const, status: "active" as const }, 200);
   }

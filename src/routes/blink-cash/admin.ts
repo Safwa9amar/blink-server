@@ -4,7 +4,7 @@
 // riderWallet (lib/dispatch.ts) and splitFee / agent dues (lib/agent-finance.ts).
 import { computeAgentDuesBatch, fallbackRatesFor, fetchAllRows, listAgentIds, round2, splitTxFee } from "../../lib/agent-finance";
 import { bucketDaily, windowStartIso } from "../../lib/blink-cash-summary";
-import { mapLimit } from "../../lib/blink-cash-admin";
+import { mapLimit, sumWalletBalances } from "../../lib/blink-cash-admin";
 import { riderWallet } from "../../lib/dispatch";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireStaffRole } from "../../middleware/staff-roles";
@@ -105,10 +105,16 @@ app.openapi(
       listAgentIds(),
     ]);
 
-    const [ledgerCirculation, agentDues] = await Promise.all([
+    const [ledgerCirculation, agentDues, customerWallets] = await Promise.all([
       circulationFromWallets(riders.map((r) => r.user_id)),
       computeAgentDuesBatch(agentIds),
+      // Customer wallets are ledger-only: Σ blink_wallets (role customer). A failed read throws
+      // (fetchAllRows) rather than reporting a zero.
+      fetchAllRows<{ balance: number | string; held: number | string }>((from, to) =>
+        supabaseAdmin.from("blink_wallets").select("balance, held").eq("role", "customer").order("id").range(from, to) as any
+      ),
     ]);
+    const customerCirculation = sumWalletBalances(customerWallets);
 
     let circulation = ledgerCirculation;
     if (!circulation) {
@@ -161,6 +167,12 @@ app.openapi(
           available: round2(circulation.available),
           pending_withdrawals: round2(circulation.pending_withdrawals),
           wallets: circulation.wallets,
+        },
+        customer_circulation: {
+          total: round2(customerCirculation.total),
+          available: round2(customerCirculation.available),
+          pending_withdrawals: round2(customerCirculation.pending_withdrawals),
+          wallets: customerCirculation.wallets,
         },
         deposits: sum("deposit"),
         withdrawals: sum("withdrawal"),

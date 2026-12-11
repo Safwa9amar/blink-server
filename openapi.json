@@ -30415,6 +30415,29 @@
               "wallets"
             ]
           },
+          "customer_circulation": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "available": {
+                "type": "number"
+              },
+              "pending_withdrawals": {
+                "type": "number"
+              },
+              "wallets": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "total",
+              "available",
+              "pending_withdrawals",
+              "wallets"
+            ]
+          },
           "deposits": {
             "type": "object",
             "properties": {
@@ -30541,6 +30564,7 @@
           "window_days",
           "generated_at",
           "circulation",
+          "customer_circulation",
           "deposits",
           "withdrawals",
           "fees",
@@ -30955,6 +30979,13 @@
                 "user_id": {
                   "type": "string"
                 },
+                "role": {
+                  "type": "string",
+                  "enum": [
+                    "rider",
+                    "customer"
+                  ]
+                },
                 "name": {
                   "type": "string",
                   "nullable": true
@@ -31002,6 +31033,7 @@
               },
               "required": [
                 "user_id",
+                "role",
                 "name",
                 "phone",
                 "email",
@@ -31041,6 +31073,13 @@
             "properties": {
               "user_id": {
                 "type": "string"
+              },
+              "role": {
+                "type": "string",
+                "enum": [
+                  "rider",
+                  "customer"
+                ]
               },
               "name": {
                 "type": "string",
@@ -31089,6 +31128,7 @@
             },
             "required": [
               "user_id",
+              "role",
               "name",
               "phone",
               "email",
@@ -31314,12 +31354,63 @@
                 "diff"
               ]
             }
+          },
+          "customer_totals": {
+            "type": "object",
+            "properties": {
+              "circulation": {
+                "type": "number"
+              },
+              "held": {
+                "type": "number"
+              },
+              "wallets": {
+                "type": "number"
+              },
+              "drift_count": {
+                "type": "number"
+              }
+            },
+            "required": [
+              "circulation",
+              "held",
+              "wallets",
+              "drift_count"
+            ]
+          },
+          "customer_mismatches": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "user_id": {
+                  "type": "string"
+                },
+                "ledger": {
+                  "type": "number"
+                },
+                "expected": {
+                  "type": "number"
+                },
+                "diff": {
+                  "type": "number"
+                }
+              },
+              "required": [
+                "user_id",
+                "ledger",
+                "expected",
+                "diff"
+              ]
+            }
           }
         },
         "required": [
           "generated_at",
           "totals",
-          "mismatches"
+          "mismatches",
+          "customer_totals",
+          "customer_mismatches"
         ]
       },
       "MerchantWalletsAdmin": {
@@ -66365,6 +66456,18 @@
           {
             "schema": {
               "type": "string",
+              "enum": [
+                "rider",
+                "customer"
+              ]
+            },
+            "required": false,
+            "name": "role",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
               "maxLength": 80
             },
             "required": false,
@@ -66451,6 +66554,18 @@
           },
           {
             "schema": {
+              "type": "string",
+              "enum": [
+                "rider",
+                "customer"
+              ]
+            },
+            "required": false,
+            "name": "role",
+            "in": "query"
+          },
+          {
+            "schema": {
               "type": "integer",
               "minimum": 1,
               "default": 1
@@ -66524,6 +66639,18 @@
             "required": true,
             "name": "user_id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "rider",
+                "customer"
+              ]
+            },
+            "required": false,
+            "name": "role",
+            "in": "query"
           }
         ],
         "requestBody": {
@@ -66621,6 +66748,18 @@
             "required": true,
             "name": "user_id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "rider",
+                "customer"
+              ]
+            },
+            "required": false,
+            "name": "role",
+            "in": "query"
           }
         ],
         "requestBody": {
@@ -66708,6 +66847,18 @@
             "required": true,
             "name": "user_id",
             "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "rider",
+                "customer"
+              ]
+            },
+            "required": false,
+            "name": "role",
+            "in": "query"
           }
         ],
         "responses": {

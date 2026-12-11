@@ -5,12 +5,14 @@ import {
   extraEntriesTotal,
   mapLimit,
   mapWalletError,
+  reconcileLedgerOnly,
   reconcileWallet,
   reconciliationTotals,
+  sumWalletBalances,
 } from "./blink-cash-admin";
 import { adjustmentCopy, duesPaymentCopy, txnEventCopy } from "./blink-cash-copy";
 import { buildAuditRow } from "./finance-audit";
-import { AdjustWalletBody, offerRuleIssues, settingsRuleIssues, UpdateBlinkCashSettingsBody } from "../validators/blink-cash-admin";
+import { AdjustWalletBody, offerRuleIssues, WalletEntriesQuery, WalletRoleQuery, WalletsQuery, settingsRuleIssues, UpdateBlinkCashSettingsBody } from "../validators/blink-cash-admin";
 
 describe("reconciliation", () => {
   it("expects derived total + adjustments + bonuses", () => {
@@ -51,6 +53,38 @@ describe("reconciliation", () => {
     );
   });
 
+});
+
+describe("customer wallets (ledger-only)", () => {
+  it("reconciles the balance against the sum of every entry, with no derived formula or extras", () => {
+    assert.deepEqual(reconcileLedgerOnly({ ledgerBalance: 1500, entriesTotal: 1500 }), { ledger: 1500, expected: 1500, diff: 0, drift: false });
+    const r = reconcileLedgerOnly({ ledgerBalance: 1500, entriesTotal: 1400 });
+    assert.equal(r.drift, true);
+    assert.equal(r.diff, 100);
+    // tolerance matches the rider wallets
+    assert.equal(reconcileLedgerOnly({ ledgerBalance: 100.01, entriesTotal: 100 }).drift, false);
+  });
+
+  it("sums balance, available (balance - held), held and non-zero wallets", () => {
+    assert.deepEqual(
+      sumWalletBalances([
+        { balance: "1000", held: "200" },
+        { balance: 0, held: 0 },
+        { balance: 500.5, held: 0 },
+      ]),
+      { total: 1500.5, available: 1300.5, pending_withdrawals: 200, wallets: 2 }
+    );
+    assert.deepEqual(sumWalletBalances([]), { total: 0, available: 0, pending_withdrawals: 0, wallets: 0 });
+  });
+
+  it("the wallet role param is optional (old dashboard), rider or customer only", () => {
+    assert.equal(WalletRoleQuery.parse({}).role, undefined);
+    assert.equal(WalletRoleQuery.parse({ role: "customer" }).role, "customer");
+    assert.equal(WalletsQuery.parse({ role: "rider" }).role, "rider");
+    assert.equal(WalletEntriesQuery.parse({ role: "customer" }).role, "customer");
+    assert.equal(WalletsQuery.safeParse({ role: "merchant" }).success, false);
+    assert.equal(WalletRoleQuery.safeParse({ role: "agent" }).success, false);
+  });
 });
 
 describe("checkAdjust", () => {

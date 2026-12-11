@@ -7,6 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { AGENT_DUES_HREF } from "./agent-dues-reminder";
 import { checkAdjust, round2 } from "./blink-cash-admin";
+import type { WalletRole } from "./blink-cash-role";
 import { adjustmentCopy, duesPaymentCopy, freezeCopy, txnEventCopy, type TxnEvent } from "./blink-cash-copy";
 import { recordFinanceAudit } from "./finance-audit";
 import { BLINK_CASH_HREF } from "./merchant-dues";
@@ -127,11 +128,16 @@ export async function reverseTxn(actorId: string, id: string, reason: string): P
   return { ok: true, transaction: await fresh(id, txn) };
 }
 
-// ─── Rider wallets ───────────────────────────────────────────────────
+// ─── Wallets (rider + customer) ──────────────────────────────────────
+// A wallet is identified by (user_id, role): an account that is both a rider and a customer has
+// two. Every function takes the role explicitly and defaults to "rider" only when a caller does
+// not pass one (the deployed dashboard and the rider-named MCP tools); a customer wallet is never
+// reached through the rider default because findWallet filters on the role.
 
 export type RiderWalletRow = {
   id: string;
   user_id: string;
+  role: WalletRole;
   balance: number | string;
   held: number | string;
   status: "active" | "frozen";
@@ -139,14 +145,20 @@ export type RiderWalletRow = {
   frozen_at: string | null;
   backfilled_at: string | null;
 };
-const WALLET_COLS = "id, user_id, balance, held, status, frozen_reason, frozen_at, backfilled_at";
+export type WalletRow = RiderWalletRow;
+const WALLET_COLS = "id, user_id, role, balance, held, status, frozen_reason, frozen_at, backfilled_at";
 const DEFAULT_ADJUST_LIMIT = 50000;
 
-export async function findRiderWallet(userId: string): Promise<RiderWalletRow | null> {
-  const { data, error } = await supabaseAdmin.from("blink_wallets").select(WALLET_COLS).eq("user_id", userId).eq("role", "rider").maybeSingle();
+const WALLET_HREF: Record<WalletRole, string> = { rider: RIDER_BLINK_CASH_HREF, customer: CUSTOMER_BLINK_CASH_HREF };
+const OWNER_LABEL: Record<WalletRole, string> = { rider: "Rider", customer: "Customer" };
+
+export async function findWallet(userId: string, role: WalletRole = "rider"): Promise<WalletRow | null> {
+  const { data, error } = await supabaseAdmin.from("blink_wallets").select(WALLET_COLS).eq("user_id", userId).eq("role", role).maybeSingle();
   if (error) throw new Error(`[blink-cash-admin] wallet read failed: ${error.message}`);
-  return (data ?? null) as RiderWalletRow | null;
+  return (data ?? null) as WalletRow | null;
 }
+
+export const findRiderWallet = (userId: string) => findWallet(userId, "rider");
 
 export async function adjustLimit(): Promise<number> {
   const { data } = await supabaseAdmin.from("blink_cash_settings").select("adjust_limit_finance_admin").eq("id", true).maybeSingle();
@@ -156,6 +168,13 @@ export async function adjustLimit(): Promise<number> {
 
 export async function riderExists(userId: string): Promise<boolean> {
   const { data } = await supabaseAdmin.from("rider_profiles").select("user_id").eq("user_id", userId).maybeSingle();
+  return !!data;
+}
+
+/** The owner of a (user, role) wallet exists: a rider profile for the rider wallet, a user account for the customer one. */
+export async function walletOwnerExists(userId: string, role: WalletRole): Promise<boolean> {
+  if (role === "rider") return riderExists(userId);
+  const { data } = await supabaseAdmin.from("users").select("id").eq("id", userId).maybeSingle();
   return !!data;
 }
 
@@ -173,16 +192,18 @@ export function adjustRefusal(
   return fail(decision.status, error, decision.code) as Fail<400 | 403 | 409>;
 }
 
-export async function adjustRiderWallet(opts: {
+export async function adjustWallet(opts: {
   actorId: string;
   staffRole: string | null | undefined;
   userId: string;
   amount: number;
   reason: string;
+  role?: WalletRole;
 }): Promise<{ ok: true; balance: number; entry_id: string | null } | Fail<400 | 403 | 404 | 409>> {
   const { actorId, userId, amount, reason } = opts;
-  const wallet = await findRiderWallet(userId);
-  if (!(await riderExists(userId)) && !wallet) return fail(404, "Rider not found");
+  const role = opts.role ?? "rider";
+  const wallet = await findWallet(userId, role);
+  if (!wallet && !(await walletOwnerExists(userId, role))) return fail(404, `${OWNER_LABEL[role]} not found`);
 
   const decision = checkAdjust({ staffRole: opts.staffRole, amount, limit: await adjustLimit(), balance: Number(wallet?.balance ?? 0) });
   const refusal = adjustRefusal(decision);
@@ -191,7 +212,7 @@ export async function adjustRiderWallet(opts: {
   const idem = `adjust:${randomUUID()}`;
   const r = await callRpc<{ id?: string; balance_after?: number | string } | null>("blink_wallet_post", {
     p_user: userId,
-    p_role: "rider",
+    p_role: role,
     p_amount: round2(amount),
     p_kind: "adjustment",
     p_idem: idem,
@@ -211,42 +232,46 @@ export async function adjustRiderWallet(opts: {
     targetId: userId,
     amount: round2(amount),
     reason,
-    details: { entry_id: entry?.id ?? null, idempotency_key: idem, balance_after: balance, staff_role: opts.staffRole },
+    details: { entry_id: entry?.id ?? null, idempotency_key: idem, balance_after: balance, staff_role: opts.staffRole, wallet_role: role },
   });
   await notifyUser({
     userId,
-    role: "rider",
+    role,
     copy: adjustmentCopy(amount),
-    href: RIDER_BLINK_CASH_HREF,
+    href: WALLET_HREF[role],
     payload: { kind: "wallet_adjustment" },
     createdBy: actorId,
   });
   return { ok: true, balance, entry_id: entry?.id ?? null };
 }
 
-export async function freezeRiderWallet(actorId: string, userId: string, reason: string): Promise<{ ok: true } | Fail<404>> {
-  if (!(await riderExists(userId)) && !(await findRiderWallet(userId))) return fail(404, "Rider not found");
-  // Upsert: a rider who never transacted still gets a (frozen) wallet.
+export const adjustRiderWallet = (opts: Omit<Parameters<typeof adjustWallet>[0], "role">) => adjustWallet({ ...opts, role: "rider" });
+
+export async function freezeWallet(actorId: string, userId: string, reason: string, role: WalletRole = "rider"): Promise<{ ok: true } | Fail<404>> {
+  if (!(await walletOwnerExists(userId, role)) && !(await findWallet(userId, role))) return fail(404, `${OWNER_LABEL[role]} not found`);
+  // Upsert: an owner who never transacted still gets a (frozen) wallet.
   const { error } = await supabaseAdmin.from("blink_wallets").upsert(
-    { user_id: userId, role: "rider", status: "frozen", frozen_reason: reason, frozen_by: actorId, frozen_at: new Date().toISOString() },
+    { user_id: userId, role, status: "frozen", frozen_reason: reason, frozen_by: actorId, frozen_at: new Date().toISOString() },
     { onConflict: "user_id,role" }
   );
   if (error) throw new Error(`[blink-cash-admin] freeze failed: ${error.message}`);
 
-  await recordFinanceAudit({ actorId, action: "wallet.freeze", targetType: "wallet", targetId: userId, reason });
+  await recordFinanceAudit({ actorId, action: "wallet.freeze", targetType: "wallet", targetId: userId, reason, details: { wallet_role: role } });
   await notifyUser({
     userId,
-    role: "rider",
+    role,
     copy: freezeCopy(true),
-    href: RIDER_BLINK_CASH_HREF,
+    href: WALLET_HREF[role],
     payload: { kind: "wallet_frozen" },
     createdBy: actorId,
   });
   return { ok: true };
 }
 
-export async function unfreezeRiderWallet(actorId: string, userId: string): Promise<{ ok: true } | Fail<404>> {
-  const wallet = await findRiderWallet(userId);
+export const freezeRiderWallet = (actorId: string, userId: string, reason: string) => freezeWallet(actorId, userId, reason, "rider");
+
+export async function unfreezeWallet(actorId: string, userId: string, role: WalletRole = "rider"): Promise<{ ok: true } | Fail<404>> {
+  const wallet = await findWallet(userId, role);
   if (!wallet) return fail(404, "Wallet not found");
   const { error } = await supabaseAdmin
     .from("blink_wallets")
@@ -259,20 +284,22 @@ export async function unfreezeRiderWallet(actorId: string, userId: string): Prom
     action: "wallet.unfreeze",
     targetType: "wallet",
     targetId: userId,
-    details: { was_frozen: wallet.status === "frozen", frozen_reason: wallet.frozen_reason },
+    details: { was_frozen: wallet.status === "frozen", frozen_reason: wallet.frozen_reason, wallet_role: role },
   });
   if (wallet.status === "frozen") {
     await notifyUser({
       userId,
-      role: "rider",
+      role,
       copy: freezeCopy(false),
-      href: RIDER_BLINK_CASH_HREF,
+      href: WALLET_HREF[role],
       payload: { kind: "wallet_unfrozen" },
       createdBy: actorId,
     });
   }
   return { ok: true };
 }
+
+export const unfreezeRiderWallet = (actorId: string, userId: string) => unfreezeWallet(actorId, userId, "rider");
 
 // ─── Offers ──────────────────────────────────────────────────────────
 

@@ -120,6 +120,30 @@ export function mapWalletError(
   return { status: code === "not_found" ? 404 : 409, body: { error: MESSAGES[code], code } };
 }
 
+export type WalletBalances = { total: number; available: number; pending_withdrawals: number; wallets: number };
+
+/** Σ of ledger wallet rows: total, available (balance − held), held, and how many have a non-zero balance. */
+export function sumWalletBalances(rows: readonly { balance: number | string; held: number | string }[]): WalletBalances {
+  const out: WalletBalances = { total: 0, available: 0, pending_withdrawals: 0, wallets: 0 };
+  for (const w of rows) {
+    const balance = Number(w.balance);
+    const held = Number(w.held);
+    out.total += balance;
+    out.available += balance - held;
+    out.pending_withdrawals += held;
+    if (balance !== 0) out.wallets++;
+  }
+  return out;
+}
+
+/**
+ * A ledger-only wallet (customer): there is no derived path, so the only check is that the stored
+ * balance equals the sum of its entries (every entry, whatever its kind).
+ */
+export function reconcileLedgerOnly(input: { ledgerBalance: number; entriesTotal: number }): WalletReconciliation {
+  return reconcileWallet({ ledgerBalance: input.ledgerBalance, derivedTotal: input.entriesTotal, extras: 0 });
+}
+
 /** Run `fn` over `items`, at most `limit` at a time. */
 export async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
   const out: R[] = new Array(items.length);
