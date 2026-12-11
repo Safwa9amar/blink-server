@@ -203,3 +203,34 @@ test("parsePageContext: an unknown field kind is skipped, the rest of the page i
   });
   assert.deepEqual(p3?.fields.map((f) => f.id), ["f2"]);
 });
+
+test("language tabs: one call fills each language in order, repeating field ids", () => {
+  const news = parsePageContext({
+    path: "/news/compose",
+    fields: [
+      { id: "f1", label: "Content language", kind: "choice", options: ["English", "Français", "العربية"], value: "English", switches: true },
+      { id: "f2", label: "Title", kind: "text" },
+      { id: "f3", label: "Body text", kind: "richtext" },
+    ],
+  })!;
+  assert.ok(pageBlock(news).includes("VIEW SWITCH"));
+  assert.ok(buildSystemPrompt({ staffName: "S", staffRole: "commerce_admin", pageAware: true }).includes("VIEW SWITCH"));
+  const entries = [
+    { id: "f1", value: "English" },
+    { id: "f2", value: "Free delivery" },
+    { id: "f3", value: "<p>All weekend.</p>" },
+    { id: "f1", value: "français" },
+    { id: "f2", value: "Livraison gratuite" },
+    { id: "f3", value: "<p>Tout le week-end.</p>" },
+    { id: "f1", value: "العربية" },
+    { id: "f2", value: "توصيل مجاني" },
+    { id: "f3", value: "<p>طوال عطلة نهاية الأسبوع.</p>" },
+  ];
+  const r = runPageTool(news, call(FILL_TOOL, { fields: entries }), { navigated: false });
+  assert.ok(r.ok && r.action?.kind === "fill");
+  if (r.action?.kind !== "fill") return;
+  assert.equal(r.action.fields.length, 9, "nothing is merged away");
+  assert.deepEqual(r.action.fields.map((f) => f.id), ["f1", "f2", "f3", "f1", "f2", "f3", "f1", "f2", "f3"]);
+  assert.equal(r.action.fields[3].value, "Français", "option matched to its exact spelling");
+  assert.equal(r.action.fields[7].value, "توصيل مجاني");
+});
