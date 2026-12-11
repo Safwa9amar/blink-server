@@ -136,13 +136,21 @@ export const OfferIdParam = z.object({
 
 // ─── Wallets ─────────────────────────────────────────────────────────
 
+const walletRole = z.enum(["rider", "customer"]);
+
+/** Which wallet of the user: omitted = the rider wallet (what the deployed dashboard assumes). */
+export const WalletRoleQuery = z.object({
+  role: walletRole.optional().openapi({ param: { name: "role", in: "query" } }),
+});
+
 export const WalletsQuery = z.object({
+  role: walletRole.optional().openapi({ param: { name: "role", in: "query" } }),
   q: z.string().trim().max(80).optional().openapi({ param: { name: "q", in: "query" } }),
   status: z.enum(["active", "frozen"]).optional().openapi({ param: { name: "status", in: "query" } }),
   page: page("page"),
 });
 
-export const WalletEntriesQuery = z.object({ page: page("page") });
+export const WalletEntriesQuery = z.object({ role: walletRole.optional().openapi({ param: { name: "role", in: "query" } }), page: page("page") });
 
 export const UserIdParam = z.object({
   user_id: z.string().uuid().openapi({ param: { name: "user_id", in: "path" } }),
@@ -150,6 +158,7 @@ export const UserIdParam = z.object({
 
 const WalletSummary = z.object({
   user_id: z.string(),
+  role: walletRole,
   name: z.string().nullable(),
   phone: z.string().nullable(),
   email: z.string().nullable(),
@@ -222,6 +231,10 @@ export const ReconciliationResponse = z
     generated_at: z.string(),
     totals: z.object({ circulation: z.number(), held: z.number(), wallets: z.number(), drift_count: z.number() }),
     mismatches: z.array(z.object({ user_id: z.string(), ledger: z.number(), expected: z.number(), diff: z.number() })),
+    // Customer wallets (ledger-only): the balance against the sum of its entries. `totals` /
+    // `mismatches` above stay the rider wallets.
+    customer_totals: z.object({ circulation: z.number(), held: z.number(), wallets: z.number(), drift_count: z.number() }),
+    customer_mismatches: z.array(z.object({ user_id: z.string(), ledger: z.number(), expected: z.number(), diff: z.number() })),
   })
   .openapi("AdminBlinkCashReconciliation");
 

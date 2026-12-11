@@ -21,7 +21,19 @@ export const AdminBlinkCashSummaryResponse = z
       /** Riders whose wallet total is not 0. */
       wallets: z.number(),
     }),
-    /** Completed in the window. */
+    /**
+     * Σ customer wallets (separate from the rider wallets above, which keep their meaning):
+     * ledger balances straight from blink_wallets (role customer). Total money held in Blink
+     * Cash wallets = circulation + customer_circulation.
+     */
+    customer_circulation: z.object({
+      total: z.number(),
+      available: z.number(),
+      pending_withdrawals: z.number(),
+      /** Customers whose wallet balance is not 0. */
+      wallets: z.number(),
+    }),
+    /** Completed in the window (both wallets: a transaction carries wallet_role). */
     deposits: count,
     withdrawals: count,
     /** splitFee over completed agent operations in the window. */

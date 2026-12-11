@@ -6,6 +6,7 @@ import { fetchAllRows } from "./agent-finance";
 import {
   extraEntriesTotal,
   mapLimit,
+  reconcileLedgerOnly,
   reconcileWallet,
   reconciliationTotals,
   type LedgerEntryLite,
@@ -64,7 +65,15 @@ export type ReconciliationRow = {
   diff: number;
 };
 
-export type ReconciliationReport = { generated_at: string; totals: ReconciliationTotals; mismatches: ReconciliationRow[] };
+export type ReconciliationReport = {
+  generated_at: string;
+  /** Rider wallets (ledger vs the derived formula). */
+  totals: ReconciliationTotals;
+  mismatches: ReconciliationRow[];
+  /** Customer wallets (ledger-only: balance vs Σ entries), kept apart so the rider fields keep their meaning. */
+  customer_totals: ReconciliationTotals;
+  customer_mismatches: ReconciliationRow[];
+};
 
 /** Per backfilled wallet: ledger balance vs derived total + staff / bonus entries. */
 export async function reconcileWallets(derived: DerivedWallet): Promise<ReconciliationReport> {
@@ -95,8 +104,25 @@ export async function reconcileWallets(derived: DerivedWallet): Promise<Reconcil
     return { w, rec };
   });
 
+  const customerWallets = await fetchAllRows<WalletRow>((from, to) =>
+    supabaseAdmin.from("blink_wallets").select("id, user_id, balance, held, backfilled_at").eq("role", "customer").order("id").range(from, to) as any
+  );
+  const customerRows = await mapLimit(customerWallets, CONCURRENCY, async (w) => {
+    const entries = await fetchAllRows<{ amount: number | string }>((from, to) =>
+      supabaseAdmin.from("blink_wallet_entries").select("amount").eq("wallet_id", w.id).order("created_at").order("id").range(from, to) as any
+    );
+    const entriesTotal = entries.reduce((a, e) => a + Number(e.amount), 0);
+    return { w, rec: reconcileLedgerOnly({ ledgerBalance: Number(w.balance), entriesTotal }) };
+  });
+
   return {
     generated_at: new Date().toISOString(),
+    customer_totals: reconciliationTotals(
+      customerRows.map(({ w, rec }) => ({ balance: Number(w.balance), held: Number(w.held), drift: rec.drift }))
+    ),
+    customer_mismatches: customerRows
+      .filter(({ rec }) => rec.drift)
+      .map(({ w, rec }) => ({ user_id: w.user_id, ledger: rec.ledger, expected: rec.expected, diff: rec.diff })),
     totals: reconciliationTotals(rows.map(({ w, rec }) => ({ balance: Number(w.balance), held: Number(w.held), drift: rec.drift }))),
     mismatches: rows
       .filter(({ rec }) => rec.drift)
