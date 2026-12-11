@@ -6,6 +6,11 @@ import { rowSchema } from "../openapi";
 
 export const listPromotionsSchema = z.object({
   kind: z.enum(["promo", "deal"]).optional(),
+  sort: z
+    .enum(["top"])
+    .optional()
+    .openapi({ description: "`top`: the most used first (home Top deals). Default: staff order." }),
+  limit: z.coerce.number().int().min(1).max(50).optional().openapi({ description: "Keep the first N" }),
 });
 
 export const redeemCouponSchema = z

@@ -2,14 +2,17 @@ import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { orderStatus, userRole } from "../db/schema/enums";
 import {
+  addableRoles,
   APP_ROLES,
   canActivate,
+  canAddRole,
   canLeaveRole,
   deletionScope,
   FINAL_ORDER_STATUSES,
   grantRole,
   initialGrantedRoles,
   leavesRider,
+  needsBusinessPhone,
   normalizeGranted,
   roleConflictMessage,
   rolesToClear,
@@ -137,15 +140,46 @@ describe("signUpConflict", () => {
 });
 
 describe("usableRoles", () => {
-  it("a customer sign-up uses every granted role", () => {
+  it("is every role held, whatever the sign-up role", () => {
     assert.deepEqual(usableRoles("customer", ["customer", "rider", "agent"]), ["customer", "rider", "agent"]);
-  });
-  it("a partner sign-up hides the granted customer", () => {
-    assert.deepEqual(usableRoles("agent", ["customer", "agent"]), ["agent"]);
-    assert.deepEqual(usableRoles("rider", ["customer", "rider"], "customer"), ["rider"]);
-  });
-  it("an unknown sign-up role counts as a customer sign-up", () => {
+    assert.deepEqual(usableRoles("agent", ["customer", "agent"]), ["customer", "agent"]);
+    assert.deepEqual(usableRoles("rider", ["rider"], "customer"), ["customer", "rider"]);
     assert.deepEqual(usableRoles(null, ["customer", "merchant"]), ["customer", "merchant"]);
+  });
+});
+
+describe("canAddRole", () => {
+  it("lets a customer sign-up add every partner role", () => {
+    for (const role of ["rider", "merchant", "agent"]) assert.equal(canAddRole("customer", role), true);
+    assert.equal(canAddRole(null, "rider"), true);
+  });
+  it("lets an agent or a rider add merchant, never each other", () => {
+    assert.deepEqual(addableRoles("agent"), ["merchant"]);
+    assert.deepEqual(addableRoles("rider"), ["merchant"]);
+    assert.equal(canAddRole("agent", "rider"), false);
+    assert.equal(canAddRole("rider", "agent"), false);
+  });
+  it("lets a merchant add agent, never rider", () => {
+    assert.equal(canAddRole("merchant", "agent"), true);
+    assert.equal(canAddRole("merchant", "rider"), false);
+  });
+  it("never adds customer or an unknown role", () => {
+    assert.equal(canAddRole("rider", "customer"), false);
+    assert.equal(canAddRole("customer", "super_admin"), false);
+  });
+});
+
+describe("needsBusinessPhone", () => {
+  it("always for merchant", () => {
+    assert.equal(needsBusinessPhone("merchant", ["customer"]), true);
+    assert.equal(needsBusinessPhone("merchant", ["customer", "agent"]), true);
+  });
+  it("for agent only on an account that is already a merchant", () => {
+    assert.equal(needsBusinessPhone("agent", ["customer", "merchant"]), true);
+    assert.equal(needsBusinessPhone("agent", ["customer", "rider"]), false);
+  });
+  it("never for rider", () => {
+    assert.equal(needsBusinessPhone("rider", ["customer", "merchant"]), false);
   });
 });
 
