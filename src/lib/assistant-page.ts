@@ -12,12 +12,14 @@
 import { z } from "zod";
 import type OpenAI from "openai";
 
-export const FIELD_KINDS = ["text", "textarea", "number", "date", "datetime", "time", "select", "choice", "checkbox", "switch"] as const;
+export const FIELD_KINDS = ["text", "textarea", "number", "date", "datetime", "time", "select", "choice", "checkbox", "switch", "richtext"] as const;
 export type PageFieldKind = (typeof FIELD_KINDS)[number];
 
 export const MAX_PAGE_FIELDS = 80;
 export const MAX_PAGE_TEXT = 3000;
 export const MAX_FILL_VALUE = 2000;
+/** A rich text body (news post, help article) is a whole document. */
+export const MAX_RICHTEXT_VALUE = 12_000;
 
 const cut = (max: number) => z.string().transform((s) => s.slice(0, max));
 
@@ -40,7 +42,9 @@ const pageSchema = z.object({
   path: z.string().regex(/^\/\S{0,300}$/),
   title: cut(200).optional(),
   text: cut(MAX_PAGE_TEXT).optional(),
-  fields: z.array(fieldSchema).max(MAX_PAGE_FIELDS).optional(),
+  // Checked one by one below: a field this server doesn't know (a newer dashboard)
+  // is skipped instead of losing the whole page.
+  fields: z.array(z.unknown()).max(MAX_PAGE_FIELDS * 2).optional(),
   nav: z.array(navSchema).max(120).optional(),
 });
 
@@ -58,7 +62,13 @@ export function parsePageContext(raw: unknown): PageContext | null {
   const r = pageSchema.safeParse(raw);
   if (!r.success) return null;
   const seen = new Set<string>();
-  const fields = (r.data.fields ?? []).filter((f) => !seen.has(f.id) && !!seen.add(f.id));
+  const fields = (r.data.fields ?? [])
+    .flatMap((f) => {
+      const one = fieldSchema.safeParse(f);
+      return one.success ? [one.data] : [];
+    })
+    .filter((f) => !seen.has(f.id) && !!seen.add(f.id))
+    .slice(0, MAX_PAGE_FIELDS);
   return { path: r.data.path, title: r.data.title ?? "", text: r.data.text ?? "", fields, nav: r.data.nav ?? [] };
 }
 
@@ -134,7 +144,7 @@ export function buildPageTools(): OpenAI.Chat.ChatCompletionTool[] {
                   value: {
                     type: "string",
                     description:
-                      'The new value as text. select/choice: one of the listed options. checkbox/switch: "true" or "false". number: digits only. date: YYYY-MM-DD. datetime: YYYY-MM-DDTHH:mm. time: HH:mm.',
+                      'The new value as text. select/choice: one of the listed options. checkbox/switch: "true" or "false". number: digits only. date: YYYY-MM-DD. datetime: YYYY-MM-DDTHH:mm. time: HH:mm. richtext: the whole body as simple HTML (p, h2, h3, ul, ol, li, strong, em, blockquote, a href); it replaces what is there.',
                   },
                 },
                 required: ["id", "value"],
@@ -186,9 +196,27 @@ const norm = (s: string) => s.trim().toLowerCase();
 const TRUE = new Set(["true", "yes", "on", "1", "checked"]);
 const FALSE = new Set(["false", "no", "off", "0", "unchecked"]);
 
+/**
+ * Rich text the assistant writes may hold text formatting and links only: no
+ * images (a remote image loads from wherever the model points), scripts,
+ * styles, frames or inline handlers. The editor's own schema drops the rest.
+ */
+export function stripUnsafeHtml(html: string): string {
+  return html
+    .replace(/<(script|style|iframe|object|embed|svg)\b[\s\S]*?<\/\1\s*>/gi, "")
+    .replace(/<\/?(script|style|iframe|object|embed|svg|img|video|audio|source|link|meta|form|input|button)\b[^>]*>/gi, "")
+    .replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+    .replace(/(href|src)\s*=\s*(["']?)\s*(javascript|data|vbscript):[^"'\s>]*\2/gi, "");
+}
+
 /** Checks one value against its field; returns the value to type, or why it was refused. */
 export function coerceFieldValue(field: PageField, raw: string): { value: string } | { error: string } {
   const v = raw.trim();
+  if (field.kind === "richtext") {
+    if (raw.length > MAX_RICHTEXT_VALUE) return { error: `Too long (max ${MAX_RICHTEXT_VALUE} characters).` };
+    const html = stripUnsafeHtml(raw).trim();
+    return html ? { value: html } : { error: "Empty after removing unsupported content (images, scripts)." };
+  }
   if (raw.length > MAX_FILL_VALUE) return { error: `Too long (max ${MAX_FILL_VALUE} characters).` };
   switch (field.kind) {
     case "select":

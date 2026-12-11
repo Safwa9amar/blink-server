@@ -43,7 +43,7 @@ test("parsePageContext: accepts a snapshot, cuts long text, drops malformed ones
   assert.equal(page.fields.length, 5);
   assert.equal(parsePageContext(undefined), null);
   assert.equal(parsePageContext({ path: "promotions" }), null, "path must start with /");
-  assert.equal(parsePageContext({ path: "/x", fields: [{ id: "title", label: "T", kind: "text" }] }), null, "ids are f<n>");
+  assert.equal(parsePageContext({ path: "/x", fields: [{ id: "title", label: "T", kind: "text" }] })?.fields.length, 0, "ids are f<n>");
   const long = parsePageContext({ path: "/x", text: "a".repeat(9000) });
   assert.equal(long?.text.length, 3000);
   const dup = parsePageContext({ path: "/x", fields: [RAW.fields[1], RAW.fields[1]] });
@@ -178,4 +178,28 @@ test("runAssistantTurn: without a page there are no page tools and the message i
   assert.equal(calls[0].messages.at(-1)!.content, "hello");
   assert.equal(calls[0].tools, undefined);
   assert.ok(!calls[0].messages[0].content.includes("current_page"));
+});
+
+test("richtext: a whole HTML body is allowed, without images, scripts or handlers", () => {
+  const p2 = parsePageContext({ path: "/news/compose", fields: [{ id: "f1", label: "Body", kind: "richtext", value: "Old text" }] })!;
+  assert.equal(p2.fields[0].kind, "richtext");
+  const body = `<h2>Ramadan</h2><p onclick="x()">Free <strong>delivery</strong> <a href="javascript:alert(1)">here</a> <a href="https://blink.dz">site</a></p><img src="https://evil.example/p.png"><script>alert(1)</script>`;
+  const r = coerceFieldValue(p2.fields[0], body);
+  assert.ok("value" in r);
+  const v = (r as { value: string }).value;
+  assert.ok(v.includes("<h2>Ramadan</h2>") && v.includes("<strong>delivery</strong>") && v.includes('href="https://blink.dz"'));
+  for (const bad of ["<img", "<script", "onclick", "javascript:", "alert(1)</script>"]) assert.ok(!v.includes(bad), bad);
+  assert.ok("value" in coerceFieldValue(p2.fields[0], "x".repeat(5000)), "longer than a plain field may be");
+  assert.ok("error" in coerceFieldValue(p2.fields[0], "x".repeat(13000)));
+  assert.ok("error" in coerceFieldValue(p2.fields[0], '<img src="x">'));
+  const filled = runPageTool(p2, call(FILL_TOOL, { fields: [{ id: "f1", value: "<p>Hello</p>" }] }), { navigated: false });
+  assert.deepEqual(filled.action, { id: "c1", kind: "fill", fields: [{ id: "f1", value: "<p>Hello</p>" }] });
+});
+
+test("parsePageContext: an unknown field kind is skipped, the rest of the page is kept", () => {
+  const p3 = parsePageContext({
+    path: "/x",
+    fields: [{ id: "f1", label: "Map", kind: "map-picker" }, { id: "f2", label: "Title", kind: "text" }, "junk"],
+  });
+  assert.deepEqual(p3?.fields.map((f) => f.id), ["f2"]);
 });
