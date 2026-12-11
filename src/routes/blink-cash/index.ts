@@ -8,11 +8,12 @@ import adminTransactions from "./admin-transactions";
 import adminWallets from "./admin-wallets";
 import offers from "./offers";
 import settings from "./settings";
+import wallet from "./wallet";
 
 const app = router();
 
 // Staff routes carry their own requireStaffRole guard; the app-facing reads
-// only need a signed-in user (offers: rider).
+// only need a signed-in user (offers / wallet: rider, customer).
 app.use("/*", auth);
 app.route("/", admin);
 app.route("/", adminSettings);
@@ -20,8 +21,9 @@ app.route("/", adminWallets);
 app.route("/", adminTransactions);
 app.route("/", adminLedger);
 app.route("/", adminFlexy);
-// App-facing reads (any signed-in role / rider).
+// App-facing reads (settings: any signed-in role; offers + wallet: rider / customer).
 app.route("/", settings);
 app.route("/", offers);
+app.route("/", wallet);
 
 export default app;

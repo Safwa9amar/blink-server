@@ -17,7 +17,8 @@ import { rideOf, ridePassenger } from "./ride";
 import { heldSinceIso, requestFields } from "./rider-offer";
 import { supabaseAdmin } from "./supabase";
 import { fetchAllRows } from "./agent-finance";
-import { ledgerWallet } from "./wallet";
+import { customerLedgerWallet, ledgerWallet } from "./wallet";
+import type { WalletRole } from "./blink-cash-role";
 
 
 /**
@@ -691,6 +692,11 @@ export async function riderWallet(riderId: string) {
   return (await ledgerWallet(riderId)) ?? (await riderWalletDerived(riderId));
 }
 
+/** The Blink Cash balance of the wallet an active role owns: a rider's (above) or a customer's (ledger only). */
+export async function blinkCashWallet(userId: string, role: WalletRole) {
+  return role === "customer" ? customerLedgerWallet(userId) : riderWallet(userId);
+}
+
 /**
  * Blink Cash balance derived from transactions, trips and challenge rewards.
  * The ledger's source before the backfill, and what reconciliation compares
@@ -707,6 +713,8 @@ export async function riderWalletDerived(riderId: string) {
         .from("transactions")
         .select("type, status, amount")
         .eq("user_id", riderId)
+        // The rider wallet only: the same account's customer wallet has its own ledger.
+        .eq("wallet_role", "rider")
         .in("status", ["completed", "pending"])
         .order("id")
         .range(from, to) as any

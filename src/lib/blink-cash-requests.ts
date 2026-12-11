@@ -1,5 +1,6 @@
 // Helpers shared by the /transactions routes: usage windows for the limits,
 // client_ref replay, lazy expiry, offers, and the pushes to an agent.
+import type { WalletRole } from "./blink-cash-role";
 import { agentLimit, algiersDayStartIso, algiersMonthStartIso, checkLimits, type CashType, isNearLimit } from "./blink-cash-rules";
 import type { BlinkCashSettings } from "./blink-cash-settings";
 import { fetchAllRows } from "./agent-finance";
@@ -11,13 +12,14 @@ type Row = Record<string, any>;
 
 const fmt = (n: number) => `${Math.round(n).toLocaleString("fr-DZ")} DA`;
 
-/** Σ amount of the user's pending + review + completed operations of `type` since `fromIso` (paged: PostgREST caps a response at 1000 rows). */
-async function usedSince(userId: string, type: CashType, fromIso: string) {
+/** Σ amount of the user's pending + review + completed operations of `type` on one wallet since `fromIso` (paged: PostgREST caps a response at 1000 rows). */
+async function usedSince(userId: string, walletRole: WalletRole, type: CashType, fromIso: string) {
   const rows = await fetchAllRows<{ amount: number | string | null }>((from, to) =>
     supabaseAdmin
       .from("transactions")
       .select("amount")
       .eq("user_id", userId)
+      .eq("wallet_role", walletRole)
       .eq("type", type)
       .in("status", ["pending", "review", "completed"])
       .gte("created_at", fromIso)
@@ -33,22 +35,29 @@ async function usedSince(userId: string, type: CashType, fromIso: string) {
  * monthly usage in SQL under the wallet lock (blink_cash_create_deposit /
  * blink_cash_create_withdrawal), which is the authority against parallel requests.
  */
-export async function limitBreach(userId: string, type: CashType, amount: number, settings: BlinkCashSettings) {
+export async function limitBreach(
+  userId: string,
+  walletRole: WalletRole,
+  type: CashType,
+  amount: number,
+  settings: BlinkCashSettings
+) {
   const now = new Date();
   const [today, month] = await Promise.all([
-    usedSince(userId, type, algiersDayStartIso(now)),
-    usedSince(userId, type, algiersMonthStartIso(now)),
+    usedSince(userId, walletRole, type, algiersDayStartIso(now)),
+    usedSince(userId, walletRole, type, algiersMonthStartIso(now)),
   ]);
   return checkLimits(type, amount, settings, today, month);
 }
 
-/** The rider's earlier request with this client_ref (a retry returns it instead of a second one). */
-export async function findByClientRef(userId: string, clientRef: string | undefined | null) {
+/** The user's earlier request on this wallet with this client_ref (a retry returns it instead of a second one). */
+export async function findByClientRef(userId: string, walletRole: WalletRole, clientRef: string | undefined | null) {
   if (!clientRef) return null;
   const { data } = await supabaseAdmin
     .from("transactions")
     .select("*")
     .eq("user_id", userId)
+    .eq("wallet_role", walletRole)
     .eq("client_ref", clientRef)
     .maybeSingle();
   return data ?? null;
@@ -107,23 +116,24 @@ export async function offerUses(offerId: string, userId: string) {
 
 // ─── Pushes to the agent ─────────────────────────────────────────────
 
-/** "New deposit / withdrawal request · 5,000 DA" for the agent a rider picked. */
+/** "New deposit / withdrawal request · 5,000 DA" for the agent a rider / customer picked. */
 export async function notifyAgentOfRequest(tx: Row | null | undefined) {
   if (!tx?.agent_id) return;
   const deposit = tx.type === "deposit";
   const amount = fmt(Number(tx.amount));
+  const customer = tx.wallet_role === "customer";
   const copy = {
     en: {
       title: deposit ? "New deposit request" : "New withdrawal request",
-      description: `${amount} · open Blink Cash to scan the rider's QR code.`,
+      description: `${amount} · open Blink Cash to scan the ${customer ? "customer" : "rider"}'s QR code.`,
     },
     fr: {
       title: deposit ? "Nouvelle demande de dépôt" : "Nouvelle demande de retrait",
-      description: `${amount} · ouvrez Blink Cash pour scanner le QR du livreur.`,
+      description: `${amount} · ouvrez Blink Cash pour scanner le QR du ${customer ? "client" : "livreur"}.`,
     },
     ar: {
       title: deposit ? "طلب إيداع جديد" : "طلب سحب جديد",
-      description: `${amount} · افتح Blink Cash لمسح رمز QR الخاص بالسائق.`,
+      description: `${amount} · افتح Blink Cash لمسح رمز QR الخاص ${customer ? "بالعميل" : "بالسائق"}.`,
     },
   };
   try {

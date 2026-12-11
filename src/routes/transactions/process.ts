@@ -66,14 +66,15 @@ async function notifyRider(tx: Row) {
   };
   await createNotification({
     userId: tx.user_id,
-    role: "rider",
+    // Told on the role whose wallet the money moved on.
+    role: tx.wallet_role === "customer" ? "customer" : "rider",
     type: "alert",
     title: copy.en.title,
     description: copy.en.description,
     contentEng: copy.en,
     contentFr: copy.fr,
     contentAr: copy.ar,
-    href: "/(rider)/blink-cash",
+    href: tx.wallet_role === "customer" ? "/(customer)/blink-cash" : "/(rider)/blink-cash",
   });
 }
 
@@ -119,7 +120,7 @@ app.openapi(route, async (c) => {
   // if any (both null for a walk-in).
   const { data: tx } = await supabaseAdmin
     .from("transactions")
-    .select("id, user_id, type, amount, status, agent_id, shop_id, expires_at, method")
+    .select("id, user_id, type, amount, status, agent_id, shop_id, expires_at, method, wallet_role")
     .eq("id", body.transaction_id)
     .maybeSingle();
   // Lazy expiry (pg_cron is the primary): a lapsed QR is never confirmed.

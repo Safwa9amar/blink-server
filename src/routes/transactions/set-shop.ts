@@ -1,6 +1,7 @@
 import { notifyAgentOfRequest } from "../../lib/blink-cash-requests";
 import { scanLockCutoffIso, scanLockRemaining } from "../../lib/blink-cash-rules";
 import { supabaseAdmin } from "../../lib/supabase";
+import { cashWalletRole } from "../../lib/blink-cash-role";
 import { requireRole } from "../../middleware/auth";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { setTransactionShopSchema, TransactionResponse, WalletFunctionError } from "../../validators/transactions";
@@ -8,7 +9,7 @@ import { operationAgent } from "../agents/shared";
 
 const app = router();
 
-// ─── Pick the agent shop of a pending agent operation (rider) ───────
+// ─── Pick the agent shop of a pending agent operation (rider / customer) ───────
 // The deposit QR is created before the rider picks a shop in the locator, so
 // the pick is attached afterwards: the shop's owner becomes agent_id (the op
 // lists for that agent) and the shop is used when that agent processes it.
@@ -18,7 +19,7 @@ const route = createRoute({
   operationId: "setTransactionShop",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider")] as const,
+  middleware: [requireRole("rider", "customer")] as const,
   request: { params: IdParam, body: { ...json(setTransactionShopSchema), required: true } },
   responses: {
     200: json(TransactionResponse),
@@ -31,6 +32,7 @@ const route = createRoute({
 
 app.openapi(route, async (c) => {
   const user = c.get("user");
+  const walletRole = cashWalletRole(user.role);
   const { id: txId } = c.req.valid("param");
   const body = c.req.valid("json");
 
@@ -44,6 +46,7 @@ app.openapi(route, async (c) => {
     .select("agent_id")
     .eq("id", txId)
     .eq("user_id", user.id)
+    .eq("wallet_role", walletRole)
     .maybeSingle();
 
   const { data } = await supabaseAdmin
@@ -51,6 +54,7 @@ app.openapi(route, async (c) => {
     .update({ agent_id: target.agent_id, shop_id: target.shop_id })
     .eq("id", txId)
     .eq("user_id", user.id)
+    .eq("wallet_role", walletRole)
     .eq("method", "agent")
     .eq("status", "pending") // only while no agent has processed it
     // …and not while one is handing over the cash (scanned in the last 5 minutes): in the
@@ -65,6 +69,7 @@ app.openapi(route, async (c) => {
       .select("status, method, scanned_at")
       .eq("id", txId)
       .eq("user_id", user.id)
+      .eq("wallet_role", walletRole)
       .maybeSingle();
     const retryAfter = scanLockRemaining(now?.scanned_at);
     if (now?.status === "pending" && now.method === "agent" && retryAfter > 0) {

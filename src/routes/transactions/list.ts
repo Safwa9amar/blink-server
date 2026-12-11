@@ -1,5 +1,6 @@
 import { supabaseAdmin } from "../../lib/supabase";
 import { expirePending } from "../../lib/wallet";
+import { listScope } from "../../lib/blink-cash-role";
 import { withRiders } from "../../lib/transactions";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { listTransactionsSchema, TransactionListResponse } from "../../validators/transactions";
@@ -23,11 +24,12 @@ app.openapi(route, async (c) => {
   const { page, limit, type, status } = query;
   const offset = (page - 1) * limit;
 
-  // Agents see transactions they processed; riders see their own. No other role
-  // has any: an account holding rider + merchant must not list its rider rows
-  // while it's a merchant.
-  const column = user.role === "agent" ? "agent_id" : user.role === "rider" ? "user_id" : null;
-  if (!column) {
+  // Agents see transactions they processed; a rider / customer sees their own on the active
+  // role's wallet only (an account that is both never lists one wallet's rows under the other
+  // role). No other role has any: an account holding rider + merchant must not list its rider
+  // rows while it's a merchant.
+  const scope = listScope(user.role);
+  if (!scope) {
     return c.json({ transactions: [], pagination: { page, limit, total: 0 } }, 200);
   }
 
@@ -37,10 +39,11 @@ app.openapi(route, async (c) => {
   let q = supabaseAdmin
     .from("transactions")
     .select("*", { count: "exact" })
-    .eq(column, user.id)
+    .eq(scope.column, user.id)
     .order("created_at", { ascending: false })
     .range(offset, offset + limit - 1);
 
+  if (scope.column === "user_id") q = q.eq("wallet_role", scope.walletRole);
   if (type) q = q.eq("type", type);
   if (status) q = q.eq("status", status);
 
@@ -50,7 +53,7 @@ app.openapi(route, async (c) => {
     return c.json({ error: error.message }, 400);
   }
 
-  // Agents get the rider's identity embedded on each row.
+  // Agents get the rider's / customer's identity embedded on each row.
   const transactions = user.role === "agent" ? await withRiders(data ?? []) : data ?? [];
 
   return c.json(

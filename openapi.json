@@ -2067,6 +2067,13 @@
             "nullable": true,
             "format": "uuid"
           },
+          "wallet_role": {
+            "type": "string",
+            "enum": [
+              "rider",
+              "customer"
+            ]
+          },
           "shop_id": {
             "type": "string",
             "nullable": true,
@@ -2271,6 +2278,7 @@
           "user_id",
           "agent_id",
           "rider_id",
+          "wallet_role",
           "shop_id",
           "amount",
           "fees",
@@ -31931,6 +31939,37 @@
           "bonus_type",
           "bonus_value",
           "max_bonus"
+        ]
+      },
+      "BlinkCashWalletResponse": {
+        "type": "object",
+        "properties": {
+          "wallet": {
+            "type": "object",
+            "properties": {
+              "total": {
+                "type": "number"
+              },
+              "available": {
+                "type": "number"
+              },
+              "pending": {
+                "type": "number"
+              },
+              "currency": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "total",
+              "available",
+              "pending",
+              "currency"
+            ]
+          }
+        },
+        "required": [
+          "wallet"
         ]
       },
       "RiderProfileDetailResponse": {
@@ -67902,6 +67941,51 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/DepositOfferListResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blink-cash/wallet": {
+      "get": {
+        "operationId": "getBlinkCashWallet",
+        "tags": [
+          "blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlinkCashWalletResponse"
                 }
               }
             }

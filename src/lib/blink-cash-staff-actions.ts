@@ -13,7 +13,7 @@ import { BLINK_CASH_HREF } from "./merchant-dues";
 import { cancelPayment, isOnlineDuesPayment, PAID_ONLINE, pendingPaymentFor } from "./payments/service";
 import { supabaseAdmin } from "./supabase";
 import { offerRuleIssues } from "../validators/blink-cash-admin";
-import { callRpc, notifyUser, RIDER_BLINK_CASH_HREF } from "../routes/blink-cash/admin-shared";
+import { callRpc, CUSTOMER_BLINK_CASH_HREF, notifyUser, RIDER_BLINK_CASH_HREF } from "../routes/blink-cash/admin-shared";
 
 type Row = Record<string, any>;
 export type Fail<S extends number = 400 | 403 | 404 | 409> = {
@@ -56,9 +56,10 @@ async function finishTxn(opts: {
   });
   await notifyUser({
     userId: txn.user_id,
-    role: "rider",
+    // The notice goes to the wallet's own role (a customer row is the customer's money).
+    role: txn.wallet_role === "customer" ? "customer" : "rider",
     copy: txnEventCopy(event, txn.type, amount),
-    href: RIDER_BLINK_CASH_HREF,
+    href: txn.wallet_role === "customer" ? CUSTOMER_BLINK_CASH_HREF : RIDER_BLINK_CASH_HREF,
     payload: { kind: `transaction_${event}`, transaction_id: txn.id },
     createdBy: actorId,
   });
