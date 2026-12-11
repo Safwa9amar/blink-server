@@ -44,13 +44,19 @@ export function blinkFundedDiscount(o: Row | null | undefined) {
  * funds on it (`fundedDiscount`, see blinkFundedDiscount) — it's a credit when
  * the discount is larger. A penalty (a dropped job) is charged whatever the
  * status.
+ *
+ * `blinkCash`: the job's customer paid with Blink Cash. The capture at delivery already
+ * paid the rider the NET payout (src/lib/order-payments.ts), so there is no commission to
+ * debit and no discount to refund: only a penalty still applies. Cash jobs (the default)
+ * are untouched.
  */
 export function tripWalletDelta(
   trip: { status?: string | null; estimated_payout?: unknown; net_payout?: unknown; penalty_amount?: unknown },
-  fundedDiscount = 0
+  fundedDiscount = 0,
+  blinkCash = false
 ) {
   let delta = 0;
-  if (trip.status === "completed") {
+  if (trip.status === "completed" && !blinkCash) {
     const commission = Math.max(0, num(trip.estimated_payout) - num(trip.net_payout));
     delta -= commission - Math.max(0, fundedDiscount);
   }

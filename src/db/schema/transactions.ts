@@ -37,7 +37,7 @@ export const transactions = pgTable(
     riderId: uuid("rider_id").references(() => users.id), // rider involved (null on a customer row)
     // Which of the user's wallets this row moves (20261219120000_blink_cash_customer_wallet.sql):
     // blink_wallets is keyed (user_id, role). Every earlier row is a rider row.
-    walletRole: text("wallet_role").$type<"rider" | "customer">().notNull().default("rider"),
+    walletRole: text("wallet_role").$type<"rider" | "customer" | "merchant">().notNull().default("rider"),
     // Agent shop the operation went through (set when the agent processes it).
     shopId: uuid("shop_id").references(() => agentShops.id, { onDelete: "set null" }),
     amount: money("amount").notNull(),
@@ -89,7 +89,7 @@ export const transactions = pgTable(
     index("idx_transactions_agent").on(t.agentId),
     index("idx_transactions_rider").on(t.riderId),
     index("idx_transactions_user_wallet").on(t.userId, t.walletRole, t.createdAt.desc()),
-    check("transactions_wallet_role_check", sql`wallet_role IN ('rider', 'customer')`),
+    check("transactions_wallet_role_check", sql`wallet_role IN ('rider', 'customer', 'merchant')`),
     index("idx_transactions_shop").on(t.shopId),
     index("idx_transactions_status").on(t.status),
     index("idx_transactions_pending")

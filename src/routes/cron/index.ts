@@ -8,6 +8,7 @@ import { pollEmailInbox } from "../../lib/email/imap";
 import { runMerchantInsights } from "../merchant/strategy-shared";
 import { processBundleTimeouts } from "../../lib/bundle-timeouts";
 import { expireStale } from "../../lib/payments/service";
+import { sweepOrderPayments } from "../../lib/order-payments";
 import { processSearchTimeouts } from "../../lib/search-timeouts";
 import { reconcileOpenOrders } from "../../lib/flexy-orders";
 import { liveAlertDeps, maybeRunOfflineCheck, noteOfflineCheckRan, runOfflineCheck } from "../../lib/pos-offline-notify";
@@ -102,9 +103,20 @@ app.post("/bundle-timeouts", requireCronSecret, async (c) => {
 //   * * * * * curl -sS -X POST https://blink.greenpedal.net/cron/search-timeouts -H "x-cron-secret: $CRON_SECRET"
 // POST /cron/courier-timeouts is the same job under its earlier name, so
 // existing cron entries keep working.
-const searchTimeouts = async (c: Context) => c.json(await processSearchTimeouts());
+// The same run also sweeps the Blink Cash order holds (see /cron/order-payments), so the per-minute cron
+// already wired for timeouts keeps every hold settled without a new cron entry.
+const searchTimeouts = async (c: Context) => {
+  const result = await processSearchTimeouts();
+  return c.json({ ...result, order_payments: await sweepOrderPayments() });
+};
 app.post("/search-timeouts", requireCronSecret, searchTimeouts);
 app.post("/courier-timeouts", requireCronSecret, searchTimeouts);
+
+// POST /cron/order-payments — safety net for Blink Cash orders: captures / releases the holds of orders that
+// reached delivered / canceled / merchant_rejected but were not settled by the status write's own call (a crash
+// in between, a path nobody hooked). Idempotent (blink_cash_order_settle_pending, also run by pg_cron).
+//   * * * * * curl -sS -X POST https://blink.greenpedal.net/cron/order-payments -H "x-cron-secret: $CRON_SECRET"
+app.post("/order-payments", requireCronSecret, async (c) => c.json(await sweepOrderPayments()));
 
 // POST /cron/pos-offline-check — tills that went quiet without a clean close: app notification + POS bell at 12 h,
 // plus SMS at the last warning (60 h) and when selling stops (72 h). Each level fires once per outage

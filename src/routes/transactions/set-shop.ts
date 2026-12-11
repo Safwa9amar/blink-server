@@ -9,7 +9,7 @@ import { operationAgent } from "../agents/shared";
 
 const app = router();
 
-// ─── Pick the agent shop of a pending agent operation (rider / customer) ───────
+// ─── Pick the agent shop of a pending agent operation (rider / customer / merchant) ───────
 // The deposit QR is created before the rider picks a shop in the locator, so
 // the pick is attached afterwards: the shop's owner becomes agent_id (the op
 // lists for that agent) and the shop is used when that agent processes it.
@@ -19,7 +19,7 @@ const route = createRoute({
   operationId: "setTransactionShop",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider", "customer")] as const,
+  middleware: [requireRole("rider", "customer", "merchant")] as const,
   request: { params: IdParam, body: { ...json(setTransactionShopSchema), required: true } },
   responses: {
     200: json(TransactionResponse),

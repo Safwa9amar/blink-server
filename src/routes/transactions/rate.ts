@@ -6,14 +6,14 @@ import { rateTransactionSchema, TransactionResponse } from "../../validators/tra
 
 const app = router();
 
-// ─── Rate transaction (rider / customer rates the agent) ────────────────────────────────────────
+// ─── Rate transaction (rider / customer / merchant rates the agent) ────────────────────────────────────────
 const route = createRoute({
   method: "post",
   path: "/{id}/rate",
   operationId: "rateTransaction",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider", "customer")] as const,
+  middleware: [requireRole("rider", "customer", "merchant")] as const,
   request: { params: IdParam, body: { ...json(rateTransactionSchema), required: true } },
   responses: {
     200: json(TransactionResponse),

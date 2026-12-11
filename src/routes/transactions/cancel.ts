@@ -8,7 +8,7 @@ import { TransactionResponse, WalletFunctionError } from "../../validators/trans
 
 const app = router();
 
-// ─── Cancel a request (rider / customer, on the active role's own wallet) ───────────────────────────────────────
+// ─── Cancel a request (rider / customer / merchant, on the active role's own wallet) ───────────────────────────────────────
 // The owner may cancel while it is pending (QR) or in review; a withdrawal's
 // hold on the funds is released. Anything else answers 409 not_pending. While an
 // agent is handing over the cash (the QR was scanned in the last 5 minutes) it
@@ -20,7 +20,7 @@ const route = createRoute({
   operationId: "cancelTransaction",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider", "customer")] as const,
+  middleware: [requireRole("rider", "customer", "merchant")] as const,
   request: { params: IdParam },
   responses: {
     200: json(TransactionResponse),

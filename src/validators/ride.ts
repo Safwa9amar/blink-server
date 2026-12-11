@@ -4,6 +4,7 @@ import { PASSENGER_NO_SHOW_REASON, RIDE_CUSTOMER_CANCEL_REASONS } from "../lib/r
 import { CLASS_CODE_RE } from "../lib/pricing/catalog";
 import { couponCode, lat, lng, nearbyRidersMap, phone, VehicleNameSchema } from "./courier";
 import { OrderSchema } from "./orders";
+import { orderPaymentFields } from "./order-payments";
 
 // ─── Ride requests (/ride/*) ─────────────────────────────────────────
 // A ride = one order for one rider: a pickup, then a destination, motorcycle
@@ -78,6 +79,8 @@ export const createRideRequestSchema = z
     /** Applied to the fare. */
     coupon_code: couponCode,
     female_rider_only: femaleRiderOnly,
+    /** `payment_method` (default cash) and, with `blink_cash`, the customer's `pin`. */
+    ...orderPaymentFields,
   })
   .openapi("CreateRideRequestBody");
 

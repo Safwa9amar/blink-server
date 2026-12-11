@@ -1,4 +1,5 @@
 import { supabaseAdmin } from "../../lib/supabase";
+import { attachTripPayment } from "../../lib/trip-payment";
 import { fundedDiscountForOrder, postTripToLedger } from "../../lib/wallet";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { TripResponse, updateTripStatusSchema, TRIP_SELECT } from "../../validators/trips";
@@ -56,7 +57,7 @@ app.openapi(route, async (c) => {
     await postTripToLedger(full, await fundedDiscountForOrder(full?.order_id));
   }
 
-  return c.json({ trip: data }, 200);
+  return c.json({ trip: (await attachTripPayment([data]))[0] }, 200);
 });
 
 export default app;

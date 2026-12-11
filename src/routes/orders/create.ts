@@ -29,6 +29,14 @@ import {
   QuantityInvalidError,
 } from "../../validators/orders";
 import { pushNewOffer } from "../../lib/offer-push";
+import {
+  abortCheckoutPayment,
+  checkoutMethodMismatch,
+  discardUnpaidOrders,
+  holdOrderPayments,
+  planOrderPayment,
+} from "../../lib/order-payments";
+import { OrderPaymentError } from "../../validators/order-payments";
 
 const app = router();
 
@@ -44,10 +52,13 @@ const route = createRoute({
   responses: {
     201: json(OrderResponse, "Created"),
     400: json(
-      z.union([ErrorSchema, QuantityInvalidError]),
-      "Bad request (code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product)"
+      z.union([ErrorSchema, QuantityInvalidError, OrderPaymentError]),
+      "Bad request (code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product; a refused Blink Cash payment: order_payments_disabled, pin_required, pin_not_set, insufficient_funds, payment_method_mismatch. No order is created)"
     ),
-    403: errorResponses[403],
+    403: json(
+      z.union([ErrorSchema, OrderPaymentError]),
+      "Forbidden (a refused Blink Cash payment: wallet_frozen, a wrong PIN with attempts_left, pin_locked with retry_after)"
+    ),
     409: json(
       z.union([PackChangedError, ProductChangedError, PriceChangedError]),
       "Either a pack line's pack changed or is gone (code pack_changed: refetch the store's packs), a product line's product moved in price or is no longer sold (code product_changed: refresh the cart with POST /marketplace/products/lookup), or the service fee / the store's delivery fee changed since `expected_service_fee` / `expected_delivery_fee` was shown (error price_changed, with the current `service_fee` and `delivery_fee`)"
@@ -297,6 +308,21 @@ app.openapi(route, async (c) => {
   discount += deliveryWaived;
   const total = Math.max(0, subtotal + deliveryFee + serviceFee - discount);
 
+  // Blink Cash: refused here (switch, PIN, wallet) so a refused payment leaves no order behind. A multi-store
+  // checkout is paid one way and holds all its orders or none: a refusal on a later order cancels the earlier
+  // ones of the checkout (their holds are released).
+  if (await checkoutMethodMismatch(user.id, body.checkout_id, body.payment_method === "blink_cash" ? "blink_cash" : "cash")) {
+    return c.json(
+      { error: "Every order of a checkout must be paid the same way", code: "payment_method_mismatch" as const },
+      400
+    );
+  }
+  const plan = await planOrderPayment(user, body, total);
+  if (!plan.ok) {
+    await abortCheckoutPayment(user.id, body.checkout_id);
+    return plan.status === 403 ? c.json(plan.body, 403) : c.json(plan.body, 400);
+  }
+
   const { data, error } = await supabaseAdmin
     .from("orders")
     .insert({
@@ -317,6 +343,7 @@ app.openapi(route, async (c) => {
       // predates 00040_order_checkout_group.sql.
       ...(body.checkout_id ? { checkout_id: body.checkout_id } : {}),
       total,
+      payment_method: plan.method,
       pickup_address: body.pickup_address ?? null,
       destination_address: body.destination_address ?? null,
       pickup_lat: body.pickup_lat ?? null,
@@ -339,6 +366,20 @@ app.openapi(route, async (c) => {
 
   if (error) {
     return c.json({ error: error.message }, 400);
+  }
+
+  // Reserve the total on the customer's wallet right away (re-checked under the wallet lock: a parallel
+  // order may have used the balance since the pre-check). Nothing else touched the order yet, so a refusal
+  // just removes it.
+  if (plan.method === "blink_cash") {
+    const held = await holdOrderPayments([data.id]);
+    if (!held.ok) {
+      await discardUnpaidOrders([data.id]);
+      await abortCheckoutPayment(user.id, body.checkout_id);
+      if (!held.refusal) return c.json({ error: "Could not reserve the payment, please retry" }, 400);
+      return held.refusal.status === 403 ? c.json(held.refusal.body, 403) : c.json(held.refusal.body, 400);
+    }
+    data.payment_status = "held";
   }
 
   if (couponId) {

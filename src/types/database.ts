@@ -212,7 +212,7 @@ export interface TransactionRow {
   user_id: string;        // rider or agent
   agent_id: string | null; // agent who processed it
   rider_id: string | null; // rider involved (for agent transactions; null on a customer row)
-  wallet_role: "rider" | "customer"; // which of the user's wallets the row moves
+  wallet_role: "rider" | "customer" | "merchant"; // which of the user's wallets the row moves
   amount: number;
   fees: number;
   total: number;
@@ -267,6 +267,10 @@ export interface OrderRow {
   items: OrderItem[];
   pickup_address: string | null;
   destination_address: string | null;
+  /** `cash`: the rider collects `total`. `blink_cash`: held on the customer's wallet, charged at delivery. */
+  payment_method: "cash" | "blink_cash";
+  /** null for cash; held | captured | released for Blink Cash (20261220120000). */
+  payment_status: "held" | "captured" | "released" | null;
   created_at: string;
   updated_at: string;
 }

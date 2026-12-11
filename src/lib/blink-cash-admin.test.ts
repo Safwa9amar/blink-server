@@ -77,12 +77,13 @@ describe("customer wallets (ledger-only)", () => {
     assert.deepEqual(sumWalletBalances([]), { total: 0, available: 0, pending_withdrawals: 0, wallets: 0 });
   });
 
-  it("the wallet role param is optional (old dashboard), rider or customer only", () => {
+  it("the wallet role param is optional (old dashboard), rider, customer or merchant only", () => {
     assert.equal(WalletRoleQuery.parse({}).role, undefined);
     assert.equal(WalletRoleQuery.parse({ role: "customer" }).role, "customer");
     assert.equal(WalletsQuery.parse({ role: "rider" }).role, "rider");
     assert.equal(WalletEntriesQuery.parse({ role: "customer" }).role, "customer");
-    assert.equal(WalletsQuery.safeParse({ role: "merchant" }).success, false);
+    assert.equal(WalletsQuery.safeParse({ role: "merchant" }).success, true);
+    assert.equal(WalletsQuery.safeParse({ role: "agent" }).success, false);
     assert.equal(WalletRoleQuery.safeParse({ role: "agent" }).success, false);
   });
 });

@@ -67,6 +67,7 @@ import {
 } from "../../lib/rider-offer";
 import { pickedUpPatch } from "../../lib/order-steps";
 import { tripPayout } from "../../lib/cash-jobs";
+import { settleOrderPayment, settleOrderPayments } from "../../lib/order-payments";
 import { fundedDiscountForOrder, postTripPenalty, postTripToLedger } from "../../lib/wallet";
 import { getVehicleClasses } from "../../lib/pricing";
 import { courierOf, deliverCurrentDropOff, isCourierSearchExpired, remainingDropOffs, riderCanTake } from "../../lib/courier";
@@ -1052,6 +1053,8 @@ app.openapi(
         if (deliverError) return c.json({ error: deliverError.message }, 400);
         if (!delivered?.length) return c.json({ error: "Job changed, try again" }, 409);
         const summary = await completeBundleTrip(rows.map((r) => r.id), delivered, user.id);
+        // Blink Cash: charge the customer, pay the rider and the stores (after the trip holds its final payout).
+        await settleOrderPayments(delivered.map((o) => o.id as string));
         const ref = orderRef(leadOrder(delivered).id);
         await notifyCustomer(
           order.customer_id,
@@ -1215,6 +1218,8 @@ app.openapi(
         summary = tripSummary(trip);
         await postTripToLedger(trip, await fundedDiscountForOrder(id));
       }
+      // Blink Cash: charge the customer, pay the rider (the trip's net payout) and the store.
+      await settleOrderPayment(id, { status: "delivered", payment_method: updated.payment_method });
       if (courier) {
         await notifyCourier(order, { kind: "delivered", to: dropOffName(order, courier.drop_offs.length - 1) });
       } else if (isRide) {
@@ -1380,6 +1385,8 @@ app.openapi(
         .select("id")
         .maybeSingle();
       if (!ended) return c.json({ error: "Job changed, try again" }, 400);
+      // A Blink Cash ride that ended here is never charged: its reserved fare goes back to the passenger.
+      await settleOrderPayment(id);
       // The rider waited for nothing: the trip closes without a penalty.
       await supabaseAdmin
         .from("trips")

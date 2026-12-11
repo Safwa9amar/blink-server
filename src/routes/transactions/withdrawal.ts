@@ -14,7 +14,7 @@ import { randomUUID } from "crypto";
 
 const app = router();
 
-// ─── Create withdrawal (rider / customer: the wallet of the active role) ──────────────────────────────────────
+// ─── Create withdrawal (rider / customer / merchant: the wallet of the active role) ──────────────────────────────────────
 // The request and a hold on the funds are created together
 // (blink_cash_create_withdrawal), so the same money can't be promised twice;
 // cancel / expiry release it. The PIN is required when
@@ -26,7 +26,7 @@ const route = createRoute({
   operationId: "createWithdrawal",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider", "customer")] as const,
+  middleware: [requireRole("rider", "customer", "merchant")] as const,
   request: { body: { ...json(createWithdrawalSchema), required: true } },
   responses: {
     200: json(TransactionResponse, "Replay of an earlier request with the same client_ref"),

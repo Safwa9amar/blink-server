@@ -1594,6 +1594,16 @@
               },
               "costs": {
                 "$ref": "#/components/schemas/TripCosts"
+              },
+              "payment_method": {
+                "type": "string",
+                "enum": [
+                  "cash",
+                  "blink_cash"
+                ]
+              },
+              "cash_to_collect": {
+                "type": "number"
               }
             }
           }
@@ -2071,7 +2081,8 @@
             "type": "string",
             "enum": [
               "rider",
-              "customer"
+              "customer",
+              "merchant"
             ]
           },
           "shop_id": {
@@ -3067,6 +3078,19 @@
                   "$ref": "#/components/schemas/OrderLine"
                 }
               },
+              "payment_method": {
+                "$ref": "#/components/schemas/OrderPaymentMethod"
+              },
+              "payment_status": {
+                "type": "string",
+                "nullable": true,
+                "enum": [
+                  "held",
+                  "captured",
+                  "released",
+                  null
+                ]
+              },
               "rider": {
                 "$ref": "#/components/schemas/RiderCard"
               },
@@ -3309,6 +3333,13 @@
           "address",
           "lat",
           "lng"
+        ]
+      },
+      "OrderPaymentMethod": {
+        "type": "string",
+        "enum": [
+          "cash",
+          "blink_cash"
         ]
       },
       "OrderStoreInfo": {
@@ -3734,6 +3765,13 @@
             "type": "string",
             "nullable": true
           },
+          "payment_method": {
+            "type": "string"
+          },
+          "payment_status": {
+            "type": "string",
+            "nullable": true
+          },
           "created_at": {
             "type": "string"
           },
@@ -3801,6 +3839,8 @@
           "pricing_applied",
           "pricing_zone_id",
           "pricing_tier",
+          "payment_method",
+          "payment_status",
           "created_at",
           "updated_at"
         ]
@@ -3835,6 +3875,35 @@
         "required": [
           "error",
           "code"
+        ]
+      },
+      "OrderPaymentError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "order_payments_disabled",
+              "pin_required",
+              "pin_not_set",
+              "insufficient_funds",
+              "wallet_frozen",
+              "pin_locked",
+              "payment_method_mismatch"
+            ]
+          },
+          "attempts_left": {
+            "type": "number"
+          },
+          "retry_after": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "error"
         ]
       },
       "PackChangedError": {
@@ -4015,6 +4084,23 @@
           "scheduled_at": {
             "type": "string",
             "format": "date-time"
+          },
+          "payment_method": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderPaymentMethod"
+              },
+              {
+                "description": "`cash` (default) or `blink_cash`: the total is reserved on the customer's Blink Cash wallet now, charged when the order is delivered / the ride completes, and released in full on any cancellation."
+              }
+            ]
+          },
+          "pin": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 4,
+            "pattern": "^\\d{4}$",
+            "description": "The customer's PIN. Required with `payment_method: blink_cash`."
           }
         },
         "required": [
@@ -4502,6 +4588,23 @@
               "recipient"
             ],
             "default": "sender"
+          },
+          "payment_method": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderPaymentMethod"
+              },
+              {
+                "description": "`cash` (default) or `blink_cash`: the total is reserved on the customer's Blink Cash wallet now, charged when the order is delivered / the ride completes, and released in full on any cancellation."
+              }
+            ]
+          },
+          "pin": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 4,
+            "pattern": "^\\d{4}$",
+            "description": "The customer's PIN. Required with `payment_method: blink_cash`."
           }
         },
         "required": [
@@ -4867,6 +4970,23 @@
           "female_rider_only": {
             "type": "boolean",
             "default": false
+          },
+          "payment_method": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OrderPaymentMethod"
+              },
+              {
+                "description": "`cash` (default) or `blink_cash`: the total is reserved on the customer's Blink Cash wallet now, charged when the order is delivered / the ride completes, and released in full on any cancellation."
+              }
+            ]
+          },
+          "pin": {
+            "type": "string",
+            "minLength": 4,
+            "maxLength": 4,
+            "pattern": "^\\d{4}$",
+            "description": "The customer's PIN. Required with `payment_method: blink_cash`."
           }
         },
         "required": [
@@ -30722,6 +30842,9 @@
             "type": "number",
             "minimum": 0,
             "maximum": 10000000
+          },
+          "order_payments_enabled": {
+            "type": "boolean"
           }
         }
       },
@@ -30983,7 +31106,8 @@
                   "type": "string",
                   "enum": [
                     "rider",
-                    "customer"
+                    "customer",
+                    "merchant"
                   ]
                 },
                 "name": {
@@ -31078,7 +31202,8 @@
                 "type": "string",
                 "enum": [
                   "rider",
-                  "customer"
+                  "customer",
+                  "merchant"
                 ]
               },
               "name": {
@@ -31880,6 +32005,9 @@
                 "label"
               ]
             }
+          },
+          "order_payments_enabled": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -31892,7 +32020,8 @@
           "electronic_enabled",
           "electronic_accounts",
           "require_pin_for_withdrawal",
-          "dues_payment_methods"
+          "dues_payment_methods",
+          "order_payments_enabled"
         ]
       },
       "BlinkCashElectronicAccount": {
@@ -32061,6 +32190,72 @@
         },
         "required": [
           "wallet"
+        ]
+      },
+      "BlinkCashEntriesResponse": {
+        "type": "object",
+        "properties": {
+          "entries": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlinkCashEntry"
+            }
+          },
+          "total": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "entries",
+          "total"
+        ]
+      },
+      "BlinkCashEntry": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string"
+          },
+          "amount": {
+            "type": "number"
+          },
+          "balance_after": {
+            "type": "number"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "order": {
+            "type": "object",
+            "nullable": true,
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string"
+              },
+              "store_name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "type",
+              "store_name"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "balance_after",
+          "created_at",
+          "order"
         ]
       },
       "RiderProfileDetailResponse": {
@@ -32350,6 +32545,16 @@
           "order_total": {
             "type": "number"
           },
+          "payment_method": {
+            "type": "string",
+            "enum": [
+              "cash",
+              "blink_cash"
+            ]
+          },
+          "cash_to_collect": {
+            "type": "number"
+          },
           "commission_rate": {
             "type": "number"
           },
@@ -32500,6 +32705,8 @@
           "fare",
           "discount",
           "order_total",
+          "payment_method",
+          "cash_to_collect",
           "commission_rate",
           "cancel_penalty",
           "distance_km",
@@ -37757,7 +37964,7 @@
             }
           },
           "400": {
-            "description": "Bad request (code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product)",
+            "description": "Bad request (code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product; a refused Blink Cash payment: order_payments_disabled, pin_required, pin_not_set, insufficient_funds, payment_method_mismatch. No order is created)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37767,6 +37974,9 @@
                     },
                     {
                       "$ref": "#/components/schemas/QuantityInvalidError"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderPaymentError"
                     }
                   ]
                 }
@@ -37774,11 +37984,18 @@
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Forbidden (a refused Blink Cash payment: wallet_frozen, a wrong PIN with attempts_left, pin_locked with retry_after)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderPaymentError"
+                    }
+                  ]
                 }
               }
             }
@@ -38245,21 +38462,35 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request, or a refused Blink Cash payment (order_payments_disabled, pin_required, pin_not_set, insufficient_funds). No order is created",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderPaymentError"
+                    }
+                  ]
                 }
               }
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Forbidden, or a refused Blink Cash payment (wallet_frozen, a wrong PIN with attempts_left, pin_locked with retry_after)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderPaymentError"
+                    }
+                  ]
                 }
               }
             }
@@ -38367,21 +38598,35 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request, or a refused Blink Cash payment (order_payments_disabled, pin_required, pin_not_set, insufficient_funds). No ride is created",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderPaymentError"
+                    }
+                  ]
                 }
               }
             }
           },
           "403": {
-            "description": "Forbidden",
+            "description": "Forbidden, or a refused Blink Cash payment (wallet_frozen, a wrong PIN with attempts_left, pin_locked with retry_after)",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ApiErrorBody"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorBody"
+                    },
+                    {
+                      "$ref": "#/components/schemas/OrderPaymentError"
+                    }
+                  ]
                 }
               }
             }
@@ -66458,7 +66703,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "customer"
+                "customer",
+                "merchant"
               ]
             },
             "required": false,
@@ -66557,7 +66803,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "customer"
+                "customer",
+                "merchant"
               ]
             },
             "required": false,
@@ -66645,7 +66892,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "customer"
+                "customer",
+                "merchant"
               ]
             },
             "required": false,
@@ -66754,7 +67002,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "customer"
+                "customer",
+                "merchant"
               ]
             },
             "required": false,
@@ -66853,7 +67102,8 @@
               "type": "string",
               "enum": [
                 "rider",
-                "customer"
+                "customer",
+                "merchant"
               ]
             },
             "required": false,
@@ -68137,6 +68387,75 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/BlinkCashWalletResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/blink-cash/entries": {
+      "get": {
+        "operationId": "listBlinkCashEntries",
+        "tags": [
+          "blink-cash"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 100,
+              "default": 20
+            },
+            "required": false,
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "nullable": true,
+              "minimum": 0,
+              "default": 0
+            },
+            "required": false,
+            "name": "offset",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlinkCashEntriesResponse"
                 }
               }
             }

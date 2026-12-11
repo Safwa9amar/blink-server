@@ -23,6 +23,12 @@ describe("normalizeSettings", () => {
     assert.equal(s.withdrawal_fee_rate, 0.02); // untouched default
   });
 
+  it("order payments are off by default and only a real boolean turns them on", () => {
+    assert.equal(DEFAULT_SETTINGS.order_payments_enabled, false);
+    assert.equal(normalizeSettings({ order_payments_enabled: true }).order_payments_enabled, true);
+    assert.equal(normalizeSettings({}).order_payments_enabled, false);
+  });
+
   it("falls back to the default for garbage values", () => {
     assert.equal(normalizeSettings({ max_amount: "abc" }).max_amount, DEFAULT_SETTINGS.max_amount);
   });
@@ -38,6 +44,7 @@ describe("publicSettings", () => {
       "electronic_enabled",
       "max_amount",
       "min_amount",
+      "order_payments_enabled",
       "pending_expiry_minutes",
       "quick_amounts",
       "require_pin_for_withdrawal",

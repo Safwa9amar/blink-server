@@ -4,6 +4,7 @@ import { PaginationSchema, rowSchema } from "../openapi";
 import { COURIER_PAYERS, PARCEL_SIZES, PARCEL_TYPES } from "../lib/courier";
 import { hasAtMostDecimals } from "../lib/sold-by";
 import { SoldBySchema } from "./marketplace";
+import { orderPaymentFields, PaymentMethodSchema } from "./order-payments";
 import { OrderStoreInfoSchema, RiderCardSchema } from "./rider-card";
 
 const orderStatus = z.enum([
@@ -173,6 +174,8 @@ export const createOrderSchema = z
     vehicle_type: z.string().optional(),
     /** Courier: scheduled pickup time; omit for "now". */
     scheduled_at: z.string().datetime({ offset: true }).optional(),
+    /** `payment_method` (default cash) and, with `blink_cash`, the customer's `pin`. */
+    ...orderPaymentFields,
   })
   .openapi("CreateOrderBody");
 
@@ -290,6 +293,11 @@ export const OrderSchema = rowSchema(orders, "OrderRow", {
     }),
 })
   .extend({
+    /** How the customer pays: cash to the rider, or Blink Cash (reserved at order time, charged at delivery). */
+    payment_method: PaymentMethodSchema,
+    /** null for cash; held → captured (delivered) | released (canceled) for Blink Cash. */
+    // Inline + nullable: OpenAPI 3.0 drops `nullable` beside a $ref.
+    payment_status: z.enum(["held", "captured", "released"]).nullable(),
     items: z.array(OrderLineSchema),
     // For the order's customer only (omitted otherwise).
     rider: RiderCardSchema.optional(),

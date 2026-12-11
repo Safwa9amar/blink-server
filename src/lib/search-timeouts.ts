@@ -11,6 +11,7 @@ import { releaseCoupon } from "./coupons";
 import { COURIER_SEARCH_TIMEOUT_MS, isCourierSearchExpired, NO_RIDER_REASON } from "./courier";
 import { notifyCourier, notifyRide } from "./dispatch";
 import { isRideSearchExpired, RIDE_SEARCH_TIMEOUT_MS } from "./ride";
+import { settleOrderPayment } from "./order-payments";
 import { CLEAR_OFFER } from "./rider-offer";
 import { supabaseAdmin } from "./supabase";
 
@@ -50,6 +51,8 @@ export async function expireSearchingOrder(o: Row, now = Date.now()): Promise<Ro
     .maybeSingle();
   if (!data) return null;
   const row = data as { id: string; customer_id: string; type: string; coupon_id: string | null };
+  // A Blink Cash request nobody took: its reserved fare goes back to the customer.
+  await settleOrderPayment(row.id, data as { status: string; payment_method: string });
   if (releasesCoupon(row, { by: "system", reason: NO_RIDER_REASON, fromStatus: "searching" })) {
     await releaseCoupon(row.coupon_id!, row.id);
   }

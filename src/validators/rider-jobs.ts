@@ -68,8 +68,15 @@ export const RiderJobSchema = z
     /** Delivery fee — what the trip pays before Blink's commission. */
     fare: z.number(),
     discount: z.number(),
-    /** Order total the customer pays (cash on delivery). */
+    /** Order total the customer pays (cash on delivery, or from their Blink Cash wallet). */
     order_total: z.number(),
+    /** How the customer pays. `blink_cash`: the total is taken from their wallet at delivery. */
+    payment_method: z.enum(["cash", "blink_cash"]),
+    /**
+     * The cash the rider collects: `order_total` for a cash job, 0 for a Blink Cash one (a ride / courier
+     * included: its `fare` is then paid through the wallet, not collected).
+     */
+    cash_to_collect: z.number(),
     commission_rate: z.number(),
     /** DZD charged if the rider drops this job after accepting it. */
     cancel_penalty: z.number(),

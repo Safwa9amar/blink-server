@@ -7,7 +7,7 @@
 import { randomUUID } from "node:crypto";
 import { AGENT_DUES_HREF } from "./agent-dues-reminder";
 import { checkAdjust, round2 } from "./blink-cash-admin";
-import type { WalletRole } from "./blink-cash-role";
+import { walletBlinkCashHref, walletOwnerRole, type WalletRole } from "./blink-cash-role";
 import { adjustmentCopy, duesPaymentCopy, freezeCopy, txnEventCopy, type TxnEvent } from "./blink-cash-copy";
 import { recordFinanceAudit } from "./finance-audit";
 import { BLINK_CASH_HREF } from "./merchant-dues";
@@ -58,9 +58,9 @@ async function finishTxn(opts: {
   await notifyUser({
     userId: txn.user_id,
     // The notice goes to the wallet's own role (a customer row is the customer's money).
-    role: txn.wallet_role === "customer" ? "customer" : "rider",
+    role: walletOwnerRole(txn.wallet_role),
     copy: txnEventCopy(event, txn.type, amount),
-    href: txn.wallet_role === "customer" ? CUSTOMER_BLINK_CASH_HREF : RIDER_BLINK_CASH_HREF,
+    href: walletBlinkCashHref(txn.wallet_role),
     payload: { kind: `transaction_${event}`, transaction_id: txn.id },
     createdBy: actorId,
   });
@@ -149,8 +149,8 @@ export type WalletRow = RiderWalletRow;
 const WALLET_COLS = "id, user_id, role, balance, held, status, frozen_reason, frozen_at, backfilled_at";
 const DEFAULT_ADJUST_LIMIT = 50000;
 
-const WALLET_HREF: Record<WalletRole, string> = { rider: RIDER_BLINK_CASH_HREF, customer: CUSTOMER_BLINK_CASH_HREF };
-const OWNER_LABEL: Record<WalletRole, string> = { rider: "Rider", customer: "Customer" };
+const WALLET_HREF: Record<WalletRole, string> = { rider: RIDER_BLINK_CASH_HREF, customer: CUSTOMER_BLINK_CASH_HREF, merchant: BLINK_CASH_HREF };
+const OWNER_LABEL: Record<WalletRole, string> = { rider: "Rider", customer: "Customer", merchant: "Merchant" };
 
 export async function findWallet(userId: string, role: WalletRole = "rider"): Promise<WalletRow | null> {
   const { data, error } = await supabaseAdmin.from("blink_wallets").select(WALLET_COLS).eq("user_id", userId).eq("role", role).maybeSingle();

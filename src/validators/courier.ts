@@ -3,6 +3,7 @@ import { COURIER_PAYERS, MAX_COURIER_ROUTES, PARCEL_SIZES, PARCEL_TYPES } from "
 import { COURIER_VEHICLES, MAX_DROP_OFFS } from "../lib/courier-pricing";
 import { CLASS_CODE_RE } from "../lib/pricing/catalog";
 import { OrderSchema } from "./orders";
+import { orderPaymentFields } from "./order-payments";
 
 // ─── Courier requests (/courier/*) ───────────────────────────────────
 // A request is 1..3 routes; each route = one order for one rider: a pickup,
@@ -102,6 +103,11 @@ export const createCourierRequestSchema = z
     coupon_code: couponCode,
     /** Who pays the rider in cash: sender at pickup, or recipient at the last drop-off. */
     paid_by: z.enum(COURIER_PAYERS).default("sender"),
+    /**
+     * `payment_method` (default cash) and, with `blink_cash`, the customer's `pin`. Blink Cash pays every
+     * route up front from the wallet: `paid_by` is then recorded as `sender` and the rider collects nothing.
+     */
+    ...orderPaymentFields,
   })
   .openapi("CreateCourierRequestBody");
 

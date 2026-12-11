@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  check,
   doublePrecision,
   index,
   jsonb,
@@ -143,6 +144,11 @@ export const orders = pgTable(
     // zone + tier it was priced in (store / courier-ride pickup).
     pricingZoneId: uuid("pricing_zone_id").references(() => pricingZones.id, { onDelete: "set null" }),
     pricingTier: text("pricing_tier"),
+    // How the customer pays (20261220120000_blink_cash_order_payments.sql): `cash` (the rider collects
+    // `total`) or `blink_cash` (reserved on the customer's wallet when the order is placed, charged
+    // at delivery, released on any cancel). payment_status is null for cash, else held | captured | released.
+    paymentMethod: text("payment_method").$type<"cash" | "blink_cash">().notNull().default("cash"),
+    paymentStatus: text("payment_status").$type<"held" | "captured" | "released">(),
     ...timestamps,
   },
   (t) => [
@@ -163,6 +169,13 @@ export const orders = pgTable(
       .where(sql`type = 'ride' and status = 'searching' and rider_id is null`),
     index("idx_orders_rider").on(t.riderId),
     index("idx_orders_status").on(t.status),
+    // 20261220120000_blink_cash_order_payments.sql
+    index("idx_orders_rider_blink_cash").on(t.riderId).where(sql`payment_method = 'blink_cash'`),
+    check("orders_payment_method_check", sql`payment_method IN ('cash', 'blink_cash')`),
+    check(
+      "orders_payment_status_check",
+      sql`payment_status IS NULL OR (payment_method = 'blink_cash' AND payment_status IN ('held', 'captured', 'released'))`
+    ),
     pgPolicy("orders_select_own", {
       for: "select",
       using: sql`auth.uid() = customer_id OR auth.uid() = rider_id`,

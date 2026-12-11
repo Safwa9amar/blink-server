@@ -12,7 +12,7 @@ const ORDER_TYPE = ["merchant", "shopper", "courier", "ride"] as const;
 const ROLES = ["ops_admin", "support_admin", "commerce_admin", "finance_admin"] as const;
 
 const ORDER_LIST_COLS =
-  "id, type, status, merchant_status, customer_id, rider_id, store_id, store_name, subtotal, delivery_fee, service_fee, discount, total, checkout_id, delivery_mode, canceled_by, cancel_reason, created_at, delivered_at, canceled_at";
+  "id, type, status, merchant_status, customer_id, rider_id, store_id, store_name, subtotal, delivery_fee, service_fee, discount, total, checkout_id, delivery_mode, payment_method, payment_status, canceled_by, cancel_reason, created_at, delivered_at, canceled_at";
 const ORDER_DETAIL_COLS =
   `${ORDER_LIST_COLS}, pickup_address, destination_address, vehicle_type, scheduled_at, items, courier, ride, ` +
   "accepted_at, prepared_at, rider_assigned_at, picked_up_at, store_rating, store_review, rider_rating, rider_review, rider_tags, merchant_reject_reason, cancel_note, coupon_id, courier_group_id, updated_at";

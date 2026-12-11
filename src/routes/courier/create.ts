@@ -15,6 +15,9 @@ import { bearer, createRoute, ErrorSchema, errorResponses, json, router } from "
 import { CourierRequestResponse, createCourierRequestSchema } from "../../validators/courier";
 import { pushNewOffer } from "../../lib/offer-push";
 import { priceCourierCoupon } from "./shared";
+import { discardUnpaidOrders, holdOrderPayments, planOrderPayment } from "../../lib/order-payments";
+import { OrderPaymentError } from "../../validators/order-payments";
+import { z } from "@hono/zod-openapi";
 
 const app = router();
 
@@ -32,8 +35,14 @@ const route = createRoute({
   request: { body: { ...json(createCourierRequestSchema), required: true } },
   responses: {
     201: json(CourierRequestResponse, "Created"),
-    400: errorResponses[400],
-    403: errorResponses[403],
+    400: json(
+      z.union([ErrorSchema, OrderPaymentError]),
+      "Bad request, or a refused Blink Cash payment (order_payments_disabled, pin_required, pin_not_set, insufficient_funds). No order is created"
+    ),
+    403: json(
+      z.union([ErrorSchema, OrderPaymentError]),
+      "Forbidden, or a refused Blink Cash payment (wallet_frozen, a wrong PIN with attempts_left, pin_locked with retry_after)"
+    ),
     409: json(ErrorSchema, "The coupon was just used by another request"),
   },
 });
@@ -99,6 +108,12 @@ app.openapi(route, async (c) => {
     couponId = coupon.coupon.id;
   }
 
+  // Blink Cash: every route is paid up front, so the balance must cover them all (the hold below takes
+  // every route's total in ONE transaction: all routes are held or none). Refused before anything is claimed.
+  const totals = priced.map((p, i) => Math.max(0, p.fare - (i === 0 ? discount : 0)));
+  const plan = await planOrderPayment(user, body, totals.reduce((n, t) => n + t, 0));
+  if (!plan.ok) return plan.status === 403 ? c.json(plan.body, 403) : c.json(plan.body, 400);
+
   // Claimed first, only if still unused (see POST /ride/requests).
   if (couponId && !(await claimCoupon(couponId))) {
     return c.json({ error: "This coupon was just used — remove it and try again" }, 409);
@@ -106,7 +121,8 @@ app.openapi(route, async (c) => {
 
   const groupId = randomUUID();
   const rows = priced.map((p, i) => {
-    const courier = buildCourierDetails(p.route, body.paid_by, p.km);
+    // Blink Cash pays the whole fare from the wallet: nobody pays the rider in cash.
+    const courier = buildCourierDetails(p.route, plan.method === "blink_cash" ? "sender" : body.paid_by, p.km);
     const last = courier.drop_offs[courier.drop_offs.length - 1];
     const off = i === 0 ? discount : 0;
     return {
@@ -120,6 +136,7 @@ app.openapi(route, async (c) => {
       service_fee: 0,
       discount: off,
       total: Math.max(0, p.fare - off),
+      payment_method: plan.method,
       coupon_id: i === 0 ? couponId : null,
       pickup_address: courier.pickup.address,
       destination_address: last.address,
@@ -141,6 +158,17 @@ app.openapi(route, async (c) => {
   if (error || !data?.length) {
     if (couponId) await releaseCoupon(couponId, null);
     return c.json({ error: error?.message ?? "Couldn't create the request" }, 400);
+  }
+  // Reserve every route's total on the customer's wallet in one transaction (re-checked under the lock).
+  if (plan.method === "blink_cash") {
+    const held = await holdOrderPayments(data.map((o) => o.id as string));
+    if (!held.ok) {
+      await discardUnpaidOrders(data.map((o) => o.id as string));
+      if (couponId) await releaseCoupon(couponId, null);
+      if (!held.refusal) return c.json({ error: "Could not reserve the payment, please retry" }, 400);
+      return held.refusal.status === 403 ? c.json(held.refusal.body, 403) : c.json(held.refusal.body, 400);
+    }
+    for (const o of data) o.payment_status = "held";
   }
   if (couponId) await linkCoupon(couponId, (data.find((o) => o.coupon_id === couponId) ?? data[0]).id);
 

@@ -301,14 +301,23 @@ export async function fundedDiscountForOrder(orderId: string | null | undefined)
   return blinkFundedDiscount(data);
 }
 
+/** Was this order paid with Blink Cash? (false for no order, a cash order or a failed read: the cash behaviour is the default.) */
+export async function isBlinkCashOrder(orderId: string | null | undefined): Promise<boolean> {
+  if (!orderId) return false;
+  const { data } = await supabaseAdmin.from("orders").select("payment_method").eq("id", orderId).maybeSingle();
+  return data?.payment_method === "blink_cash";
+}
+
 /**
  * Post a trip that just completed: Blink's commission minus the discount it
  * funds, exactly as riderWalletDerived counts it. Idempotent (`trip:<id>`),
- * skips zero, never throws.
+ * skips zero, never throws. A trip whose order was paid with Blink Cash posts no
+ * commission (the capture at delivery already paid the rider the net payout): see
+ * tripWalletDelta.
  */
 export async function postTripToLedger(trip: Row | null | undefined, fundedDiscount = 0) {
   if (!trip?.id || !trip.rider_id) return;
-  const delta = tripWalletDelta(trip, fundedDiscount);
+  const delta = tripWalletDelta(trip, fundedDiscount, await isBlinkCashOrder(trip.order_id));
   if (!delta) return;
   await postQuietly("trip", {
     userId: trip.rider_id,
@@ -390,6 +399,37 @@ export async function customerLedgerWallet(userId: string) {
     .maybeSingle();
   // Never report a zero balance because a read failed.
   if (error) throw new Error(`[wallet] customer wallet read failed: ${error.message}`);
+  const total = Number(data?.balance ?? 0);
+  const held = Number(data?.held ?? 0);
+  return { total, available: total - held, pending: held, currency: "DZD" };
+}
+
+/** A customer wallet's raw state for a payment pre-check (a customer who never used Blink Cash has no row). */
+export async function customerWalletState(userId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("blink_wallets")
+    .select("balance, held, status")
+    .eq("user_id", userId)
+    .eq("role", "customer")
+    .maybeSingle();
+  if (error) throw new Error(`[wallet] customer wallet read failed: ${error.message}`);
+  const balance = Number(data?.balance ?? 0);
+  const held = Number(data?.held ?? 0);
+  return { available: balance - held, frozen: data?.status === "frozen" };
+}
+
+/**
+ * A merchant's Blink Cash wallet (order credits, Flexy / POS movements, withdrawals): straight from the
+ * ledger, like the customer's. No wallet row yet reads zero; pending withdrawals (held) reduce `available`.
+ */
+export async function merchantLedgerWallet(userId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("blink_wallets")
+    .select("balance, held")
+    .eq("user_id", userId)
+    .eq("role", "merchant")
+    .maybeSingle();
+  if (error) throw new Error(`[wallet] merchant wallet read failed: ${error.message}`);
   const total = Number(data?.balance ?? 0);
   const held = Number(data?.held ?? 0);
   return { total, available: total - held, pending: held, currency: "DZD" };

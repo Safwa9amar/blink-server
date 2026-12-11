@@ -20,7 +20,7 @@ export const listTransactions = defineTool({
   roles: [...ROLES],
   input: {
     user_id: uuidField("Owner (rider, customer or agent) user id").optional(),
-    wallet_role: z.enum(["rider", "customer"]).optional().describe("Which wallet the row belongs to"),
+    wallet_role: z.enum(["rider", "customer", "merchant"]).optional().describe("Which wallet the row belongs to"),
     agent_id: uuidField("Agent who processed it").optional(),
     type: z.enum(["deposit", "withdrawal"]).optional(),
     status: z.enum(["pending", "review", "completed", "cancelled", "reversed"]).optional(),

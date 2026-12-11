@@ -1,6 +1,7 @@
 import { isActiveTrip } from "../../lib/rider-card";
 import { attachRiders, attachTripCosts } from "../../lib/rider-cards-load";
 import { supabaseAdmin } from "../../lib/supabase";
+import { attachTripPayment } from "../../lib/trip-payment";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { listTripsSchema, TripListResponse, TRIP_SELECT } from "../../validators/trips";
 
@@ -42,10 +43,9 @@ app.openapi(route, async (c) => {
   }
 
   // A customer's own trips: who delivered them + the fare split.
-  const trips =
-    column === "customer_id"
-      ? await attachTripCosts(await attachRiders(data ?? [], isActiveTrip))
-      : data;
+  const trips = await attachTripPayment(
+    column === "customer_id" ? await attachTripCosts(await attachRiders(data ?? [], isActiveTrip)) : (data ?? [])
+  );
 
   return c.json(
     {

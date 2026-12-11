@@ -61,6 +61,13 @@ describe("tripWalletDelta", () => {
     assert.equal(tripWalletDelta({ ...done, penalty_amount: "200" }), -350);
   });
 
+  it("a Blink Cash trip charges no commission and refunds no discount (the ledger posts the net payout)", () => {
+    assert.equal(tripWalletDelta(done, 0, true), 0);
+    assert.equal(tripWalletDelta(done, 200, true), 0);
+    assert.equal(tripWalletDelta({ ...done, penalty_amount: 200 }, 200, true), -200);
+    assert.equal(tripWalletDelta({ ...done, status: "canceled" }, 0, true), 0);
+  });
+
   it("ignores a negative funded discount", () => {
     assert.equal(tripWalletDelta(done, -50), -150);
   });

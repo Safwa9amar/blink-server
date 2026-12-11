@@ -3,6 +3,7 @@ import { supabaseAdmin } from "../../lib/supabase";
 import { requireRole } from "../../middleware/auth";
 import { computeAgentDues } from "../../lib/agent-finance";
 import { isOwnTransaction } from "../../lib/blink-cash-rules";
+import { walletBlinkCashHref, walletOwnerRole } from "../../lib/blink-cash-role";
 import { agentLimitFor, expireIfLapsed, warnAgentNearLimit } from "../../lib/blink-cash-requests";
 import { getBlinkCashSettings } from "../../lib/blink-cash-settings";
 import { checkPin, pinFailureBody } from "../../lib/pin";
@@ -67,14 +68,14 @@ async function notifyRider(tx: Row) {
   await createNotification({
     userId: tx.user_id,
     // Told on the role whose wallet the money moved on.
-    role: tx.wallet_role === "customer" ? "customer" : "rider",
+    role: walletOwnerRole(tx.wallet_role),
     type: "alert",
     title: copy.en.title,
     description: copy.en.description,
     contentEng: copy.en,
     contentFr: copy.fr,
     contentAr: copy.ar,
-    href: tx.wallet_role === "customer" ? "/(customer)/blink-cash" : "/(rider)/blink-cash",
+    href: walletBlinkCashHref(tx.wallet_role),
   });
 }
 

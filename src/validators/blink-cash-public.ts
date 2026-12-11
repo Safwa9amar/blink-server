@@ -28,6 +28,8 @@ export const BlinkCashSettingsResponse = z
         electronic_accounts: z.array(electronicAccountSchema),
         require_pin_for_withdrawal: z.boolean(),
         dues_payment_methods: z.array(z.object({ id: z.string(), label: z.string() })),
+        /** Customers may pay orders, rides and courier requests with Blink Cash (default off). */
+        order_payments_enabled: z.boolean(),
       })
       .openapi("BlinkCashSettings"),
   })
@@ -58,5 +60,38 @@ export const DepositOfferListResponse = z
   .object({ offers: z.array(DepositOfferSchema) })
   .openapi("DepositOfferListResponse");
 
-/** GET /blink-cash/wallet: the balances of the wallet the active role owns (rider or customer). */
+/** GET /blink-cash/wallet: the balances of the wallet the active role owns (rider, customer or merchant). */
 export const BlinkCashWalletResponse = z.object({ wallet: BlinkCashWalletSchema }).openapi("BlinkCashWalletResponse");
+
+/**
+ * GET /blink-cash/entries: the ledger of the active role's wallet, newest first. `order` is set for the
+ * entries an order created (kind order_payment / order_earning): which order, and the store it was placed with.
+ */
+export const BlinkCashEntrySchema = z
+  .object({
+    id: z.string(),
+    /** deposit | withdrawal | trip | challenge_reward | offer_bonus | adjustment | reversal | order_payment | order_earning | … */
+    kind: z.string(),
+    /** Signed: a debit is negative. */
+    amount: z.number(),
+    balance_after: z.number(),
+    created_at: z.string(),
+    order: z
+      .object({
+        id: z.string(),
+        /** merchant | shopper | courier | ride */
+        type: z.string(),
+        store_name: z.string(),
+      })
+      .nullable(),
+  })
+  .openapi("BlinkCashEntry");
+
+export const BlinkCashEntriesQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(100).default(20).openapi({ param: { name: "limit", in: "query" } }),
+  offset: z.coerce.number().int().min(0).default(0).openapi({ param: { name: "offset", in: "query" } }),
+});
+
+export const BlinkCashEntriesResponse = z
+  .object({ entries: z.array(BlinkCashEntrySchema), total: z.number().int() })
+  .openapi("BlinkCashEntriesResponse");

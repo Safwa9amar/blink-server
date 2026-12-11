@@ -2,6 +2,7 @@ import { bundleMembers, leadOrder } from "../../lib/bundle";
 import { completeReferralIfEligible } from "../../lib/referrals";
 import { loadBundle } from "../../lib/dispatch";
 import { createNotification } from "../../lib/notifications";
+import { settleOrderPayment, settleOrderPayments } from "../../lib/order-payments";
 import { isRideCustomerCancelReason, RIDE_CUSTOMER_CANCEL_REASONS, RIDE_CUSTOMER_CANCELABLE } from "../../lib/ride";
 import { CLEAR_OFFER, withoutOffer } from "../../lib/rider-offer";
 import { supabaseAdmin } from "../../lib/supabase";
@@ -123,6 +124,9 @@ app.openapi(route, async (c) => {
       return c.json({ error: error?.message ?? "Order can no longer be canceled" }, 400);
     }
 
+    // Blink Cash: every canceled order's reserved funds go back to the customer.
+    await settleOrderPayments(members.map((m) => m.id as string));
+
     // Free the rider. Their trip is closed with no penalty, because the rider didn't cancel.
     await supabaseAdmin
       .from("trips")
@@ -193,6 +197,9 @@ app.openapi(route, async (c) => {
       canceledBy: updatePayload.canceled_by as string,
     });
   }
+
+  // A staff-delivered Blink Cash order is charged now (a canceled one was released by afterCancel).
+  if (body.status === "delivered") await settleOrderPayment(orderId, data);
 
   if (body.status === "delivered" && order.customer_id) {
     void completeReferralIfEligible(order.customer_id, orderId).catch((err) =>

@@ -15,6 +15,7 @@ import {
 } from "drizzle-orm/pg-core";
 import { userRole } from "./enums";
 import { timestamps } from "./_shared";
+import { orders } from "./orders";
 import { transactions } from "./transactions";
 import { users } from "./users";
 
@@ -44,7 +45,7 @@ export interface DuesPaymentMethod {
   label: string;
 }
 
-/** One row per (user, role); only `rider` is used today. */
+/** One row per (user, role): rider, customer and merchant wallets. */
 export const blinkWallets = pgTable(
   "blink_wallets",
   {
@@ -85,6 +86,10 @@ export const WALLET_ENTRY_KINDS = [
   "flexy_refund",
   // Self-service online top-up of a merchant wallet (20261130190000_merchant_wallet_topup.sql).
   "topup_online",
+  // Paying an order with Blink Cash (20261220120000_blink_cash_order_payments.sql): the customer's
+  // debit at delivery, and the rider's / store owner's credit.
+  "order_payment",
+  "order_earning",
 ] as const;
 export type WalletEntryKind = (typeof WALLET_ENTRY_KINDS)[number];
 
@@ -135,6 +140,31 @@ export const blinkWalletHolds = pgTable(
   (t) => [index("idx_blink_wallet_holds_wallet").on(t.walletId)]
 );
 
+/**
+ * Funds a Blink Cash order reserves on the customer's wallet (20261220120000_blink_cash_order_payments.sql).
+ * Captured at delivery, released on any cancellation; adds to blink_wallets.held while active.
+ */
+export const blinkOrderHolds = pgTable(
+  "blink_order_holds",
+  {
+    orderId: uuid("order_id")
+      .primaryKey()
+      .references(() => orders.id),
+    walletId: uuid("wallet_id")
+      .notNull()
+      .references(() => blinkWallets.id),
+    amount: money("amount").notNull(),
+    status: text("status").$type<"active" | "captured" | "released">().notNull().default("active"),
+    createdAt: ts("created_at").notNull().defaultNow(),
+    resolvedAt: ts("resolved_at"),
+  },
+  (t) => [
+    index("idx_blink_order_holds_wallet").on(t.walletId),
+    index("idx_blink_order_holds_active").on(t.createdAt).where(sql`status = 'active'`),
+    check("blink_order_holds_amount_check", sql`amount > 0`),
+  ]
+);
+
 /** Single row (id is always true). */
 export const blinkCashSettings = pgTable("blink_cash_settings", {
   id: boolean("id").primaryKey().default(true),
@@ -154,6 +184,8 @@ export const blinkCashSettings = pgTable("blink_cash_settings", {
   quickAmounts: integer("quick_amounts").array().notNull().default(sql`'{1000,2000,5000,10000}'`),
   duesPaymentMethods: jsonb("dues_payment_methods").$type<DuesPaymentMethod[]>().notNull(),
   adjustLimitFinanceAdmin: money("adjust_limit_finance_admin").notNull().default(50000),
+  /** Pay for orders with Blink Cash (20261220120000): gates only NEW Blink Cash orders. */
+  orderPaymentsEnabled: boolean("order_payments_enabled").notNull().default(false),
   updatedBy: uuid("updated_by").references(() => users.id, { onDelete: "set null" }),
   updatedAt: ts("updated_at").notNull().defaultNow(),
 });

@@ -121,19 +121,24 @@ export async function notifyAgentOfRequest(tx: Row | null | undefined) {
   if (!tx?.agent_id) return;
   const deposit = tx.type === "deposit";
   const amount = fmt(Number(tx.amount));
-  const customer = tx.wallet_role === "customer";
+  const walletRole = tx.wallet_role === "customer" ? "customer" : tx.wallet_role === "merchant" ? "merchant" : "rider";
+  const who = {
+    rider: { en: "rider", fr: "livreur", ar: "بالسائق" },
+    customer: { en: "customer", fr: "client", ar: "بالعميل" },
+    merchant: { en: "merchant", fr: "commerçant", ar: "بالتاجر" },
+  }[walletRole];
   const copy = {
     en: {
       title: deposit ? "New deposit request" : "New withdrawal request",
-      description: `${amount} · open Blink Cash to scan the ${customer ? "customer" : "rider"}'s QR code.`,
+      description: `${amount} · open Blink Cash to scan the ${who.en}'s QR code.`,
     },
     fr: {
       title: deposit ? "Nouvelle demande de dépôt" : "Nouvelle demande de retrait",
-      description: `${amount} · ouvrez Blink Cash pour scanner le QR du ${customer ? "client" : "livreur"}.`,
+      description: `${amount} · ouvrez Blink Cash pour scanner le QR du ${who.fr}.`,
     },
     ar: {
       title: deposit ? "طلب إيداع جديد" : "طلب سحب جديد",
-      description: `${amount} · افتح Blink Cash لمسح رمز QR الخاص ${customer ? "بالعميل" : "بالسائق"}.`,
+      description: `${amount} · افتح Blink Cash لمسح رمز QR الخاص ${who.ar}.`,
     },
   };
   try {

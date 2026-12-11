@@ -117,8 +117,8 @@ export const listTransactionsSchema = z.object({
 
 export const TransactionSchema = rowSchema(transactions, "Transaction", {
   payout_account: payoutAccountSchema.nullable(),
-  /** Which of the user's Blink Cash wallets the row moves: the rider wallet or the customer wallet. */
-  wallet_role: z.enum(["rider", "customer"]),
+  /** Which of the user's Blink Cash wallets the row moves: the rider, customer or merchant wallet. */
+  wallet_role: z.enum(["rider", "customer", "merchant"]),
   /** The rider (or customer) served — embedded on agent-facing reads (inline: OpenAPI 3.0
    *  drops `nullable` beside a $ref, so it's optional, never null). */
   rider: z

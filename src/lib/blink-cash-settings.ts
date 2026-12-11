@@ -20,6 +20,8 @@ export interface BlinkCashSettings extends CashRules {
   quick_amounts: number[];
   dues_payment_methods: { id: string; label: string }[];
   adjust_limit_finance_admin: number;
+  /** Customers may pay orders / rides / courier requests with Blink Cash. Gates only NEW Blink Cash orders. */
+  order_payments_enabled: boolean;
 }
 
 export const DEFAULT_SETTINGS: BlinkCashSettings = {
@@ -43,6 +45,7 @@ export const DEFAULT_SETTINGS: BlinkCashSettings = {
     { id: "baridimob", label: "BaridiMob" },
   ],
   adjust_limit_finance_admin: 50000,
+  order_payments_enabled: false,
 };
 
 export const SETTINGS_TTL_MS = 30_000;
@@ -73,6 +76,7 @@ export function normalizeSettings(row: Record<string, any> | null | undefined): 
   if (typeof row.require_pin_for_withdrawal === "boolean") {
     out.require_pin_for_withdrawal = row.require_pin_for_withdrawal;
   }
+  if (typeof row.order_payments_enabled === "boolean") out.order_payments_enabled = row.order_payments_enabled;
   if (Array.isArray(row.electronic_accounts)) out.electronic_accounts = row.electronic_accounts;
   if (Array.isArray(row.quick_amounts)) out.quick_amounts = row.quick_amounts.map(Number);
   if (Array.isArray(row.dues_payment_methods)) out.dues_payment_methods = row.dues_payment_methods;
@@ -92,6 +96,7 @@ export function publicSettings(s: BlinkCashSettings) {
     electronic_accounts: s.electronic_accounts,
     require_pin_for_withdrawal: s.require_pin_for_withdrawal,
     dues_payment_methods: s.dues_payment_methods,
+    order_payments_enabled: s.order_payments_enabled,
   };
 }
 

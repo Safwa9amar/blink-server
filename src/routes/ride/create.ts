@@ -10,6 +10,9 @@ import { bearer, createRoute, ErrorSchema, errorResponses, json, router } from "
 import { createRideRequestSchema, RideRequestResponse } from "../../validators/ride";
 import { pushNewOffer } from "../../lib/offer-push";
 import { priceRideCoupon } from "./shared";
+import { discardUnpaidOrders, holdOrderPayments, planOrderPayment } from "../../lib/order-payments";
+import { OrderPaymentError } from "../../validators/order-payments";
+import { z } from "@hono/zod-openapi";
 
 const app = router();
 
@@ -17,7 +20,8 @@ const app = router();
 // One `ride` order in `searching`, priced here — never by the client. Riders
 // with a motorcycle (a woman's, when female_rider_only) see it through
 // /riders/jobs; unclaimed, it is canceled (no_rider) 10 minutes after going
-// live. The passenger pays the rider in cash at the end.
+// live. The passenger pays the rider in cash at the end, or with Blink Cash (payment_method +
+// pin): the fare is reserved on their wallet now and charged when the ride completes.
 const route = createRoute({
   method: "post",
   path: "/requests",
@@ -28,8 +32,14 @@ const route = createRoute({
   request: { body: { ...json(createRideRequestSchema), required: true } },
   responses: {
     201: json(RideRequestResponse, "Created"),
-    400: errorResponses[400],
-    403: errorResponses[403],
+    400: json(
+      z.union([ErrorSchema, OrderPaymentError]),
+      "Bad request, or a refused Blink Cash payment (order_payments_disabled, pin_required, pin_not_set, insufficient_funds). No ride is created"
+    ),
+    403: json(
+      z.union([ErrorSchema, OrderPaymentError]),
+      "Forbidden, or a refused Blink Cash payment (wallet_frozen, a wrong PIN with attempts_left, pin_locked with retry_after)"
+    ),
     409: json(ErrorSchema, "The coupon was just used by another request"),
   },
 });
@@ -66,6 +76,11 @@ app.openapi(route, async (c) => {
     couponId = coupon.coupon.id;
   }
 
+  // Blink Cash: refused before anything is claimed or created (switch, PIN, wallet).
+  const total = Math.max(0, fare - discount);
+  const plan = await planOrderPayment(user, body, total);
+  if (!plan.ok) return plan.status === 403 ? c.json(plan.body, 403) : c.json(plan.body, 400);
+
   // The coupon is claimed first, only if still unused: two requests racing on
   // one coupon can't both get the discount. Handed back if the ride isn't created.
   if (couponId && !(await claimCoupon(couponId))) {
@@ -85,7 +100,8 @@ app.openapi(route, async (c) => {
       delivery_fee: fare,
       service_fee: 0,
       discount,
-      total: Math.max(0, fare - discount),
+      total,
+      payment_method: plan.method,
       coupon_id: couponId,
       pickup_address: ride.pickup.address,
       destination_address: ride.destination.address,
@@ -104,6 +120,18 @@ app.openapi(route, async (c) => {
   if (error || !data) {
     if (couponId) await releaseCoupon(couponId, null);
     return c.json({ error: error?.message ?? "Couldn't request the ride" }, 400);
+  }
+  // Reserve the fare on the customer's wallet (re-checked under the wallet lock). A refusal removes the
+  // ride and hands the coupon back.
+  if (plan.method === "blink_cash") {
+    const held = await holdOrderPayments([data.id]);
+    if (!held.ok) {
+      await discardUnpaidOrders([data.id]);
+      if (couponId) await releaseCoupon(couponId, null);
+      if (!held.refusal) return c.json({ error: "Could not reserve the payment, please retry" }, 400);
+      return held.refusal.status === 403 ? c.json(held.refusal.body, 403) : c.json(held.refusal.body, 400);
+    }
+    data.payment_status = "held";
   }
   if (couponId) await linkCoupon(couponId, data.id);
   // Riders with the app in the background (the open app hears the socket).

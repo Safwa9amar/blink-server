@@ -1,4 +1,5 @@
 import { addSale, allocateDues, feeFromSales, type SalesByRate, type StoreDuesAllocation, type StoreSales } from "../../lib/merchant-dues";
+import { owesMerchantDues } from "../../lib/order-payments";
 import { supabaseAdmin } from "../../lib/supabase";
 import { getPrice } from "../../lib/pricing";
 import { orderSale, round2, snapshotRate, storeRatesFor } from "./shared";
@@ -33,7 +34,7 @@ async function allRows<T extends { id: string }>(label: string, page: (after: st
 /**
  * Lifetime delivered sales (goods subtotal) per store, and the commission owed
  * on them: each order at the rate snapshotted when it was placed, else the
- * store's current rate (`fallback`).
+ * store's current rate (`fallback`). Orders paid with Blink Cash are left out.
  */
 async function deliveredSales(storeIds: string[], fallback: ReadonlyMap<string, number>) {
   const sales = new Map<string, StoreSales>();
@@ -44,16 +45,19 @@ async function deliveredSales(storeIds: string[], fallback: ReadonlyMap<string, 
       store_id: string;
       subtotal: number | string;
       merchant_commission_rate: number | string | null;
+      payment_method: string | null;
     }>("orders", (after) => {
       let q = supabaseAdmin
         .from("orders")
-        .select("id, store_id, subtotal, merchant_commission_rate")
+        .select("id, store_id, subtotal, merchant_commission_rate, payment_method")
         .in("store_id", ids)
         .eq("status", "delivered");
       if (after) q = q.gt("id", after);
       return q.order("id").limit(PAGE);
     });
     for (const o of orders) {
+      // A Blink Cash order's commission was taken at source (credited net to the store's wallet): no dues.
+      if (!owesMerchantDues(o)) continue;
       const sale = orderSale({ subtotal: Number(o.subtotal) });
       const prev = sales.get(o.store_id) ?? { sales: 0, commission: 0 };
       sales.set(o.store_id, { sales: prev.sales + sale, commission: 0 });

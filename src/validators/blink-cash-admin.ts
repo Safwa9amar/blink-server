@@ -42,6 +42,8 @@ export const BlinkCashSettingsFields = z.object({
   quick_amounts: z.array(z.number().int().min(1).max(MAX_AMOUNT)).min(1).max(8),
   dues_payment_methods: z.array(DuesPaymentMethod).min(1).max(10),
   adjust_limit_finance_admin: dzd,
+  /** Customers may pay orders with Blink Cash (default off); gates only NEW Blink Cash orders. */
+  order_payments_enabled: z.boolean(),
 });
 export type BlinkCashSettingsInput = z.infer<typeof BlinkCashSettingsFields>;
 
@@ -136,7 +138,7 @@ export const OfferIdParam = z.object({
 
 // ─── Wallets ─────────────────────────────────────────────────────────
 
-const walletRole = z.enum(["rider", "customer"]);
+const walletRole = z.enum(["rider", "customer", "merchant"]);
 
 /** Which wallet of the user: omitted = the rider wallet (what the deployed dashboard assumes). */
 export const WalletRoleQuery = z.object({

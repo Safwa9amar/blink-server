@@ -32,8 +32,8 @@ export async function withRiders<T extends Row>(rows: T[]): Promise<(T & { rider
         name: name || null,
         phone_number: u.phone_number ?? null,
         profile_picture: u.profile_picture ?? null,
-        // The BK-RR code is a rider's: a customer row (rider_id null) shows none, even for an account that is also a rider.
-        display_id: r.wallet_role === "customer" ? null : (codeBy.get(id) ?? null),
+        // The BK-RR code is a rider's: a customer / merchant row (rider_id null) shows none, even for an account that is also a rider.
+        display_id: (r.wallet_role ?? "rider") !== "rider" ? null : (codeBy.get(id) ?? null),
       },
     };
   });

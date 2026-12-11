@@ -8,6 +8,7 @@ import {
   MerchantOrderResponse,
 } from "../../validators/merchant";
 import { SHOPPER_HANDOVER_PATCH, shopperHandoverCopy } from "./orders-shared";
+import { settleOrderPayment, settleOrderPayments } from "../../lib/order-payments";
 import { orderRef, ownedStore } from "./shared";
 import { pushNewOffer } from "../../lib/offer-push";
 
@@ -108,6 +109,8 @@ app.openapi(route, async (c) => {
         .update({ status: "delivered", delivered_at: now })
         .in("id", members.map((m) => m.id))
         .eq("status", "on_the_way");
+      // Blink Cash: charge the customer and credit the stores (an own-driver delivery has no Blink trip).
+      await settleOrderPayments(members.map((m) => m.id as string));
     }
     const { data: fresh } = await supabaseAdmin.from("orders").select("*").eq("id", id).maybeSingle();
     if (action === "picked_up") {
@@ -177,6 +180,10 @@ app.openapi(route, async (c) => {
   const { data, error } = await write.select().maybeSingle();
   if (error) return c.json({ error: error.message }, 400);
   if (!data) return c.json({ error: "Order changed, refresh and try again" }, 400);
+
+  // Blink Cash: a rejected order releases the customer's funds, a delivered one (the store's own driver)
+  // charges them. Idempotent; the sweep retries a failure.
+  if (patch.status === "merchant_rejected" || patch.status === "delivered") await settleOrderPayment(id, data);
 
   // Accepting (or handing over to a shopper) puts a Blink order in the pool.
   if (action === "accept" || (action === "reject" && reason === "too_busy")) void pushNewOffer(id);

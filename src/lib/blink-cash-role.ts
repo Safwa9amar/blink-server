@@ -1,21 +1,30 @@
 // Which Blink Cash wallet a caller operates on. blink_wallets is keyed (user_id, role) and
-// transactions.wallet_role (20261219120000_blink_cash_customer_wallet.sql) records the wallet a
-// row belongs to, so an account that is both a rider and a customer keeps two separate wallets.
+// transactions.wallet_role (20261219120000_blink_cash_customer_wallet.sql, + 'merchant' in
+// 20261220120000_blink_cash_order_payments.sql) records the wallet a row belongs to, so an account
+// that is both a rider and a customer keeps two separate wallets.
 // Pure helpers (unit-tested in blink-cash-role.test.ts) shared by the /transactions routes.
 
-export type WalletRole = "rider" | "customer";
-export const WALLET_ROLES: readonly WalletRole[] = ["rider", "customer"];
+export type WalletRole = "rider" | "customer" | "merchant";
+export const WALLET_ROLES: readonly WalletRole[] = ["rider", "customer", "merchant"];
 
-/** The wallet an ACTIVE role owns: rider / customer; null for any other role (agent, merchant, ...). */
+/** The wallet an ACTIVE role owns: rider / customer / merchant; null for any other role (agent, ...). */
 export function walletRoleFor(role: string | null | undefined): WalletRole | null {
-  return role === "rider" || role === "customer" ? role : null;
+  return role === "rider" || role === "customer" || role === "merchant" ? role : null;
 }
 
 /**
- * The wallet of a request that already passed requireRole("rider", "customer"): the middleware
- * guarantees the role, so anything that is not a customer is the rider wallet.
+ * The wallet of a request that already passed requireRole("rider", "customer", "merchant"): the
+ * middleware guarantees the role, so anything that is neither a customer nor a merchant is the rider wallet.
  */
-export const cashWalletRole = (role: string | null | undefined): WalletRole => (role === "customer" ? "customer" : "rider");
+export const cashWalletRole = (role: string | null | undefined): WalletRole =>
+  role === "customer" ? "customer" : role === "merchant" ? "merchant" : "rider";
+
+/** The app role (notification audience) of the owner of a wallet: the wallet role itself. */
+export const walletOwnerRole = (walletRole: string | null | undefined): WalletRole =>
+  walletRole === "customer" ? "customer" : walletRole === "merchant" ? "merchant" : "rider";
+
+/** The Blink Cash screen of the role that owns a wallet (where its notifications open). */
+export const walletBlinkCashHref = (walletRole: string | null | undefined): string => `/(${walletOwnerRole(walletRole)})/blink-cash`;
 
 type TxLike = { user_id?: string | null; agent_id?: string | null; wallet_role?: string | null };
 
@@ -36,3 +45,6 @@ export function listScope(role: string): { column: "agent_id" } | { column: "use
   const walletRole = walletRoleFor(role);
   return walletRole ? { column: "user_id", walletRole } : null;
 }
+
+/** Deposits stay rider / customer: a merchant tops up through Chargily (POS), never at an agent. */
+export const canDeposit = (walletRole: WalletRole): boolean => walletRole !== "merchant";

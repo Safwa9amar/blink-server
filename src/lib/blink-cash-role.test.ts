@@ -7,10 +7,11 @@ const ME = "11111111-1111-1111-1111-111111111111";
 const AGENT = "22222222-2222-2222-2222-222222222222";
 
 describe("walletRoleFor / cashWalletRole", () => {
-  it("only a rider and a customer own a Blink Cash wallet", () => {
+  it("a rider, a customer and a merchant own a Blink Cash wallet", () => {
     assert.equal(walletRoleFor("rider"), "rider");
     assert.equal(walletRoleFor("customer"), "customer");
-    for (const r of ["agent", "merchant", "", null, undefined]) assert.equal(walletRoleFor(r), null);
+    assert.equal(walletRoleFor("merchant"), "merchant");
+    for (const r of ["agent", "", null, undefined]) assert.equal(walletRoleFor(r), null);
   });
 
   it("cashWalletRole (after requireRole) is the customer wallet for a customer, the rider wallet otherwise", () => {
@@ -26,8 +27,9 @@ describe("listScope", () => {
   });
 
   it("scopes an agent by agent_id with no wallet filter, and gives other roles nothing", () => {
+    assert.deepEqual(listScope("merchant"), { column: "user_id", walletRole: "merchant" });
     assert.deepEqual(listScope("agent"), { column: "agent_id" });
-    assert.equal(listScope("merchant"), null);
+    assert.equal(listScope("admin"), null);
   });
 });
 

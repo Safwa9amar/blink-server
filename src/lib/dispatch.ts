@@ -17,7 +17,8 @@ import { rideOf, ridePassenger } from "./ride";
 import { heldSinceIso, requestFields } from "./rider-offer";
 import { supabaseAdmin } from "./supabase";
 import { fetchAllRows } from "./agent-finance";
-import { customerLedgerWallet, ledgerWallet } from "./wallet";
+import { cashToCollect, jobPaymentMethod } from "./order-payments";
+import { customerLedgerWallet, ledgerWallet, merchantLedgerWallet } from "./wallet";
 import type { WalletRole } from "./blink-cash-role";
 
 
@@ -269,6 +270,9 @@ export async function toJobs(orders: Row[], ctx: JobCtx) {
         fare: Number(o.delivery_fee ?? 0),
         discount: Number(o.discount ?? 0),
         order_total: Number(o.total ?? 0),
+        // Blink Cash orders are paid from the customer's wallet: the rider collects nothing.
+        payment_method: jobPaymentMethod([o]),
+        cash_to_collect: cashToCollect([o]),
         commission_rate: rates.commissionRate,
         cancel_penalty: rates.cancelPenalty,
         distance_km: round1(distance),
@@ -417,6 +421,8 @@ export async function toBundleJob(rows: Row[], ctx: JobCtx) {
     fare: sumOf(members, "delivery_fee"),
     discount: sumOf(members, "discount"),
     order_total: sumOf(members, "total"),
+    payment_method: jobPaymentMethod(members),
+    cash_to_collect: cashToCollect(members),
     distance_km: round1(distance),
     duration_minutes: await jobMinutes(lead, stops[0]?.pickup ?? base.pickup, distance),
     pickup_distance_km: riderKms.length ? round1(Math.min(...riderKms)) : null,
@@ -692,9 +698,25 @@ export async function riderWallet(riderId: string) {
   return (await ledgerWallet(riderId)) ?? (await riderWalletDerived(riderId));
 }
 
-/** The Blink Cash balance of the wallet an active role owns: a rider's (above) or a customer's (ledger only). */
+/** The Blink Cash balance of the wallet an active role owns: a rider's (above), a customer's or a merchant's (ledger only). */
 export async function blinkCashWallet(userId: string, role: WalletRole) {
-  return role === "customer" ? customerLedgerWallet(userId) : riderWallet(userId);
+  return role === "customer" ? customerLedgerWallet(userId) : role === "merchant" ? merchantLedgerWallet(userId) : riderWallet(userId);
+}
+
+/** Σ of the rider wallet's `order_earning` entries (Blink Cash orders delivered): the derived balance counts them like the ledger. */
+async function riderOrderEarnings(riderId: string): Promise<number> {
+  const { data: wallet } = await supabaseAdmin.from("blink_wallets").select("id").eq("user_id", riderId).eq("role", "rider").maybeSingle();
+  if (!wallet?.id) return 0;
+  const rows = await fetchAllRows<Record<string, any>>((from, to) =>
+    supabaseAdmin
+      .from("blink_wallet_entries")
+      .select("amount")
+      .eq("wallet_id", wallet.id)
+      .eq("kind", "order_earning")
+      .order("id")
+      .range(from, to) as any
+  );
+  return rows.reduce((n, r) => n + Number(r.amount ?? 0), 0);
 }
 
 /**
@@ -707,7 +729,7 @@ export async function blinkCashWallet(userId: string, role: WalletRole) {
 export async function riderWalletDerived(riderId: string) {
   // Every read is paged (PostgREST caps one response at max_rows, 1000) with a
   // stable order: a silent cap would understate the balance.
-  const [txs, trips, rewards, discounted] = await Promise.all([
+  const [txs, trips, rewards, discounted, blinkCashOrders, earnings] = await Promise.all([
     fetchAllRows<Record<string, any>>((from, to) =>
       supabaseAdmin
         .from("transactions")
@@ -748,7 +770,21 @@ export async function riderWalletDerived(riderId: string) {
         .order("id")
         .range(from, to) as any
     ),
+    // Orders the rider carried that the customer paid with Blink Cash: the capture paid the rider the net
+    // payout, so their trips charge no commission (tripWalletDelta's third argument).
+    fetchAllRows<Record<string, any>>((from, to) =>
+      supabaseAdmin
+        .from("orders")
+        .select("id")
+        .eq("rider_id", riderId)
+        .eq("payment_method", "blink_cash")
+        .order("id")
+        .range(from, to) as any
+    ),
+    // …and what those captures credited (ledger entries of kind order_earning on the rider wallet).
+    riderOrderEarnings(riderId),
   ]);
+  const blinkCashOrderIds = new Set(blinkCashOrders.map((o) => o.id as string));
   const fundedDiscount = new Map(discounted.map((o) => [o.id as string, blinkFundedDiscount(o)]));
   let total = 0;
   let pending = 0;
@@ -758,8 +794,13 @@ export async function riderWalletDerived(riderId: string) {
     else if (t.type === "withdrawal") pending += amount;
   }
   for (const t of trips) {
-    total += tripWalletDelta(t, t.order_id ? (fundedDiscount.get(t.order_id as string) ?? 0) : 0);
+    total += tripWalletDelta(
+      t,
+      t.order_id ? (fundedDiscount.get(t.order_id as string) ?? 0) : 0,
+      !!t.order_id && blinkCashOrderIds.has(t.order_id as string)
+    );
   }
+  total += earnings;
   // Challenge rewards are credited to Blink Cash.
   for (const r of rewards) total += Number(r.reward_amount ?? 0);
   return { total, available: total - pending, pending, currency: "DZD" };

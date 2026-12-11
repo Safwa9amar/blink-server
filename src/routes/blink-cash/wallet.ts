@@ -18,7 +18,7 @@ app.openapi(
     operationId: "getBlinkCashWallet",
     tags: ["blink-cash"],
     security: bearer,
-    middleware: [requireRole("rider", "customer")] as const,
+    middleware: [requireRole("rider", "customer", "merchant")] as const,
     responses: { 200: json(BlinkCashWalletResponse), 401: errorResponses[401], 403: errorResponses[403] },
   }),
   async (c) => {

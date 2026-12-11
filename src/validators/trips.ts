@@ -32,6 +32,10 @@ export const TripSchema = rowSchema(trips, "TripRow", {
     // For the trip's customer only (omitted otherwise).
     rider: RiderCardSchema.optional(),
     costs: TripCostsSchema.optional(),
+    /** How the customer pays this job: `blink_cash` = taken from their wallet, the rider collects nothing. */
+    payment_method: z.enum(["cash", "blink_cash"]).optional(),
+    /** The cash the rider collects on the job: its order total, 0 for a Blink Cash job (and for a trip with no order). */
+    cash_to_collect: z.number().optional(),
   })
   .openapi("Trip");
 

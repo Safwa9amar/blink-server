@@ -6,6 +6,7 @@ import adminLedger from "./admin-ledger";
 import adminSettings from "./admin-settings";
 import adminTransactions from "./admin-transactions";
 import adminWallets from "./admin-wallets";
+import entries from "./entries";
 import offers from "./offers";
 import settings from "./settings";
 import wallet from "./wallet";
@@ -25,5 +26,6 @@ app.route("/", adminFlexy);
 app.route("/", settings);
 app.route("/", offers);
 app.route("/", wallet);
+app.route("/", entries);
 
 export default app;

@@ -8,6 +8,7 @@ import { releasesCoupon } from "../../lib/cash-jobs";
 import { releaseCoupon } from "../../lib/coupons";
 import { loadBundle } from "../../lib/dispatch";
 import { createNotification } from "../../lib/notifications";
+import { settleOrderPayment } from "../../lib/order-payments";
 import { supabaseAdmin } from "../../lib/supabase";
 import { orderRef } from "../merchant/shared";
 
@@ -39,6 +40,9 @@ export async function afterCancel(opts: {
 }) {
   const { order, written, canceledBy } = opts;
   const orderId = order.id;
+
+  // A Blink Cash order's reserved funds go back to the customer in full (idempotent, never throws).
+  await settleOrderPayment(orderId, { status: "canceled" });
 
   // A canceled order closes the rider's open trip record (dispatch trips).
   // A checkout shares ONE trip across its stores: close it only once no store
