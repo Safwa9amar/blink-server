@@ -5,6 +5,7 @@ import { supabaseAdmin } from "../../lib/supabase";
 import { buildProviderFor } from "../../lib/ai-settings";
 import { RateLimiter } from "../../lib/mcp-util";
 import { AssistantError, runAssistantTurn, type StoredRow } from "../../lib/assistant";
+import { parsePageContext } from "../../lib/assistant-page";
 import type { McpContext } from "../../mcp/registry";
 import type { AuthEnv } from "../../middleware/auth";
 import { getAssistantSettings } from "./settings";
@@ -16,6 +17,9 @@ const limiter = new RateLimiter(20, 60_000);
 const bodySchema = z.object({
   message: z.string().trim().min(1).max(4000),
   locale: z.enum(["en", "fr", "ar"]).optional(),
+  // The page the staff member is on (path, visible text, form fields). Checked
+  // leniently by parsePageContext: a malformed snapshot is dropped, not a 400.
+  page: z.unknown().optional(),
 });
 
 const HISTORY_FETCH = 80;
@@ -33,6 +37,7 @@ app.post("/threads/:id/chat", async (c) => {
   const parsed = bodySchema.safeParse(await c.req.json().catch(() => null));
   if (!parsed.success) return c.json({ error: "Invalid body" }, 400);
   const { message, locale } = parsed.data;
+  const page = parsePageContext(parsed.data.page);
   const threadId = c.req.param("id");
 
   return streamSSE(c, async (stream) => {
@@ -87,11 +92,13 @@ app.post("/threads/:id/chat", async (c) => {
         model: settings.model,
         history,
         userMessage: message,
+        page,
         locale,
         signal: ac.signal,
         emit: (e) => {
           if (e.type === "delta") void send("delta", { text: e.text });
           else if (e.type === "action") void send("action", e.action);
+          else if (e.type === "page") void send("page", e.action);
           else {
             const { type: _t, ...rest } = e;
             void send("tool", rest);

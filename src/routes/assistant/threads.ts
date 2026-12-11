@@ -1,3 +1,4 @@
+import { pageToolTitle } from "../../lib/assistant-page";
 import { Hono } from "hono";
 import { z } from "zod";
 import { supabaseAdmin } from "../../lib/supabase";
@@ -109,7 +110,7 @@ export interface FoldRow {
  * assistant message that follows; write proposals become its `actions` cards.
  */
 export function foldMessages(rows: readonly FoldRow[]) {
-  const titleOf = (n: string) => ALL_TOOLS.find((t) => t.name === n)?.title ?? n;
+  const titleOf = (n: string) => ALL_TOOLS.find((t) => t.name === n)?.title ?? pageToolTitle(n) ?? n;
   const out: {
     id: number;
     role: "user" | "assistant";
