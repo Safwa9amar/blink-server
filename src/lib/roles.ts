@@ -31,6 +31,18 @@ export const PHONE_OWNER_MISMATCH = "phone_owner_mismatch";
 /** `code` of the 409 body when a sign-up's email already belongs to another account. */
 export const EMAIL_IN_USE = "email_in_use";
 
+/** `code` of the 403 body when the account's sign-up role may not add the role. */
+export const ROLE_NOT_ALLOWED = "role_not_allowed";
+
+/** `code` of the 400 body when a role needs a verified business number and none was sent. */
+export const BUSINESS_PHONE_REQUIRED = "business_phone_required";
+
+/** `code` of the 400 body when the business number is the account's own number. */
+export const BUSINESS_PHONE_IS_PERSONAL = "business_phone_is_personal";
+
+/** `code` of the 409 body when the business number is already an account's or a business's number. */
+export const BUSINESS_PHONE_IN_USE = "business_phone_in_use";
+
 /** `code` of the 409 body when a rider with assigned work tries to leave rider. */
 export const ACTIVE_JOB = "active_job";
 
@@ -121,11 +133,64 @@ export function roleConflictMessage(existingRole: string, chosen: string): strin
 }
 
 /**
- * The roles the app lets an account use. A customer sign-up is multi-role:
- * every granted role. A rider / merchant / agent sign-up is that partner only:
- * the `customer` every account is granted stays hidden.
+ * What each sign-up role may add from Become a Partner. A customer sign-up
+ * may add every partner role; an agent or a rider may add merchant (never each
+ * other); a merchant may add agent (never rider). Customer needs no entry:
+ * every account holds it.
+ */
+export const ADDABLE_ROLES: Record<AppRole, readonly PartnerRole[]> = {
+  customer: ["rider", "merchant", "agent"],
+  rider: ["merchant"],
+  merchant: ["agent"],
+  agent: ["merchant"],
+};
+
+/** The partner roles an account that signed up as `signupRole` may add. */
+export function addableRoles(signupRole: string | null | undefined): readonly PartnerRole[] {
+  return ADDABLE_ROLES[isAppRole(signupRole) ? signupRole : "customer"];
+}
+
+/** May an account that signed up as `signupRole` add `role`? */
+export function canAddRole(signupRole: string | null | undefined, role: string): boolean {
+  return (addableRoles(signupRole) as readonly string[]).includes(role);
+}
+
+/** Roles that keep a verified business number (`business_phones.role`). */
+export const BUSINESS_PHONE_ROLES = ["merchant", "agent"] as const;
+export type BusinessPhoneRole = (typeof BUSINESS_PHONE_ROLES)[number];
+
+/**
+ * Does adding `role` need a business number (a second number, never the
+ * account's own)? Merchant always. Agent only on an account that is already a
+ * merchant, and then a number of its own, apart from the merchant one.
+ */
+export function needsBusinessPhone(
+  role: PartnerRole,
+  held: readonly string[],
+): role is BusinessPhoneRole {
+  if (role === "merchant") return true;
+  return role === "agent" && held.includes("merchant");
+}
+
+/**
+ * The roles the app lets an account use: every role it holds. Any account can
+ * be a simple user, so `customer` shows whatever the sign-up role.
  */
 export function usableRoles(
+  _signupRole: string | null | undefined,
+  granted: readonly string[] | null | undefined,
+  active?: string | null,
+): AppRole[] {
+  return normalizeGranted(granted, active);
+}
+
+/**
+ * The roles that keep an account alive when one is deleted. A customer
+ * sign-up: every role it holds. A rider / merchant / agent sign-up: its
+ * partner roles only, because the customer it was granted is not what the
+ * person signed up for.
+ */
+function rolesThatKeepAccount(
   signupRole: string | null | undefined,
   granted: readonly string[] | null | undefined,
   active?: string | null,
@@ -140,7 +205,7 @@ export type DeletionScope = "account" | "role";
 
 /**
  * What "delete" in `role` removes: only that role while the account keeps
- * another usable role, else the whole account. Customer is the account itself
+ * another role that counts (rolesThatKeepAccount), else the whole account. Customer is the account itself
  * (every account holds it), so deleting there always deletes the account.
  */
 export function deletionScope(
@@ -149,7 +214,7 @@ export function deletionScope(
   granted: readonly string[] | null | undefined,
 ): DeletionScope {
   if (role === "customer") return "account";
-  const rest = usableRoles(signupRole, granted, role).filter((r) => r !== role);
+  const rest = rolesThatKeepAccount(signupRole, granted, role).filter((r) => r !== role);
   return rest.length ? "role" : "account";
 }
 

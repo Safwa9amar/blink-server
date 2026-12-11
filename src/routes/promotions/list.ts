@@ -1,4 +1,5 @@
 import { type PromotionUsage, promotionAvailability } from "../../lib/coupons";
+import { type Popularity, rankTopDeals } from "../../lib/discovery";
 import { filterVisiblePromotions, promotionAccessMap } from "../../lib/promotion-gating";
 import { viewerFromContext } from "../../lib/store-access";
 import { supabaseAdmin } from "../../lib/supabase";
@@ -20,7 +21,7 @@ const route = createRoute({
 
 app.openapi(route, async (c) => {
   const user = c.get("user");
-  const { kind } = c.req.valid("query");
+  const { kind, sort, limit } = c.req.valid("query");
 
   let query = supabaseAdmin
     .from("promotions")
@@ -57,12 +58,29 @@ app.openapi(route, async (c) => {
       })
   );
   const now = Date.now();
-  const promotions = visible
-    .filter((p) => {
-      const u = usage.has(p.id) ? usage.get(p.id) : { issued: 0, discount_given: 0 };
-      return u != null && promotionAvailability(p, u, now) === "live";
-    })
-    .map((p) => ({ ...p, is_activated: activated.has(p.id) }));
+  let live = visible.filter((p) => {
+    const u = usage.has(p.id) ? usage.get(p.id) : { issued: 0, discount_given: 0 };
+    return u != null && promotionAvailability(p, u, now) === "live";
+  });
+
+  // Top deals: the most used first. If the counts can't be read, staff order stands.
+  if (sort === "top") {
+    const { data: rows, error: popularityError } = await supabaseAdmin.rpc("promotion_popularity");
+    if (popularityError) {
+      console.error("[promotions] promotion_popularity failed:", popularityError.message);
+    } else {
+      const popularity = new Map<string, Popularity>(
+        ((rows ?? []) as { promotion_id: string; issued: number; used: number }[]).map((r) => [
+          r.promotion_id,
+          { issued: Number(r.issued), used: Number(r.used) },
+        ])
+      );
+      live = rankTopDeals(live, popularity);
+    }
+  }
+  if (limit) live = live.slice(0, limit);
+
+  const promotions = live.map((p) => ({ ...p, is_activated: activated.has(p.id) }));
 
   return c.json({ promotions }, 200);
 });

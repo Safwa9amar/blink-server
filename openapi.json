@@ -1171,6 +1171,10 @@
               "merchant",
               "agent"
             ]
+          },
+          "business_phone_token": {
+            "type": "string",
+            "minLength": 1
           }
         },
         "required": [
@@ -35427,8 +35431,38 @@
               }
             }
           },
+          "403": {
+            "description": "The account's sign-up role may not add this role (code: role_not_allowed)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
           "404": {
             "description": "Not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The business number is already in use (code: business_phone_in_use)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Supabase unreachable — safe to retry",
             "content": {
               "application/json": {
                 "schema": {
@@ -42904,6 +42938,32 @@
             "description": "Search store names",
             "name": "q",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "trending",
+                "rating"
+              ],
+              "description": "`trending`: stores with orders in the last 7 days, busiest first. `rating`: rated stores, best first. Default: featured, then rating."
+            },
+            "required": false,
+            "description": "`trending`: stores with orders in the last 7 days, busiest first. `rating`: rated stores, best first. Default: featured, then rating.",
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "description": "Keep the first N"
+            },
+            "required": false,
+            "description": "Keep the first N",
+            "name": "limit",
+            "in": "query"
           }
         ],
         "responses": {
@@ -43457,6 +43517,31 @@
             },
             "required": false,
             "name": "kind",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "top"
+              ],
+              "description": "`top`: the most used first (home Top deals). Default: staff order."
+            },
+            "required": false,
+            "description": "`top`: the most used first (home Top deals). Default: staff order.",
+            "name": "sort",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 50,
+              "description": "Keep the first N"
+            },
+            "required": false,
+            "description": "Keep the first N",
+            "name": "limit",
             "in": "query"
           }
         ],

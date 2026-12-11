@@ -80,6 +80,17 @@ app.openapi(route, async (c) => {
   // auth.users stores the phone without "+"; public.users keeps E.164.
   const phone = supaUser.phone.startsWith("+") ? supaUser.phone : `+${supaUser.phone}`;
 
+  // A partner's business number (business_phones) can't become an account's own number.
+  const { data: businessOwner, error: businessError } = await supabaseAdmin
+    .from("business_phones")
+    .select("user_id")
+    .eq("phone_number", phone)
+    .maybeSingle();
+  if (businessError) return unavailable();
+  if (businessOwner) {
+    return c.json({ error: "This phone number is already linked to another account", code: PHONE_IN_USE }, 409);
+  }
+
   // Keyed by the auth user id, so replaying a dropped insert is safe: if the
   // first attempt landed, the replay hits the primary key (handled below).
   const { data: created, error: insertError, status } = await retryOnNetworkError(() =>

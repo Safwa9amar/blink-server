@@ -14,6 +14,11 @@ export const listStoresSchema = z.object({
     .optional()
     .transform((v) => (v === undefined ? undefined : v === "true")),
   q: z.string().optional().openapi({ description: "Search store names" }),
+  sort: z.enum(["trending", "rating"]).optional().openapi({
+    description:
+      "`trending`: stores with orders in the last 7 days, busiest first. `rating`: rated stores, best first. Default: featured, then rating.",
+  }),
+  limit: z.coerce.number().int().min(1).max(50).optional().openapi({ description: "Keep the first N" }),
 });
 
 export const getStoreSchema = z.object({

@@ -40,7 +40,12 @@ export const selectRoleSchema = z
 
 /** POST /auth/partner-roles — a role a signed-in account unlocks (Become a Partner). */
 export const partnerRoleSchema = z
-  .object({ role: z.enum(PARTNER_ROLES) })
+  .object({
+    role: z.enum(PARTNER_ROLES),
+    // Proof of the business number: the access token POST /auth/otp/verify
+    // returned for it. Needed for merchant, and for agent on a merchant account.
+    business_phone_token: z.string().min(1).optional(),
+  })
   .openapi("PartnerRoleBody");
 
 /** POST /auth/active-role — the role to make active (must already be granted). */

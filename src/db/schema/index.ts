@@ -19,6 +19,7 @@ export * from "./agent";
 export * from "./account-deletion-requests";
 export * from "./merchant-profiles";
 export * from "./customer-profiles";
+export * from "./business-phones";
 export * from "./orders";
 export * from "./notifications";
 export * from "./notification-recipients";
