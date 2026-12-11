@@ -5,7 +5,7 @@ import { QuoteTransactionBody, QuoteTransactionResponse } from "../../validators
 
 const app = router();
 
-// ─── POST /transactions/quote — Blink Cash fee for an amount (rider) ──
+// ─── POST /transactions/quote — Blink Cash fee for an amount (rider / customer) ──
 // POST /transactions/deposit and /withdrawal charge the same fee.
 const route = createRoute({
   method: "post",
@@ -13,7 +13,7 @@ const route = createRoute({
   operationId: "quoteTransaction",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider")] as const,
+  middleware: [requireRole("rider", "customer")] as const,
   request: { body: { ...json(QuoteTransactionBody), required: true } },
   responses: {
     200: json(QuoteTransactionResponse),

@@ -28,7 +28,7 @@ const toRow = (o: Row): OfferRow => ({
   used_amount: Number(o.used_amount ?? 0),
 });
 
-// ─── GET /blink-cash/offers — deposit offers the rider can still use ─
+// ─── GET /blink-cash/offers — deposit offers the rider / customer can still use ─
 // Running now or starting later; ended, archived, used-up (per rider or
 // budget) offers are left out. Shaped like the app's RiderDepositOffer, with
 // the localized copy and the bonus rule; status/timing labels are computed
@@ -40,7 +40,7 @@ app.openapi(
     operationId: "listBlinkCashOffers",
     tags: ["blink-cash"],
     security: bearer,
-    middleware: [requireRole("rider")] as const,
+    middleware: [requireRole("rider", "customer")] as const,
     responses: {
       200: json(DepositOfferListResponse),
       401: errorResponses[401],

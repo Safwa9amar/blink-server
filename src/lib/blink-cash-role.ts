@@ -1,0 +1,38 @@
+// Which Blink Cash wallet a caller operates on. blink_wallets is keyed (user_id, role) and
+// transactions.wallet_role (20261219120000_blink_cash_customer_wallet.sql) records the wallet a
+// row belongs to, so an account that is both a rider and a customer keeps two separate wallets.
+// Pure helpers (unit-tested in blink-cash-role.test.ts) shared by the /transactions routes.
+
+export type WalletRole = "rider" | "customer";
+export const WALLET_ROLES: readonly WalletRole[] = ["rider", "customer"];
+
+/** The wallet an ACTIVE role owns: rider / customer; null for any other role (agent, merchant, ...). */
+export function walletRoleFor(role: string | null | undefined): WalletRole | null {
+  return role === "rider" || role === "customer" ? role : null;
+}
+
+/**
+ * The wallet of a request that already passed requireRole("rider", "customer"): the middleware
+ * guarantees the role, so anything that is not a customer is the rider wallet.
+ */
+export const cashWalletRole = (role: string | null | undefined): WalletRole => (role === "customer" ? "customer" : "rider");
+
+type TxLike = { user_id?: string | null; agent_id?: string | null; wallet_role?: string | null };
+
+/** What an active role may see of a transaction: the agent who processes it, or the owner on the row's own wallet. */
+export function transactionViewer(
+  user: { id: string; role: string },
+  tx: TxLike
+): "agent" | "owner" | null {
+  if (user.role === "agent" && tx.agent_id === user.id) return "agent";
+  const wallet = walletRoleFor(user.role);
+  if (wallet && tx.user_id === user.id && (tx.wallet_role ?? "rider") === wallet) return "owner";
+  return null;
+}
+
+/** How GET /transactions scopes its rows for an active role, or null when the role has none. */
+export function listScope(role: string): { column: "agent_id" } | { column: "user_id"; walletRole: WalletRole } | null {
+  if (role === "agent") return { column: "agent_id" };
+  const walletRole = walletRoleFor(role);
+  return walletRole ? { column: "user_id", walletRole } : null;
+}

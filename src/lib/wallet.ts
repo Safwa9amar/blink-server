@@ -8,6 +8,7 @@
 // idempotent by key and NEVER break the calling flow: a failure is logged and
 // the reconciliation report shows the drift.
 import { AGENT_SCAN_LOCK_SECONDS } from "./blink-cash-rules";
+import type { WalletRole } from "./blink-cash-role";
 import { blinkFundedDiscount, tripWalletDelta } from "./cash-jobs";
 import { supabaseAdmin } from "./supabase";
 
@@ -149,6 +150,8 @@ export interface CreateWithdrawalArgs {
   pendingId: string | null;
   /** The rate the fee was priced at (written with the row). */
   feeRate: number;
+  /** The wallet the request moves (the caller's active role); locked and recorded on the row. */
+  walletRole: WalletRole;
   /** Algiers day / month start + the limits: the usage is re-checked in SQL under the wallet lock. */
   usage: UsageWindow;
 }
@@ -183,6 +186,7 @@ export async function createWithdrawal(a: CreateWithdrawalArgs) {
     p_payout_account: a.payoutAccount,
     p_pending_id: a.pendingId,
     p_fee_rate: a.feeRate,
+    p_wallet_role: a.walletRole,
     ...usageParams(a.usage),
   });
   return { data: asRow(data), error };
@@ -204,10 +208,12 @@ export interface CreateDepositArgs {
   offerId: string | null;
   reference: string | null;
   receiptUrl: string | null;
+  /** The wallet the request moves (the caller's active role); locked and recorded on the row. */
+  walletRole: WalletRole;
   usage: UsageWindow;
 }
 
-/** The deposit row, inserted under the rider's wallet lock after the daily / monthly usage is re-checked. */
+/** The deposit row, inserted under the wallet lock of `walletRole` after the daily / monthly usage is re-checked. */
 export async function createDeposit(a: CreateDepositArgs) {
   const { data, error } = await supabaseAdmin.rpc("blink_cash_create_deposit", {
     p_user: a.userId,
@@ -225,6 +231,7 @@ export async function createDeposit(a: CreateDepositArgs) {
     p_offer_id: a.offerId,
     p_reference: a.reference,
     p_receipt_url: a.receiptUrl,
+    p_wallet_role: a.walletRole,
     ...usageParams(a.usage),
   });
   return { data: asRow(data), error };
@@ -366,5 +373,24 @@ export async function ledgerWallet(userId: string) {
   if (!data?.backfilled_at) return null;
   const total = Number(data.balance ?? 0);
   const held = Number(data.held ?? 0);
+  return { total, available: total - held, pending: held, currency: "DZD" };
+}
+
+/**
+ * The customer's Blink Cash wallet: straight from the ledger, no trips / penalties / derived path.
+ * A customer with no wallet row (never transacted) has zero balances. `available` = balance − held,
+ * so pending withdrawals reduce it exactly like the rider's.
+ */
+export async function customerLedgerWallet(userId: string) {
+  const { data, error } = await supabaseAdmin
+    .from("blink_wallets")
+    .select("balance, held")
+    .eq("user_id", userId)
+    .eq("role", "customer")
+    .maybeSingle();
+  // Never report a zero balance because a read failed.
+  if (error) throw new Error(`[wallet] customer wallet read failed: ${error.message}`);
+  const total = Number(data?.balance ?? 0);
+  const held = Number(data?.held ?? 0);
   return { total, available: total - held, pending: held, currency: "DZD" };
 }

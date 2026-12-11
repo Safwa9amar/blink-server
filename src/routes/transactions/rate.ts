@@ -1,18 +1,19 @@
 import { supabaseAdmin } from "../../lib/supabase";
+import { cashWalletRole } from "../../lib/blink-cash-role";
 import { requireRole } from "../../middleware/auth";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { rateTransactionSchema, TransactionResponse } from "../../validators/transactions";
 
 const app = router();
 
-// ─── Rate transaction (rider) ────────────────────────────────────────
+// ─── Rate transaction (rider / customer rates the agent) ────────────────────────────────────────
 const route = createRoute({
   method: "post",
   path: "/{id}/rate",
   operationId: "rateTransaction",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider")] as const,
+  middleware: [requireRole("rider", "customer")] as const,
   request: { params: IdParam, body: { ...json(rateTransactionSchema), required: true } },
   responses: {
     200: json(TransactionResponse),
@@ -31,6 +32,7 @@ app.openapi(route, async (c) => {
     .update({ rating: body.rating, feedback: body.feedback ?? null })
     .eq("id", txId)
     .eq("user_id", user.id)
+    .eq("wallet_role", cashWalletRole(user.role))
     .eq("status", "completed")
     .select()
     .single();

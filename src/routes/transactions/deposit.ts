@@ -9,6 +9,7 @@ import {
   notifyAgentOfRequest,
   offerUses,
 } from "../../lib/blink-cash-requests";
+import { cashWalletRole } from "../../lib/blink-cash-role";
 import { getBlinkCashSettings } from "../../lib/blink-cash-settings";
 import { supabaseAdmin } from "../../lib/supabase";
 import { expirePending } from "../../lib/wallet";
@@ -23,7 +24,7 @@ import { randomUUID } from "crypto";
 
 const app = router();
 
-// ─── Create deposit (rider) ─────────────────────────────────────────
+// ─── Create deposit (rider / customer: the wallet of the active role) ─────────────────────────────────────────
 // Agent deposits wait `pending` (QR, expires after pending_expiry_minutes);
 // electronic ones (only when blink_cash_settings.electronic_enabled) wait in
 // `review` with the rider's payment reference until staff approve them; online
@@ -36,7 +37,7 @@ const route = createRoute({
   operationId: "createDeposit",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider")] as const,
+  middleware: [requireRole("rider", "customer")] as const,
   request: { body: { ...json(createDepositSchema), required: true } },
   responses: {
     200: json(TransactionResponse, "Replay of an earlier request with the same client_ref"),
@@ -50,6 +51,7 @@ const route = createRoute({
 
 app.openapi(route, async (c) => {
   const user = c.get("user");
+  const walletRole = cashWalletRole(user.role);
   const body = c.req.valid("json");
   const settings = await getBlinkCashSettings();
 
@@ -66,7 +68,7 @@ app.openapi(route, async (c) => {
     }
     return c.json({ transaction: row, checkout: await pendingCheckout(row) }, 200);
   };
-  const replay = await findByClientRef(user.id, body.client_ref);
+  const replay = await findByClientRef(user.id, walletRole, body.client_ref);
   if (replay) {
     const answer = await answerFromExisting(replay);
     if (answer) return answer;
@@ -96,7 +98,7 @@ app.openapi(route, async (c) => {
 
   // Lapsed requests no longer count toward the limits.
   await expirePending(user.id);
-  const breach = await limitBreach(user.id, "deposit", body.amount, settings);
+  const breach = await limitBreach(user.id, walletRole, "deposit", body.amount, settings);
   if (breach) {
     return c.json({ error: "Amount outside your Blink Cash limits", code: breach.code, limit: breach.limit, used: breach.used }, 400);
   }
@@ -146,6 +148,7 @@ app.openapi(route, async (c) => {
     offerId: body.offer_id ?? null,
     reference: electronic ? body.reference! : null,
     receiptUrl: electronic ? (body.receipt_url ?? null) : null,
+    walletRole,
     usage: {
       dayStart: algiersDayStartIso(),
       monthStart: algiersMonthStartIso(),
@@ -156,7 +159,7 @@ app.openapi(route, async (c) => {
 
   if (isUniqueViolation(error)) {
     // Lost a client_ref race: the other request is the answer.
-    const winner = await findByClientRef(user.id, body.client_ref);
+    const winner = await findByClientRef(user.id, walletRole, body.client_ref);
     if (winner) {
       const answer = await answerFromExisting(winner);
       if (answer) return answer;

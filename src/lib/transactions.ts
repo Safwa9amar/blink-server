@@ -4,8 +4,8 @@ import { supabaseAdmin } from "./supabase";
 type Row = Record<string, any>;
 
 /**
- * Embed the rider's identity (`rider`) on each transaction so the agent app
- * can show who it is serving — name, phone, avatar and the BK-RR display ID.
+ * Embed the counterparty's identity (`rider`: the rider or the customer served, same
+ * shape) on each transaction so the agent app can show who it is serving — name, phone, avatar and the BK-RR display ID.
  * Two batched reads regardless of how many rows.
  */
 export async function withRiders<T extends Row>(rows: T[]): Promise<(T & { rider?: Row })[]> {
@@ -32,7 +32,8 @@ export async function withRiders<T extends Row>(rows: T[]): Promise<(T & { rider
         name: name || null,
         phone_number: u.phone_number ?? null,
         profile_picture: u.profile_picture ?? null,
-        display_id: codeBy.get(id) ?? null,
+        // The BK-RR code is a rider's: a customer row (rider_id null) shows none, even for an account that is also a rider.
+        display_id: r.wallet_role === "customer" ? null : (codeBy.get(id) ?? null),
       },
     };
   });

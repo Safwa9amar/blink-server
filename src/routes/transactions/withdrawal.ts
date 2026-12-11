@@ -5,6 +5,7 @@ import { getBlinkCashSettings } from "../../lib/blink-cash-settings";
 import { checkPin, pinFailureBody } from "../../lib/pin";
 import { createWithdrawal, expirePending, ledgerWallet, walletError } from "../../lib/wallet";
 import { backfillRider } from "../../lib/wallet-backfill";
+import { cashWalletRole } from "../../lib/blink-cash-role";
 import { requireRole } from "../../middleware/auth";
 import { bearer, createRoute, json, router } from "../../openapi";
 import { CashRequestError, createWithdrawalSchema, PinError, TransactionResponse } from "../../validators/transactions";
@@ -13,7 +14,7 @@ import { randomUUID } from "crypto";
 
 const app = router();
 
-// ─── Create withdrawal (rider) ──────────────────────────────────────
+// ─── Create withdrawal (rider / customer: the wallet of the active role) ──────────────────────────────────────
 // The request and a hold on the funds are created together
 // (blink_cash_create_withdrawal), so the same money can't be promised twice;
 // cancel / expiry release it. The PIN is required when
@@ -25,7 +26,7 @@ const route = createRoute({
   operationId: "createWithdrawal",
   tags: ["transactions"],
   security: bearer,
-  middleware: [requireRole("rider")] as const,
+  middleware: [requireRole("rider", "customer")] as const,
   request: { body: { ...json(createWithdrawalSchema), required: true } },
   responses: {
     200: json(TransactionResponse, "Replay of an earlier request with the same client_ref"),
@@ -38,6 +39,7 @@ const route = createRoute({
 
 app.openapi(route, async (c) => {
   const user = c.get("user");
+  const walletRole = cashWalletRole(user.role);
   const body = c.req.valid("json");
   const settings = await getBlinkCashSettings();
 
@@ -53,7 +55,7 @@ app.openapi(route, async (c) => {
     }
     return c.json({ transaction: row }, 200);
   };
-  const replay = await findByClientRef(user.id, body.client_ref);
+  const replay = await findByClientRef(user.id, walletRole, body.client_ref);
   if (replay) {
     const answer = await answerFromExisting(replay);
     if (answer) return answer;
@@ -83,7 +85,7 @@ app.openapi(route, async (c) => {
 
   await expirePending(user.id);
   // Fast, friendly pre-check; createWithdrawal re-checks daily / monthly under the wallet lock.
-  const breach = await limitBreach(user.id, "withdrawal", body.amount, settings);
+  const breach = await limitBreach(user.id, walletRole, "withdrawal", body.amount, settings);
   if (breach) {
     return c.json({ error: "Amount outside your Blink Cash limits", code: breach.code, limit: breach.limit, used: breach.used }, 400);
   }
@@ -96,8 +98,9 @@ app.openapi(route, async (c) => {
   }
 
   // The hold needs the ledger: bring a rider who wasn't backfilled yet onto it
-  // (same result as the staff backfill).
-  if (!(await ledgerWallet(user.id))) {
+  // (same result as the staff backfill). A customer wallet has no derived history: its ledger starts
+  // empty and createWithdrawal creates / locks the wallet row itself.
+  if (walletRole === "rider" && !(await ledgerWallet(user.id))) {
     try {
       await backfillRider(user.id);
     } catch (e) {
@@ -122,6 +125,7 @@ app.openapi(route, async (c) => {
     payoutAccount: electronic ? (body.payout_account ?? null) : null,
     pendingId: electronic ? null : randomUUID(),
     feeRate: fee_rate,
+    walletRole,
     usage: {
       dayStart: algiersDayStartIso(),
       monthStart: algiersMonthStartIso(),
@@ -131,7 +135,7 @@ app.openapi(route, async (c) => {
   });
 
   if (isUniqueViolation(error)) {
-    const winner = await findByClientRef(user.id, body.client_ref);
+    const winner = await findByClientRef(user.id, walletRole, body.client_ref);
     if (winner) {
       const answer = await answerFromExisting(winner);
       if (answer) return answer;

@@ -1,4 +1,5 @@
 import { z } from "@hono/zod-openapi";
+import { BlinkCashWalletSchema } from "./rider-jobs";
 
 // App-facing Blink Cash reads: settings (any signed-in role) and deposit
 // offers (rider). The staff API lives in validators/blink-cash.ts.
@@ -56,3 +57,6 @@ export const DepositOfferSchema = z
 export const DepositOfferListResponse = z
   .object({ offers: z.array(DepositOfferSchema) })
   .openapi("DepositOfferListResponse");
+
+/** GET /blink-cash/wallet: the balances of the wallet the active role owns (rider or customer). */
+export const BlinkCashWalletResponse = z.object({ wallet: BlinkCashWalletSchema }).openapi("BlinkCashWalletResponse");

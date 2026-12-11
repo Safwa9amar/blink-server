@@ -211,7 +211,8 @@ export interface TransactionRow {
   type: TransactionType;
   user_id: string;        // rider or agent
   agent_id: string | null; // agent who processed it
-  rider_id: string | null; // rider involved (for agent transactions)
+  rider_id: string | null; // rider involved (for agent transactions; null on a customer row)
+  wallet_role: "rider" | "customer"; // which of the user's wallets the row moves
   amount: number;
   fees: number;
   total: number;

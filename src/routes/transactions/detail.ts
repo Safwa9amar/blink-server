@@ -1,5 +1,6 @@
 import { expireIfLapsed } from "../../lib/blink-cash-requests";
 import { supabaseAdmin } from "../../lib/supabase";
+import { transactionViewer } from "../../lib/blink-cash-role";
 import { withRider } from "../../lib/transactions";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { TransactionResponse } from "../../validators/transactions";
@@ -34,14 +35,14 @@ app.openapi(route, async (c) => {
     return c.json({ error: "Transaction not found" }, 404);
   }
 
-  // Only the active role's side: the agent who processed it, or the rider it's for.
-  const asAgent = user.role === "agent" && data.agent_id === user.id;
-  const asRider = user.role === "rider" && data.user_id === user.id;
-  if (!asAgent && !asRider) {
+  // Only the active role's side: the agent who processed it, or the owner on the wallet the row
+  // belongs to (a rider never opens their customer rows, nor a customer their rider rows).
+  const viewer = transactionViewer(user, data);
+  if (!viewer) {
     return c.json({ error: "Access denied" }, 403);
   }
 
-  const transaction = asAgent ? await withRider(data) : data;
+  const transaction = viewer === "agent" ? await withRider(data) : data;
   return c.json({ transaction }, 200);
 });
 

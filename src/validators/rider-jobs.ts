@@ -260,16 +260,19 @@ export const RiderShiftResponse = z
   })
   .openapi("RiderShiftResponse");
 
+/** A Blink Cash wallet's balances: the rider's (GET /riders/wallet) and the active role's (GET /blink-cash/wallet). */
+export const BlinkCashWalletSchema = z.object({
+  /** Completed deposits − completed withdrawals − trip commissions − penalties + challenge rewards. */
+  total: z.number(),
+  /** total − pending withdrawals (what can still be withdrawn). */
+  available: z.number(),
+  /** Withdrawals awaiting an agent. */
+  pending: z.number(),
+  currency: z.string(),
+});
+
 export const RiderWalletResponse = z
   .object({
-    wallet: z.object({
-      /** Completed deposits − completed withdrawals − trip commissions − penalties + challenge rewards. */
-      total: z.number(),
-      /** total − pending withdrawals (what can still be withdrawn). */
-      available: z.number(),
-      /** Withdrawals awaiting an agent. */
-      pending: z.number(),
-      currency: z.string(),
-    }),
+    wallet: BlinkCashWalletSchema,
   })
   .openapi("RiderWalletResponse");

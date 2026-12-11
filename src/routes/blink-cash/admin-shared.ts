@@ -78,6 +78,7 @@ export async function notifyUser(opts: {
 }
 
 export const RIDER_BLINK_CASH_HREF = "/(rider)/blink-cash";
+export const CUSTOMER_BLINK_CASH_HREF = "/(customer)/blink-cash";
 export const PAGE_SIZE = 50;
 
 /** Escape `%`, `_` and PostgREST list separators out of a user search term. */
