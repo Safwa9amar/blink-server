@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
-import { allocateDues, BLINK_CASH_HREF, DUES_REMINDER_COOLDOWN_MS, duesReminderCopy, remindedRecently } from "./merchant-dues";
+import { allocateDues, BLINK_CASH_HREF, DUES_REMINDER_COOLDOWN_MS, duesMinLimit, duesReminderCopy, isManualMethodAllowed, isTerminalDuesStatus, payableDues, sameDuesRequest, fitsAfterPending, isValidDuesAmount, pendingManualAmount, remindedRecently } from "./merchant-dues";
 
 import { PRICING_SEEDS } from "./pricing/catalog";
 
@@ -150,5 +150,65 @@ describe("feeFromSales", () => {
     addSale(by, 0.05, 1000);
     addSale(by, 0.03, 1000);
     assert.equal(feeFromSales(by), 80);
+  });
+});
+
+describe("dues payment request rules", () => {
+  const gw = (m: string) => ["edahabia", "cib", "card"].includes(m);
+  it("minimum is min(1000, payable)", () => {
+    assert.equal(duesMinLimit(50_000), 1000);
+    assert.equal(duesMinLimit(1000), 1000);
+    assert.equal(duesMinLimit(400), 400);
+    assert.equal(duesMinLimit(500), 500);
+    assert.equal(duesMinLimit(0.5), 0.5);
+    // nothing payable (agent prepay): the flat minimum
+    assert.equal(duesMinLimit(0), 1000);
+    assert.equal(duesMinLimit(-5), 1000);
+  });
+  it("payable is outstanding minus pending manual requests", () => {
+    assert.equal(payableDues(3000, 2500), 500);
+    assert.equal(duesMinLimit(payableDues(3000, 2500)), 500);
+    assert.equal(payableDues(1000, 1000), 0);
+    assert.equal(payableDues(0.3, 0.1), 0.2);
+  });
+  it("terminal statuses are never replayed", () => {
+    for (const st of ["cancelled", "rejected", "failed", "expired", "reversed"]) assert.equal(isTerminalDuesStatus(st), true);
+    for (const st of ["pending", "completed", "review", null, undefined]) assert.equal(isTerminalDuesStatus(st as any), false);
+  });
+  it("compares a replayed row with the new request", () => {
+    const row = { amount: "1500.00", method: "ccp", store_id: "s1" };
+    assert.equal(sameDuesRequest(row, { amount: 1500, method: "ccp", store_id: "s1" }, true), true);
+    assert.equal(sameDuesRequest(row, { amount: 1500.004, method: "ccp", store_id: "s1" }, true), true);
+    assert.equal(sameDuesRequest(row, { amount: 1600, method: "ccp", store_id: "s1" }, true), false);
+    assert.equal(sameDuesRequest(row, { amount: 1500, method: "cib", store_id: "s1" }, true), false);
+    assert.equal(sameDuesRequest(row, { amount: 1500, method: "ccp", store_id: null }, true), false);
+    assert.equal(sameDuesRequest(row, { amount: 1500, method: "ccp", store_id: null }, false), true);
+    assert.equal(sameDuesRequest({ ...row, store_id: null }, { amount: 1500, method: "ccp" }, true), true);
+  });
+  it("an empty or missing manual methods list restricts nothing", () => {
+    assert.equal(isManualMethodAllowed([], "ccp"), true);
+    assert.equal(isManualMethodAllowed(undefined, "ccp"), true);
+    assert.equal(isManualMethodAllowed([{ id: "ccp" }], "ccp"), true);
+    assert.equal(isManualMethodAllowed([{ id: "ccp" }], "baridimob"), false);
+  });
+  it("rejects NaN / Infinity / non-positive amounts", () => {
+    for (const n of [NaN, Infinity, -Infinity, 0, -5]) assert.equal(isValidDuesAmount(n), false);
+    assert.equal(isValidDuesAmount(1000), true);
+  });
+  it("sums pending manual rows only, honouring the store scope", () => {
+    const rows = [
+      { store_id: "a", amount: "1000", method: "ccp" },
+      { store_id: "b", amount: 2000, method: "ccp" },
+      { store_id: null, amount: 500.5, method: "baridimob" },
+      { store_id: "a", amount: 9999, method: "card" },
+    ];
+    assert.equal(pendingManualAmount(rows, gw), 3500.5);
+    assert.equal(pendingManualAmount(rows, gw, "a"), 1500.5);
+    assert.equal(pendingManualAmount(rows, gw, "b"), 2500.5);
+  });
+  it("fitsAfterPending leaves a centime of slack", () => {
+    assert.equal(fitsAfterPending(1000, 3000, 2000), true);
+    assert.equal(fitsAfterPending(1000.01, 3000, 2000), true);
+    assert.equal(fitsAfterPending(1000.02, 3000, 2000), false);
   });
 });

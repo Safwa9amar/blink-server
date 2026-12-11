@@ -161,3 +161,51 @@ export function limitUsage(totalDues: number, limit: number) {
 export const AGENT_LIMIT_WARNING_RATIO = 0.8;
 export const isNearLimit = (totalDues: number, limit: number) =>
   limit > 0 && limitUsage(totalDues, limit) >= AGENT_LIMIT_WARNING_RATIO;
+
+// ─── Agent processing lock ───────────────────────────────────────────
+
+/** Seconds after an agent scans a rider's QR during which the RIDER can no longer cancel / re-point it. */
+export const AGENT_SCAN_LOCK_SECONDS = 5 * 60;
+
+/**
+ * Seconds the rider is still locked out of a scanned operation (0 when it was
+ * never scanned or the window has passed). Mirrors the SQL check in
+ * blink_cash_cancel, which is the authority for cancel.
+ */
+export function scanLockRemaining(scannedAt: string | null | undefined, now: number = Date.now()) {
+  if (!scannedAt) return 0;
+  const at = Date.parse(scannedAt);
+  if (!Number.isFinite(at)) return 0;
+  const left = Math.ceil((at + AGENT_SCAN_LOCK_SECONDS * 1000 - now) / 1000);
+  return left > 0 ? left : 0;
+}
+
+/** ISO instant before which a scan still counts (scanned_at older than this no longer locks). */
+export const scanLockCutoffIso = (now: number = Date.now()) =>
+  new Date(now - AGENT_SCAN_LOCK_SECONDS * 1000).toISOString();
+
+/** An account holding both the rider and agent roles may not process its own operation. */
+export const isOwnTransaction = (tx: { user_id?: string | null }, agentId: string) =>
+  !!tx.user_id && tx.user_id.toLowerCase() === agentId.toLowerCase();
+
+/** Statuses that are final for a request: such a row is never replayed as the answer to a client_ref retry. */
+const TERMINAL_CASH_STATUSES: ReadonlySet<string> = new Set(["cancelled", "rejected", "failed", "expired", "reversed"]);
+export const isTerminalCashStatus = (status: string | null | undefined): boolean =>
+  TERMINAL_CASH_STATUSES.has(String(status ?? ""));
+
+/**
+ * Does an existing row (found by client_ref) describe the same request as the new one? Amount to
+ * 2 decimals, method and, for online deposits, the gateway method (`rowPaymentMethod` is the one
+ * its payment was started with).
+ */
+export function sameCashRequest(
+  row: { amount: number | string; method?: string | null },
+  req: { amount: number; method: string; payment_method?: string | null },
+  rowPaymentMethod?: string | null
+): boolean {
+  return (
+    round2(Number(row.amount)) === round2(req.amount) &&
+    row.method === req.method &&
+    (req.method !== "online" || (rowPaymentMethod ?? null) === (req.payment_method ?? null))
+  );
+}

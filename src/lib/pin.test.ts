@@ -3,11 +3,15 @@ import { createHash } from "node:crypto";
 import { describe, it } from "node:test";
 import {
   afterFailure,
+  failureAfterReservation,
+  parseReservation,
   hashPin,
   isLegacyPinHash,
   lockRemainingSeconds,
   PIN_LOCK_MS,
   PIN_MAX_ATTEMPTS,
+  PIN_BUSY_RETRY_SECONDS,
+  PIN_UNAVAILABLE_RETRY_SECONDS,
   pinFailureBody,
   isPinResetVerified,
   PIN_RESET_WINDOW_MS,
@@ -118,5 +122,35 @@ describe("PIN reset verification window", () => {
 
   it("lasts ten minutes", () => {
     assert.equal(PIN_RESET_WINDOW_MS, 600_000);
+  });
+});
+
+describe("PIN attempt reservation", () => {
+  it("parses reserve rows (array or single) and rejects junk", () => {
+    assert.deepEqual(parseReservation([{ status: "reserved", attempts: 3, retry_after: 0 }]), { kind: "reserved", attempts: 3 });
+    assert.deepEqual(parseReservation({ status: "locked", attempts: 0, retry_after: 900 }), { kind: "locked", retry_after: 900 });
+    assert.deepEqual(parseReservation([{ status: "none" }]), { kind: "none" });
+    assert.deepEqual(parseReservation([{ status: "busy", attempts: 0, retry_after: 0 }]), { kind: "busy" });
+    assert.equal(parseReservation([]), null);
+    assert.equal(parseReservation(null), null);
+    assert.equal(parseReservation([{ status: "weird" }]), null);
+  });
+
+  it("a locked row always carries a positive retry_after", () => {
+    assert.deepEqual(parseReservation([{ status: "locked", retry_after: 0 }]), { kind: "locked", retry_after: 1 });
+  });
+
+  it("reports attempts left for wrong PINs, and defers to the lock write on the last one", () => {
+    assert.deepEqual(failureAfterReservation(1), { ok: false, reason: "invalid", attempts_left: PIN_MAX_ATTEMPTS - 1 });
+    assert.deepEqual(failureAfterReservation(PIN_MAX_ATTEMPTS - 1), { ok: false, reason: "invalid", attempts_left: 1 });
+    assert.equal(failureAfterReservation(PIN_MAX_ATTEMPTS), null);
+  });
+});
+
+describe("PIN busy / unavailable retries", () => {
+  it("are short retries, far below the 15 minute lock", () => {
+    assert.equal(PIN_BUSY_RETRY_SECONDS, 2);
+    assert.equal(PIN_UNAVAILABLE_RETRY_SECONDS, 5);
+    assert.ok(PIN_UNAVAILABLE_RETRY_SECONDS * 1000 < PIN_LOCK_MS);
   });
 });

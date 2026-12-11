@@ -7,6 +7,7 @@
 // returns. Postings from other flows (trip completed, challenge won) are
 // idempotent by key and NEVER break the calling flow: a failure is logged and
 // the reconciliation report shows the drift.
+import { AGENT_SCAN_LOCK_SECONDS } from "./blink-cash-rules";
 import { blinkFundedDiscount, tripWalletDelta } from "./cash-jobs";
 import { supabaseAdmin } from "./supabase";
 
@@ -21,6 +22,13 @@ export const WALLET_ERROR_CODES = [
   "not_found",
   "not_completed",
   "not_in_review",
+  "invalid_amount",
+  "limit_daily",
+  "limit_monthly",
+  "own_transaction",
+  "agent_limit_reached",
+  "agent_processing",
+  "stale_backfill",
 ] as const;
 export type WalletErrorCode = (typeof WALLET_ERROR_CODES)[number];
 
@@ -34,7 +42,37 @@ export const WALLET_ERROR_HTTP: Record<WalletErrorCode, { status: 400 | 403 | 40
   not_found: { status: 404, message: "Transaction not found" },
   not_completed: { status: 409, message: "Only a completed transaction can be reversed" },
   not_in_review: { status: 409, message: "This request is not awaiting review" },
+  invalid_amount: { status: 400, message: "Invalid amount" },
+  limit_daily: { status: 400, message: "Amount outside your Blink Cash limits" },
+  limit_monthly: { status: 400, message: "Amount outside your Blink Cash limits" },
+  own_transaction: { status: 403, message: "You can't process your own operation" },
+  agent_limit_reached: { status: 409, message: "You've reached your cash limit. Pay your dues to Blink first." },
+  agent_processing: { status: 409, message: "An agent is processing this request" },
+  stale_backfill: { status: 409, message: "The wallet changed while it was being backfilled" },
 };
+
+/** The numbers a function attaches to an error (RAISE ... USING DETAIL = json): limit / used, total_dues, retry_after. */
+export interface WalletErrorExtras {
+  limit?: number;
+  used?: number;
+  total_dues?: number;
+  retry_after?: number;
+}
+
+/** The numeric fields of a function error's JSON `details` (PostgREST puts the DETAIL there); {} when absent / not JSON. */
+export function walletErrorExtras(error: { details?: string | null } | null | undefined): WalletErrorExtras {
+  if (!error?.details) return {};
+  try {
+    const parsed = JSON.parse(error.details);
+    const out: WalletErrorExtras = {};
+    for (const k of ["limit", "used", "total_dues", "retry_after"] as const) {
+      if (parsed && typeof parsed === "object" && Number.isFinite(Number(parsed[k])) && parsed[k] !== null) out[k] = Number(parsed[k]);
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
 
 /** The wallet code in a Postgres / PostgREST error (raised with P0001), or null for any other error. */
 export function walletErrorCode(error: { message?: string; code?: string } | null | undefined): WalletErrorCode | null {
@@ -45,33 +83,54 @@ export function walletErrorCode(error: { message?: string; code?: string } | nul
 }
 
 /** The `{ status, body }` a route answers with for a wallet function error, or null if it is not one. */
-export function walletError(error: { message?: string; code?: string } | null | undefined) {
+export function walletError(error: { message?: string; code?: string; details?: string | null } | null | undefined) {
   const code = walletErrorCode(error);
   if (!code) return null;
   const { status, message } = WALLET_ERROR_HTTP[code];
-  return { status, body: { error: message, code } };
+  const body: { error: string; code: WalletErrorCode } & WalletErrorExtras = { error: message, code, ...walletErrorExtras(error) };
+  return { status, body };
 }
 
 const asRow = (data: unknown): Row | null => (data && typeof data === "object" ? (data as Row) : null);
 
-/** Agent confirms a pending request: status, money and offer bonus in one DB transaction. */
-export async function completeTransaction(txnId: string, agentId: string, shopId: string | null) {
+export interface CompleteArgs {
+  /** The platform share + tax the operation settles under: written with the status change (and the fallback for older rows in the dues check). */
+  rates?: { platform: number; tax: number } | null;
+  /** The agent's cash limit: when set, a deposit that would take their dues past it raises agent_limit_reached (re-checked under a per-agent lock). */
+  agentLimit?: number | null;
+}
+
+/**
+ * Agent confirms a pending request: status, money, offer bonus and rate
+ * snapshot in one DB transaction. Confirms of one agent are serialised by a
+ * per-agent advisory lock so the cash-limit check cannot race.
+ */
+export async function completeTransaction(txnId: string, agentId: string, shopId: string | null, a: CompleteArgs = {}) {
   const { data, error } = await supabaseAdmin.rpc("blink_cash_complete", {
     p_txn: txnId,
     p_agent: agentId,
     p_shop: shopId,
+    p_platform_rate: a.rates?.platform ?? null,
+    p_tax_rate: a.rates?.tax ?? null,
+    p_agent_limit: a.agentLimit ?? null,
   });
   return { data: asRow(data), error };
 }
 
 export type CancelReason = "rider" | "agent" | "expired" | "staff" | "rejected";
 
-/** Cancels a pending / in-review request and releases its hold. */
-export async function cancelTransaction(txnId: string, reason: CancelReason, actorId: string | null) {
+/**
+ * Cancels a pending / in-review request and releases its hold. `byRider`: the
+ * rider is the caller, so a request an agent scanned in the last
+ * AGENT_SCAN_LOCK_SECONDS is refused (agent_processing, checked under the row lock).
+ */
+export async function cancelTransaction(txnId: string, reason: CancelReason, actorId: string | null, byRider = false) {
   const { data, error } = await supabaseAdmin.rpc("blink_cash_cancel", {
     p_txn: txnId,
     p_reason: reason,
     p_actor: actorId,
+    p_by_rider: byRider,
+    p_scan_lock_seconds: AGENT_SCAN_LOCK_SECONDS,
   });
   return { data: asRow(data), error };
 }
@@ -88,9 +147,28 @@ export interface CreateWithdrawalArgs {
   clientRef: string | null;
   payoutAccount: Row | null;
   pendingId: string | null;
+  /** The rate the fee was priced at (written with the row). */
+  feeRate: number;
+  /** Algiers day / month start + the limits: the usage is re-checked in SQL under the wallet lock. */
+  usage: UsageWindow;
 }
 
-/** The withdrawal row and its hold, atomically. */
+/** What the create functions need to enforce the daily / monthly limits atomically. */
+export interface UsageWindow {
+  dayStart: string;
+  monthStart: string;
+  dailyLimit: number;
+  monthlyLimit: number;
+}
+
+const usageParams = (u: UsageWindow) => ({
+  p_day_start: u.dayStart,
+  p_month_start: u.monthStart,
+  p_daily_limit: u.dailyLimit,
+  p_monthly_limit: u.monthlyLimit,
+});
+
+/** The withdrawal row and its hold, atomically (limits re-checked under the wallet lock). */
 export async function createWithdrawal(a: CreateWithdrawalArgs) {
   const { data, error } = await supabaseAdmin.rpc("blink_cash_create_withdrawal", {
     p_user: a.userId,
@@ -104,6 +182,50 @@ export async function createWithdrawal(a: CreateWithdrawalArgs) {
     p_client_ref: a.clientRef,
     p_payout_account: a.payoutAccount,
     p_pending_id: a.pendingId,
+    p_fee_rate: a.feeRate,
+    ...usageParams(a.usage),
+  });
+  return { data: asRow(data), error };
+}
+
+export interface CreateDepositArgs {
+  userId: string;
+  amount: number;
+  fees: number;
+  feeRate: number;
+  total: number;
+  method: "agent" | "electronic" | "online";
+  agentId: string | null;
+  shopId: string | null;
+  status: "pending" | "review";
+  expiresAt: string | null;
+  clientRef: string | null;
+  pendingId: string | null;
+  offerId: string | null;
+  reference: string | null;
+  receiptUrl: string | null;
+  usage: UsageWindow;
+}
+
+/** The deposit row, inserted under the rider's wallet lock after the daily / monthly usage is re-checked. */
+export async function createDeposit(a: CreateDepositArgs) {
+  const { data, error } = await supabaseAdmin.rpc("blink_cash_create_deposit", {
+    p_user: a.userId,
+    p_amount: a.amount,
+    p_fees: a.fees,
+    p_fee_rate: a.feeRate,
+    p_total: a.total,
+    p_method: a.method,
+    p_agent: a.agentId,
+    p_shop: a.shopId,
+    p_status: a.status,
+    p_expires_at: a.expiresAt,
+    p_client_ref: a.clientRef,
+    p_pending_id: a.pendingId,
+    p_offer_id: a.offerId,
+    p_reference: a.reference,
+    p_receipt_url: a.receiptUrl,
+    ...usageParams(a.usage),
   });
   return { data: asRow(data), error };
 }

@@ -716,7 +716,11 @@ export const MerchantEarningsResponse = z
 // ─── Dues (Blink Cash) ───────────────────────────────────────────────
 
 export const DuesPaymentSchema = rowSchema(merchantDuesPayments, "DuesPaymentRow")
-  .extend({ store_name: z.string().nullable() })
+  .extend({
+    store_name: z.string().nullable(),
+    /** The gateway `payments` row of an online dues payment (`payments.ref_id` = this row id); null for manual ones. */
+    payment_id: z.string().nullable(),
+  })
   .openapi("DuesPayment");
 
 export const MerchantDuesResponse = z
@@ -735,19 +739,40 @@ export const MerchantDuesResponse = z
         .openapi("StoreDues")
     ),
     payments: z.array(DuesPaymentSchema),
+    /** All of the merchant's dues payments (for paging with limit / offset). */
+    payments_total: z.number().int(),
   })
   .openapi("MerchantDuesResponse");
+
+export const MerchantDuesQuery = z.object({
+  limit: z.coerce.number().int().min(1).max(200).default(100).openapi({ description: "Payments per page (default 100, newest first)" }),
+  offset: z.coerce.number().int().min(0).default(0),
+});
+
+/** Error body of the dues pay routes (code: store_not_found | exceeds_outstanding | dues_min_amount | payment_pending | method_unavailable | gateway_error ...). */
+export const DuesPayError = z
+  .object({
+    error: z.string(),
+    code: z.string().optional(),
+    limit: z.number().optional().openapi({ description: "dues_min_amount: the smallest allowed amount" }),
+    pending_amount: z.number().optional().openapi({ description: "payment_pending: sum of the manual requests still awaiting finance" }),
+    outstanding: z.number().optional().openapi({ description: "payment_pending: the outstanding dues the request was checked against" }),
+  })
+  .openapi("DuesPayError");
 
 export const payDuesSchema = z
   .object({
     store_id: z.string().uuid().optional(),
-    amount: z.number().positive(),
+    amount: z.number().positive().finite(),
     method: z
       .string()
       .min(1)
-      .openapi({ description: "A manual method id, or a gateway method (edahabia | cib | card) to pay online" }),
+      .openapi({ description: "A manual method id (one of blink-cash settings dues_payment_methods), or a gateway method (edahabia | cib | card) to pay online" }),
     pin: z.string().regex(/^\d{4,6}$/),
     locale: z.enum(["ar", "fr", "en"]).optional().openapi({ description: "Gateway methods: language of the payment page" }),
+    client_ref: z.string().uuid().optional().openapi({
+      description: "Idempotency key: a repeat with the same key returns the first request's response (200) instead of creating a second payment",
+    }),
   })
   .openapi("PayDuesBody");
 

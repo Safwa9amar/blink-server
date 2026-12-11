@@ -271,6 +271,29 @@ export async function pendingPaymentFor(purpose: PaymentPurposeValue, refId: str
   return data ?? null;
 }
 
+/** Newest gateway `payments` row id per dues row (`ref_id`): one batched lookup. Rows without a gateway payment are absent. */
+export async function paymentIdsByRef(purpose: "agent_dues" | "merchant_dues", refIds: readonly string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (!refIds.length) return out;
+  // Chunked: a long `in (...)` list can blow the request URL.
+  const ids = [...new Set(refIds)];
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data, error } = await supabaseAdmin
+      .from("payments")
+      .select("id, ref_id")
+      .eq("purpose", purpose)
+      .in("ref_id", ids.slice(i, i + 100))
+      .order("created_at", { ascending: false });
+    if (error) {
+      // Best effort: the caller still answers, just without the ids it could not look up.
+      console.error("[payments] paymentIdsByRef lookup failed", error.message);
+      return out;
+    }
+    for (const p of data ?? []) if (p.ref_id && !out.has(p.ref_id)) out.set(p.ref_id, p.id);
+  }
+  return out;
+}
+
 /** 409 body for staff confirming / rejecting a dues payment the gateway settles. */
 export const PAID_ONLINE = { error: "This payment is made online: the payment gateway settles it", code: "paid_online" } as const;
 

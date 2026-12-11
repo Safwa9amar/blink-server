@@ -16,6 +16,7 @@ import { rideCopy, rideHref, type RideEvent } from "./ride-copy";
 import { rideOf, ridePassenger } from "./ride";
 import { heldSinceIso, requestFields } from "./rider-offer";
 import { supabaseAdmin } from "./supabase";
+import { fetchAllRows } from "./agent-finance";
 import { ledgerWallet } from "./wallet";
 
 
@@ -698,42 +699,60 @@ export async function riderWallet(riderId: string) {
  * collected fare − discount) — see tripWalletDelta in src/lib/cash-jobs.ts.
  */
 export async function riderWalletDerived(riderId: string) {
-  const [{ data: txs }, { data: trips }, { data: rewards }, { data: discounted }] = await Promise.all([
-    supabaseAdmin
-      .from("transactions")
-      .select("type, status, amount")
-      .eq("user_id", riderId)
-      .in("status", ["completed", "pending"]),
-    supabaseAdmin
-      .from("trips")
-      .select("status, estimated_payout, net_payout, penalty_amount, order_id")
-      .eq("rider_id", riderId),
-    supabaseAdmin
-      .from("rider_challenge_participants")
-      .select("reward_amount")
-      .eq("rider_id", riderId)
-      .eq("status", "won"),
+  // Every read is paged (PostgREST caps one response at max_rows, 1000) with a
+  // stable order: a silent cap would understate the balance.
+  const [txs, trips, rewards, discounted] = await Promise.all([
+    fetchAllRows<Record<string, any>>((from, to) =>
+      supabaseAdmin
+        .from("transactions")
+        .select("type, status, amount")
+        .eq("user_id", riderId)
+        .in("status", ["completed", "pending"])
+        .order("id")
+        .range(from, to) as any
+    ),
+    fetchAllRows<Record<string, any>>((from, to) =>
+      supabaseAdmin
+        .from("trips")
+        .select("status, estimated_payout, net_payout, penalty_amount, order_id")
+        .eq("rider_id", riderId)
+        .order("id")
+        .range(from, to) as any
+    ),
+    fetchAllRows<Record<string, any>>((from, to) =>
+      supabaseAdmin
+        .from("rider_challenge_participants")
+        .select("reward_amount")
+        .eq("rider_id", riderId)
+        .eq("status", "won")
+        .order("challenge_id")
+        .range(from, to) as any
+    ),
     // Cash jobs this rider delivered with a coupon on them.
-    supabaseAdmin
-      .from("orders")
-      .select("id, type, discount, delivery_fee")
-      .eq("rider_id", riderId)
-      .eq("status", "delivered")
-      .in("type", [...CASH_FARE_TYPES])
-      .gt("discount", 0),
+    fetchAllRows<Record<string, any>>((from, to) =>
+      supabaseAdmin
+        .from("orders")
+        .select("id, type, discount, delivery_fee")
+        .eq("rider_id", riderId)
+        .eq("status", "delivered")
+        .in("type", [...CASH_FARE_TYPES])
+        .gt("discount", 0)
+        .order("id")
+        .range(from, to) as any
+    ),
   ]);
-  const fundedDiscount = new Map((discounted ?? []).map((o) => [o.id as string, blinkFundedDiscount(o)]));
+  const fundedDiscount = new Map(discounted.map((o) => [o.id as string, blinkFundedDiscount(o)]));
   let total = 0;
   let pending = 0;
-  for (const t of txs ?? []) {
+  for (const t of txs) {
     const amount = Number(t.amount ?? 0);
     if (t.status === "completed") total += t.type === "deposit" ? amount : -amount;
     else if (t.type === "withdrawal") pending += amount;
   }
-  for (const t of trips ?? []) {
+  for (const t of trips) {
     total += tripWalletDelta(t, t.order_id ? (fundedDiscount.get(t.order_id as string) ?? 0) : 0);
   }
   // Challenge rewards are credited to Blink Cash.
-  for (const r of rewards ?? []) total += Number(r.reward_amount ?? 0);
+  for (const r of rewards) total += Number(r.reward_amount ?? 0);
   return { total, available: total - pending, pending, currency: "DZD" };
 }

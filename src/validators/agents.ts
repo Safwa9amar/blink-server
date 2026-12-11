@@ -161,7 +161,23 @@ export const AgentUploadResponse = z.object({ url: z.string() }).openapi("AgentU
 
 // ─── Dues (Blink Cash) ───────────────────────────────────────────────
 
-export const AgentDuesPaymentSchema = rowSchema(agentDuesPayments, "AgentDuesPayment");
+export const AgentDuesPaymentSchema = rowSchema(agentDuesPayments, "AgentDuesPaymentRow")
+  .extend({
+  /** The gateway `payments` row of an online dues payment (`payments.ref_id` = this row id); null for manual ones. */
+  payment_id: z.string().nullable(),
+  })
+  .openapi("AgentDuesPayment");
+
+/** Error body of POST /agents/dues/pay (code: dues_min_amount | payment_pending | method_unavailable | gateway_error ...). */
+export const AgentDuesPayError = z
+  .object({
+    error: z.string(),
+    code: z.string().optional(),
+    limit: z.number().optional(),
+    pending_amount: z.number().optional(),
+    outstanding: z.number().optional(),
+  })
+  .openapi("AgentDuesPayError");
 
 export const AgentDuesResponse = z
   .object({
@@ -192,13 +208,16 @@ export const AgentDuesResponse = z
 
 export const payAgentDuesSchema = z
   .object({
-    amount: z.number().positive().max(10_000_000),
+    amount: z.number().positive().finite().max(10_000_000),
     method: z
       .string()
       .min(1)
-      .openapi({ description: "A manual method id, or a gateway method (edahabia | cib | card) to pay online" }),
+      .openapi({ description: "A manual method id (one of blink-cash settings dues_payment_methods), or a gateway method (edahabia | cib | card) to pay online" }),
     pin: z.string().regex(/^\d{4,6}$/),
     locale: z.enum(["ar", "fr", "en"]).optional().openapi({ description: "Gateway methods: language of the payment page" }),
+    client_ref: z.string().uuid().optional().openapi({
+      description: "Idempotency key: a repeat with the same key returns the first request's response (200) instead of creating a second payment",
+    }),
   })
   .openapi("PayAgentDuesBody");
 

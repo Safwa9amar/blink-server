@@ -31,7 +31,7 @@ app.post("/webhooks/chargily", webhook("chargily"));
 app.post("/webhooks/stripe", webhook("stripe"));
 
 const posReturnTarget = (payment: { purpose?: string; metadata?: Record<string, any> | null } | null, id: string, outcome: Outcome) =>
-  payment?.purpose === "merchant_wallet_topup" && payment.metadata?.surface === "pos" && env.POS_PUBLIC_URL ? posReturnUrl(env.POS_PUBLIC_URL, id, outcome) : null;
+  (payment?.purpose === "merchant_wallet_topup" || payment?.purpose === "merchant_dues") && payment.metadata?.surface === "pos" && env.POS_PUBLIC_URL ? posReturnUrl(env.POS_PUBLIC_URL, id, outcome) : null;
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

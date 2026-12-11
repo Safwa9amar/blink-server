@@ -164,29 +164,40 @@ export async function computeAgentDues(
   /** Pass the already-resolved rates to avoid resolving them twice. */
   rates?: Awaited<ReturnType<typeof resolveAgentRates>>
 ): Promise<AgentDues> {
-  const [txsRes, rewardsRes, paymentsRes, current] = await Promise.all([
-    supabaseAdmin
-      .from("transactions")
-      .select("type, amount, fees, platform_share_rate, tax_rate")
-      .eq("agent_id", agentId)
-      .eq("status", "completed"),
-    supabaseAdmin
-      .from("agent_challenge_participants")
-      .select("reward_amount")
-      .eq("agent_id", agentId)
-      .eq("status", "won"),
-    supabaseAdmin
-      .from("agent_dues_payments")
-      .select("amount")
-      .eq("agent_id", agentId)
-      .eq("status", "completed"),
+  // Paged (PostgREST caps one response at max_rows, 1000): a silent cap would
+  // under-count the dues and let an agent past their cash limit.
+  const [txs, rewards, payments, current] = await Promise.all([
+    fetchAllRows<DuesTxRow>((from, to) =>
+      supabaseAdmin
+        .from("transactions")
+        .select("type, amount, fees, platform_share_rate, tax_rate")
+        .eq("agent_id", agentId)
+        .eq("status", "completed")
+        .order("id")
+        .range(from, to) as any
+    ),
+    fetchAllRows<{ reward_amount: number | string | null }>((from, to) =>
+      supabaseAdmin
+        .from("agent_challenge_participants")
+        .select("reward_amount")
+        .eq("agent_id", agentId)
+        .eq("status", "won")
+        .order("challenge_id")
+        .range(from, to) as any
+    ),
+    fetchAllRows<{ amount: number | string | null }>((from, to) =>
+      supabaseAdmin
+        .from("agent_dues_payments")
+        .select("amount")
+        .eq("agent_id", agentId)
+        .eq("status", "completed")
+        .order("id")
+        .range(from, to) as any
+    ),
     rates ?? resolveAgentRates(agentId),
   ]);
-  // Never report zero dues because a read failed.
-  for (const r of [txsRes, rewardsRes, paymentsRes]) {
-    if (r.error) throw new Error(`[agent-finance] dues read failed: ${r.error.message}`);
-  }
-  return agentDuesFromRows(txsRes.data ?? [], rewardsRes.data ?? [], paymentsRes.data ?? [], current);
+  // fetchAllRows throws on a failed read: never report zero dues because a read failed.
+  return agentDuesFromRows(txs, rewards, payments, current);
 }
 
 /** Every row of a query, paged past PostgREST's default 1000-row cap. */
@@ -242,6 +253,7 @@ export async function loadAgentLedgers(agentIds: readonly string[]) {
           .in("agent_id", ids)
           .eq("status", "won")
           .order("agent_id")
+          .order("challenge_id")
           .range(from, to) as any
       ),
       fetchAllRows<{ id: string; agent_id: string; amount: number; created_at: string }>((from, to) =>

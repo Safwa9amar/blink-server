@@ -2,7 +2,7 @@ import { AGENT_ACCESS_MESSAGE, canAgentProcess } from "../../lib/agent-access";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireRole } from "../../middleware/auth";
 import { computeAgentDues } from "../../lib/agent-finance";
-import { breachesAgentLimit } from "../../lib/blink-cash-rules";
+import { isOwnTransaction } from "../../lib/blink-cash-rules";
 import { agentLimitFor, expireIfLapsed, warnAgentNearLimit } from "../../lib/blink-cash-requests";
 import { getBlinkCashSettings } from "../../lib/blink-cash-settings";
 import { checkPin, pinFailureBody } from "../../lib/pin";
@@ -12,6 +12,8 @@ import { withRider } from "../../lib/transactions";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import {
   AgentAccessError,
+  CashRequestError,
+  ProcessFailedError,
   processTransactionSchema,
   TransactionResponse,
   WalletFunctionError,
@@ -86,17 +88,19 @@ const route = createRoute({
   request: { body: { ...json(processTransactionSchema), required: true } },
   responses: {
     200: json(TransactionResponse),
-    400: errorResponses[400],
+    400: json(CashRequestError, "Bad request: shop not found, PIN format, or a withdrawal above the rider's balance (code insufficient_funds / invalid_amount)"),
     401: errorResponses[401],
     403: json(
       AgentAccessError,
-      "Forbidden: wrong PIN (no code), pin_locked (with retry_after), shop_not_approved | not_your_transaction"
+      "Forbidden: wrong PIN (no code), pin_locked (with retry_after), shop_not_approved | not_your_transaction | own_transaction | wrong_agent | wallet_frozen"
     ),
+    404: json(WalletFunctionError, "No such transaction (code not_found)"),
     409: json(
       WalletFunctionError,
-      "Already processed (not_pending), or the agent's cash limit would be exceeded (agent_limit_reached)"
+      "Not pending / already processed / an online deposit (not_pending), or the agent's cash limit would be exceeded (agent_limit_reached, with limit + total_dues)"
     ),
     410: json(WalletFunctionError, "The request expired (code expired)"),
+    500: json(ProcessFailedError, "The confirmation / cancellation failed unexpectedly (code process_failed); safe to retry"),
   },
 });
 
@@ -122,9 +126,16 @@ app.openapi(route, async (c) => {
   if (await expireIfLapsed(tx)) {
     return c.json({ error: "This request has expired", code: "expired" as const }, 410);
   }
+  if (!tx) {
+    return c.json({ error: "Transaction not found", code: "not_found" as const }, 404);
+  }
   // An online (card) deposit is credited only by its payment gateway, never by an agent.
-  if (!tx || tx.status !== "pending" || tx.method === "online") {
-    return c.json({ error: "Transaction not found or already processed" }, 400);
+  if (tx.status !== "pending" || tx.method === "online") {
+    return c.json({ error: "Transaction not found or already processed", code: "not_pending" as const }, 409);
+  }
+  // An account holding both roles can't process its own operation.
+  if (isOwnTransaction(tx, user.id)) {
+    return c.json({ error: "You can't process your own operation", code: "own_transaction" as const }, 403);
   }
 
   const shop = await processingShop(user.id, body.shop_id, tx.shop_id);
@@ -142,51 +153,56 @@ app.openapi(route, async (c) => {
   // The money moves inside one DB transaction that locks the row: status,
   // expiry and the assigned agent are re-checked there (a rider re-picking a
   // shop in between can't slip another agent's operation past the check).
-  // The platform share + tax this operation settles under, snapshotted on confirm.
+  // On confirm the same transaction also (a) snapshots the platform share + tax
+  // this operation settles under and (b) for a deposit, under a per-agent lock,
+  // re-computes the agent's dues and refuses past their cash limit — confirming
+  // a deposit makes the agent hold the rider's cash for Blink.
   const rates = body.action === "confirm" ? await resolveAgentRates(user.id, shop) : null;
-  let dues: Awaited<ReturnType<typeof computeAgentDues>> | null = null;
   let limit = 0;
-  if (body.action === "confirm" && tx.type === "deposit") {
-    // Confirming a deposit makes the agent hold the rider's cash for Blink.
-    const settings = await getBlinkCashSettings();
-    [dues, limit] = await Promise.all([computeAgentDues(user.id, rates ?? undefined), agentLimitFor(user.id, settings)]);
-    if (breachesAgentLimit("deposit", dues.total_dues, Number(tx.amount), limit)) {
-      return c.json(
-        { error: "You've reached your cash limit. Pay your dues to Blink first.", code: "agent_limit_reached" as const, limit, total_dues: dues.total_dues },
-        409
-      );
-    }
+  if (rates && tx.type === "deposit") {
+    limit = await agentLimitFor(user.id, await getBlinkCashSettings());
   }
 
   const { data, error } =
     body.action === "confirm"
-      ? await completeTransaction(tx.id, user.id, shop?.id ?? null)
+      ? await completeTransaction(tx.id, user.id, shop?.id ?? null, {
+          rates: rates ? { platform: rates.platform, tax: rates.tax } : null,
+          agentLimit: rates && tx.type === "deposit" ? limit : null,
+        })
       : await cancelTransaction(tx.id, "agent", user.id);
   if (error || !data) {
     const known = walletError(error);
     if (known) {
-      const code = known.body.code as "not_pending" | "expired" | "wrong_agent" | "wallet_frozen";
-      if (known.status === 403) return c.json({ error: known.body.error, code: code as "wrong_agent" | "wallet_frozen" }, 403);
-      if (known.status === 410) return c.json({ error: known.body.error, code: "expired" as const }, 410);
-      if (known.status === 409) return c.json({ error: known.body.error, code: "not_pending" as const }, 409);
+      const b = known.body;
+      if (known.status === 403) {
+        return c.json({ error: b.error, code: b.code as "wrong_agent" | "wallet_frozen" | "own_transaction" }, 403);
+      }
+      if (known.status === 410) return c.json({ error: b.error, code: "expired" as const }, 410);
+      if (b.code === "agent_limit_reached") {
+        return c.json(
+          { error: b.error, code: "agent_limit_reached" as const, limit: b.limit ?? limit, total_dues: b.total_dues ?? 0 },
+          409
+        );
+      }
+      if (known.status === 404) return c.json({ error: b.error, code: "not_found" as const }, 404);
+      if (known.status === 409) return c.json({ error: b.error, code: "not_pending" as const }, 409);
       // A withdrawal from before holds existed, now above the rider's balance.
-      if (known.status === 400) return c.json({ error: known.body.error, code: known.body.code }, 400);
+      if (known.status === 400) return c.json({ error: b.error, code: b.code as "insufficient_funds" | "invalid_amount" }, 400);
     }
-    if (error) console.error("[transactions] process failed", error.message);
-    return c.json({ error: "Transaction not found or already processed" }, 400);
+    if (error) {
+      console.error("[transactions] process failed", error.message);
+      return c.json({ error: "Could not process the transaction, please retry", code: "process_failed" as const }, 500);
+    }
+    // No row came back: it is gone / no longer ours to process.
+    return c.json({ error: "Transaction not found or already processed", code: "not_pending" as const }, 409);
   }
 
-  if (rates) {
-    // After the atomic confirm (its RPC predates the snapshot columns). If this
-    // write fails the row reads like an older one: dues fall back to the
-    // agent's current rates.
-    const snapshot = { platform_share_rate: rates.platform, tax_rate: rates.tax };
-    const { error: rateErr } = await supabaseAdmin.from("transactions").update(snapshot).eq("id", tx.id);
-    if (rateErr) console.error("[transactions] rate snapshot failed", rateErr.message);
-    else Object.assign(data, snapshot);
+  if (rates && tx.type === "deposit") {
+    // Best effort: the near-limit nudge reads the dues now that this deposit is in them.
+    void computeAgentDues(user.id, rates)
+      .then((dues) => warnAgentNearLimit(user.id, dues.total_dues, limit))
+      .catch((e) => console.error("[transactions] near-limit check failed", (e as Error).message));
   }
-
-  if (dues) void warnAgentNearLimit(user.id, dues.total_dues + Number(tx.amount), limit);
 
   // Best-effort: a failed push must not fail the confirmation.
   notifyRider(data).catch((e) => console.error("[transactions] rider notify failed", e));

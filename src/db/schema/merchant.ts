@@ -10,6 +10,7 @@ import {
   pgTable,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
 import { transactionStatus } from "./enums";
@@ -92,10 +93,13 @@ export const merchantDuesPayments = pgTable(
     confirmedBy: uuid("confirmed_by").references(() => users.id, { onDelete: "set null" }),
     confirmedAt: timestamp("confirmed_at", { withTimezone: true, mode: "string" }),
     rejectedReason: text("rejected_reason"),
+    // Idempotency key of POST /merchant/dues/pay (20261215140000_dues_payment_client_ref.sql).
+    clientRef: uuid("client_ref"),
     ...timestamps,
   },
   (t) => [
     index("idx_merchant_dues_merchant").on(t.merchantId),
+    uniqueIndex("uq_merchant_dues_client_ref").on(t.merchantId, t.clientRef).where(sql`client_ref is not null`),
     index("idx_merchant_dues_store").on(t.storeId),
     pgPolicy("merchant_dues_select_own", {
       for: "select",

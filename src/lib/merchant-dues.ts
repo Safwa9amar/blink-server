@@ -159,3 +159,74 @@ export function duesReminderCopy(amount: number, store: string): DuesReminderCop
     },
   };
 }
+
+// ─── Dues payment request rules (merchant + agent POST /dues/pay) ────
+
+/** Smallest dues payment (DZD), unless the remaining dues are smaller (then the remainder is the minimum). */
+export const DUES_MIN_AMOUNT = 1000;
+
+/**
+ * The minimum payment for what can still be requested: min(DUES_MIN_AMOUNT, payable), where
+ * payable = outstanding - pending manual requests, so a remaining 500 is accepted. Callers answer
+ * payable <= 0 themselves (payment_pending / exceeds_outstanding) before asking for a minimum.
+ * When nothing is payable the flat DUES_MIN_AMOUNT applies: that is only reachable for an agent,
+ * who may prepay with nothing outstanding (the surplus becomes credit); a merchant cannot.
+ */
+export const duesMinLimit = (payable: number): number =>
+  payable > 0 ? Math.min(DUES_MIN_AMOUNT, payable) : DUES_MIN_AMOUNT;
+
+/** What can still be requested: outstanding minus the manual requests awaiting finance (2 decimals). */
+export const payableDues = (outstanding: number, pendingManual: number): number =>
+  Math.round((outstanding - pendingManual) * 100) / 100;
+
+/** Statuses that are final for a payment request: such a row can never be replayed as an answer. */
+const TERMINAL_DUES_STATUSES: ReadonlySet<string> = new Set(["cancelled", "rejected", "failed", "expired", "reversed"]);
+export const isTerminalDuesStatus = (status: string | null | undefined): boolean =>
+  TERMINAL_DUES_STATUSES.has(String(status ?? ""));
+
+/** Does an existing row (found by client_ref) describe the same request as the new one? */
+export function sameDuesRequest(
+  row: { amount: number | string; method: string; store_id?: string | null },
+  req: { amount: number; method: string; store_id?: string | null },
+  checkStore: boolean
+): boolean {
+  const r2 = (n: number) => Math.round(n * 100) / 100;
+  return (
+    r2(Number(row.amount)) === r2(req.amount) &&
+    row.method === req.method &&
+    (!checkStore || (row.store_id ?? null) === (req.store_id ?? null))
+  );
+}
+
+/** A manual method must be one finance configured; an empty / missing list means "not configured": no restriction (old behaviour). */
+export const isManualMethodAllowed = (methods: readonly { id: string }[] | null | undefined, id: string): boolean =>
+  !methods || methods.length === 0 || methods.some((m) => m.id === id);
+
+/** True when `amount` is a usable money figure (finite, positive): NaN / Infinity never pass. */
+export const isValidDuesAmount = (amount: number): boolean => Number.isFinite(amount) && amount > 0;
+
+export interface PendingDuesRow {
+  store_id?: string | null;
+  amount: number | string;
+  method: string;
+}
+
+/**
+ * Sum of the still-pending MANUAL requests (gateway rows expire on their own, so they are not counted).
+ * With `storeId`, only that store's rows plus account-wide ones (store_id null) count; without, every row.
+ */
+export function pendingManualAmount(
+  rows: readonly PendingDuesRow[],
+  isGateway: (method: string) => boolean,
+  storeId?: string | null
+): number {
+  const sum = rows
+    .filter((r) => !isGateway(r.method))
+    .filter((r) => !storeId || r.store_id == null || r.store_id === storeId)
+    .reduce((s, r) => s + Number(r.amount), 0);
+  return Math.round(sum * 100) / 100;
+}
+
+/** True when `amount` fits what is still unclaimed: outstanding minus pending manual requests (1 centime of slack). */
+export const fitsAfterPending = (amount: number, outstanding: number, pendingManual: number): boolean =>
+  amount <= outstanding - pendingManual + 0.01;

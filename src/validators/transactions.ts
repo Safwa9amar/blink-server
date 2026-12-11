@@ -152,7 +152,7 @@ export const TransactionListResponse = z
 export const AgentAccessError = z
   .object({
     error: z.string(),
-    code: z.enum([...AGENT_ACCESS_CODES, "pin_locked", "wrong_agent", "wallet_frozen"]).optional(),
+    code: z.enum([...AGENT_ACCESS_CODES, "pin_locked", "wrong_agent", "wallet_frozen", "own_transaction"]).optional(),
     /** pin_locked: seconds until the PIN unlocks. */
     retry_after: z.number().optional(),
     /** A wrong PIN: tries left before the PIN locks. */
@@ -175,6 +175,7 @@ export const CashRequestError = z
         "limit_daily",
         "limit_monthly",
         "insufficient_funds",
+        "invalid_amount",
         "pin_required",
         "reference_required",
         "payout_account_required",
@@ -184,6 +185,7 @@ export const CashRequestError = z
         "offer_min_deposit",
         "offer_limit_reached",
         "offer_budget_exhausted",
+        "client_ref_conflict",
       ])
       .optional(),
     /** limit_* / online_min_amount: the limit that was hit… */
@@ -220,9 +222,17 @@ export const WalletFunctionError = z
         "not_completed",
         "not_in_review",
         "agent_limit_reached",
+        "agent_processing",
       ])
       .optional(),
     limit: z.number().optional(),
     total_dues: z.number().optional(),
+    /** agent_processing: seconds until the rider may cancel / re-point the request again. */
+    retry_after: z.number().optional(),
   })
   .openapi("WalletFunctionError");
+
+/** The 500 of POST /transactions/process: an unexpected database failure (nothing was changed; retry). */
+export const ProcessFailedError = z
+  .object({ error: z.string(), code: z.literal("process_failed") })
+  .openapi("ProcessFailedError");
