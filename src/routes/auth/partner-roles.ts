@@ -1,5 +1,6 @@
 import { isAuthOutage } from "../../lib/auth-outage";
 import {
+  phoneSpellings,
   BUSINESS_PHONE_IN_USE,
   BUSINESS_PHONE_IS_PERSONAL,
   BUSINESS_PHONE_REQUIRED,
@@ -84,7 +85,10 @@ app.openapi(route, async (c) => {
     }
     const phone = e164(phoneUser.phone);
 
-    if (phoneUser.id === user.id || phone === user.phone_number) {
+    // users.phone_number is E.164 on newer rows and local ("05…") on older ones.
+    const spellings = phoneSpellings(phone);
+
+    if (phoneUser.id === user.id || (user.phone_number && spellings.includes(user.phone_number))) {
       return c.json(
         { error: "The business number must differ from your account number", code: BUSINESS_PHONE_IS_PERSONAL },
         400,
@@ -99,7 +103,7 @@ app.openapi(route, async (c) => {
     const { data: accounts, error: accountsError } = await supabaseAdmin
       .from("users")
       .select("id")
-      .or(`id.eq.${phoneUser.id},phone_number.eq."${phone}"`)
+      .or([`id.eq.${phoneUser.id}`, ...spellings.map((n) => `phone_number.eq."${n}"`)].join(","))
       .limit(1);
     if (accountsError) return unavailable();
     if (accounts.length || phoneUser.email) return inUse();

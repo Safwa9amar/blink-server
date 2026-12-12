@@ -14,6 +14,7 @@ import {
   leavesRider,
   needsBusinessPhone,
   normalizeGranted,
+  phoneSpellings,
   roleConflictMessage,
   rolesToClear,
   signUpConflict,
@@ -208,5 +209,15 @@ describe("rolesToClear", () => {
       "rider",
       "merchant",
     ]);
+  });
+});
+
+describe("phoneSpellings", () => {
+  it("gives the E.164 and local forms of an Algerian number", () => {
+    assert.deepEqual(phoneSpellings("+213550000001"), ["+213550000001", "0550000001"]);
+    assert.deepEqual(phoneSpellings("213550000001"), ["+213550000001", "0550000001"]);
+  });
+  it("leaves other numbers as E.164 only", () => {
+    assert.deepEqual(phoneSpellings("+33612345678"), ["+33612345678"]);
   });
 });
