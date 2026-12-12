@@ -227,3 +227,12 @@ export function rolesToClear(
   if (scope === "role") return isAppRole(role) ? [role] : [];
   return normalizeGranted(granted, role);
 }
+
+/**
+ * Every way `users.phone_number` may hold this number: E.164 ("+213550000001")
+ * and, for an Algerian number, the local form older rows keep ("0550000001").
+ */
+export function phoneSpellings(phone: string): string[] {
+  const full = phone.startsWith("+") ? phone : `+${phone}`;
+  return full.startsWith("+213") ? [full, `0${full.slice(4)}`] : [full];
+}
