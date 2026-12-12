@@ -25850,7 +25850,7 @@
                 },
                 "kind": {
                   "type": "string",
-                  "description": "topup_online | adjustment | flexy_purchase | flexy_refund | deposit | withdrawal | reversal | opening_balance …"
+                  "description": "order_earning | topup_online | adjustment | flexy_purchase | flexy_refund | deposit | withdrawal | reversal | opening_balance …"
                 },
                 "amount": {
                   "type": "number",
@@ -25894,6 +25894,88 @@
                     "voucher_name"
                   ],
                   "description": "The Flexy order behind a flexy_purchase / flexy_refund line"
+                },
+                "store_order": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "store_name": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "subtotal": {
+                      "type": "number",
+                      "nullable": true
+                    },
+                    "status": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "store_name",
+                    "subtotal",
+                    "status"
+                  ],
+                  "description": "The online order behind an order_earning line (paid with Blink Cash, credited at delivery)"
+                },
+                "transaction": {
+                  "type": "object",
+                  "nullable": true,
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "type": {
+                      "type": "string"
+                    },
+                    "status": {
+                      "type": "string"
+                    },
+                    "method": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "amount": {
+                      "type": "number"
+                    },
+                    "fees": {
+                      "type": "number"
+                    },
+                    "total": {
+                      "type": "number"
+                    },
+                    "completed_at": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "shop_name": {
+                      "type": "string",
+                      "nullable": true
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "type",
+                    "status",
+                    "method",
+                    "amount",
+                    "fees",
+                    "total",
+                    "completed_at",
+                    "shop_name"
+                  ],
+                  "description": "The cash request behind a withdrawal / deposit / reversal line"
                 }
               },
               "required": [
@@ -25903,7 +25985,9 @@
                 "balance_after",
                 "memo",
                 "created_at",
-                "order"
+                "order",
+                "store_order",
+                "transaction"
               ]
             }
           },
@@ -25918,6 +26002,17 @@
           },
           "balance": {
             "type": "number"
+          },
+          "held": {
+            "type": "number",
+            "description": "Reserved by pending withdrawals"
+          },
+          "available": {
+            "type": "number",
+            "description": "balance - held"
+          },
+          "frozen": {
+            "type": "boolean"
           }
         },
         "required": [
@@ -25925,7 +26020,10 @@
           "total",
           "page",
           "limit",
-          "balance"
+          "balance",
+          "held",
+          "available",
+          "frozen"
         ]
       },
       "PosFlexyBalance": {
@@ -61458,6 +61556,20 @@
             },
             "required": false,
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "in",
+                "out"
+              ],
+              "description": "in = credits only, out = debits only (default: both)"
+            },
+            "required": false,
+            "description": "in = credits only, out = debits only (default: both)",
+            "name": "direction",
             "in": "query"
           }
         ],

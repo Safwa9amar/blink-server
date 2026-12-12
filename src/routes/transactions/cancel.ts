@@ -1,7 +1,7 @@
 import { cancelTransaction, walletError } from "../../lib/wallet";
 import { cancelPayment, pendingPaymentFor } from "../../lib/payments/service";
 import { supabaseAdmin } from "../../lib/supabase";
-import { cashWalletRole } from "../../lib/blink-cash-role";
+import { cashCallerRole, cashWalletRole } from "../../lib/blink-cash-role";
 import { requireRole } from "../../middleware/auth";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { TransactionResponse, WalletFunctionError } from "../../validators/transactions";
@@ -39,7 +39,7 @@ app.openapi(route, async (c) => {
     .select("id, method")
     .eq("id", id)
     .eq("user_id", user.id)
-    .eq("wallet_role", cashWalletRole(user.role))
+    .eq("wallet_role", cashWalletRole(cashCallerRole(user, c.get("pos"))))
     .maybeSingle();
   if (!tx) return c.json({ error: "Transaction not found" }, 404);
 

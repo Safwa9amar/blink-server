@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { describe, it } from "node:test";
-import { cashWalletRole, listScope, transactionViewer, walletRoleFor } from "./blink-cash-role";
+import { cashCallerRole, cashWalletRole, listScope, transactionViewer, walletRoleFor } from "./blink-cash-role";
 
 const ME = "11111111-1111-1111-1111-111111111111";
 const AGENT = "22222222-2222-2222-2222-222222222222";
@@ -98,5 +98,19 @@ describe("staff wallet actions target the wallet by its own role", () => {
   it("the admin routes pass ?role through to every wallet action and default to rider", () => {
     for (const fn of ["adjustWallet", "freezeWallet", "unfreezeWallet", "findWallet"]) assert.match(routes, new RegExp(`${fn}\\(.*role \\?\\? "rider"`));
     assert.match(routes, /\.eq\("role", role \?\? "rider"\)/);
+  });
+});
+
+describe("cashCallerRole", () => {
+  const pos = { storeId: "s1", sessionId: "x1", staff: null };
+  it("a POS session acts on the merchant wallet whatever the account's active role", () => {
+    assert.equal(cashCallerRole({ role: "customer" }, pos), "merchant");
+    assert.equal(cashCallerRole({ role: "agent" }, pos), "merchant");
+    assert.equal(cashWalletRole(cashCallerRole({ role: "rider" }, pos)), "merchant");
+    assert.deepEqual(listScope(cashCallerRole({ role: "agent" }, pos)), { column: "user_id", walletRole: "merchant" });
+  });
+  it("the app acts as its active role", () => {
+    assert.equal(cashCallerRole({ role: "customer" }, undefined), "customer");
+    assert.equal(cashCallerRole({ role: "agent" }, undefined), "agent");
   });
 });

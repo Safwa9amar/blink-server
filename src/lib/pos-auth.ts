@@ -250,6 +250,12 @@ const ACCOUNT_RULES: Rule[] = [
   [/^GET$/, /^\/blink-cash\/settings$/],
   [/^GET$/, new RegExp(`^/payments/${ID}$`)],
   [/^POST$/, new RegExp(`^/payments/${ID}/cancel$`)],
+  // The merchant wallet: withdraw at an agent (fee quote, request + QR, status, cancel) and the list of requests.
+  // These routes act on the MERCHANT wallet for a POS session (cashCallerRole); deposits / agent processing stay app-only.
+  [/^GET$/, /^\/transactions$/],
+  [/^POST$/, /^\/transactions\/(quote|withdrawal)$/],
+  [/^GET$/, new RegExp(`^/transactions/${ID}$`)],
+  [/^POST$/, new RegExp(`^/transactions/${ID}/cancel$`)],
   // Support chat (merchant side only; the staff/agent endpoints stay app-only). The thread is
   // the owner's own, shared with their app (see supportChatCaller), so till staff are refused.
   [/^POST$/, /^\/support-chat\/conversations$/],
@@ -280,7 +286,7 @@ const hits = (rules: Rule[], method: string, path: string) => rules.some(([mr, p
  *  - "manage": store settings, categories, packs, products + price history, library,
  *    drivers, private-store customers + invite link, dashboard, required actions,
  *    strategy + Blink AI, uploads, notifications — owner or manager, on the session's store;
- *  - "account": create a store, all-stores dashboard, dues + pay, earnings, payments,
+ *  - "account": create a store, all-stores dashboard, dues + pay, earnings, payments, wallet withdrawals,
  *    profile / avatar / PIN, account deletion, support chat — the owner only, account-wide.
  * Everything else (admin, other roles' endpoints…) stays app-only.
  */

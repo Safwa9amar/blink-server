@@ -193,17 +193,22 @@ app.openapi(
   }),
   async (c) => {
     const userId = c.get("userId");
-    const { page, limit } = c.req.valid("query");
+    const { page, limit, direction } = c.req.valid("query");
     const bal = await merchantBalance(userId);
+    const wallet = { balance: bal.balance, held: bal.held, available: bal.available, frozen: bal.frozen };
     const { data: w } = await supabaseAdmin.from("blink_wallets").select("id").eq("user_id", userId).eq("role", "merchant").maybeSingle();
-    if (!w) return c.json({ items: [], total: 0, page, limit, balance: bal.balance }, 200);
+    if (!w) return c.json({ items: [], total: 0, page, limit, ...wallet }, 200);
 
     const from = (page - 1) * limit;
-    const { data, count, error } = await supabaseAdmin
+    let q = supabaseAdmin
       .from("blink_wallet_entries")
       .select("id, kind, amount, balance_after, memo, ref_type, ref_id, created_at", { count: "exact" })
-      .eq("wallet_id", w.id)
+      .eq("wallet_id", w.id);
+    if (direction === "in") q = q.gt("amount", 0);
+    if (direction === "out") q = q.lt("amount", 0);
+    const { data, count, error } = await q
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(from, from + limit - 1);
     if (error) throw new Error(`[flexy-wallet] entries read failed: ${error.message}`);
     const rows = data ?? [];
@@ -216,6 +221,52 @@ app.openapi(
       for (const o of os ?? []) orders.set(o.id as string, o as any);
     }
 
+    // What happened behind the other lines: the online order an earning came from, the cash request of a withdrawal.
+    // The lines are this merchant's own wallet, so are their references; a failed lookup only leaves a line without its detail.
+    const refIds = (type: string) => [...new Set(rows.filter((r) => r.ref_type === type && r.ref_id).map((r) => r.ref_id as string))];
+    const storeOrders = new Map<string, { id: string; type: string; store_name: string | null; subtotal: number | null; status: string | null }>();
+    const storeOrderIds = refIds("order");
+    if (storeOrderIds.length) {
+      const { data: os } = await supabaseAdmin.from("orders").select("id, type, store_name, subtotal, status").in("id", storeOrderIds);
+      for (const o of os ?? [])
+        storeOrders.set(o.id as string, {
+          id: o.id as string,
+          type: o.type as string,
+          store_name: (o.store_name ?? null) as string | null,
+          subtotal: o.subtotal == null ? null : Number(o.subtotal),
+          status: (o.status ?? null) as string | null,
+        });
+    }
+    type TxRef = { id: string; type: string; status: string; method: string | null; amount: number; fees: number; total: number; completed_at: string | null; shop_name: string | null };
+    const txs = new Map<string, TxRef>();
+    const txIds = refIds("transaction");
+    if (txIds.length) {
+      const { data: ts } = await supabaseAdmin
+        .from("transactions")
+        .select("id, type, status, method, amount, fees, total, completed_at, shop_id")
+        .in("id", txIds)
+        .eq("user_id", userId)
+        .eq("wallet_role", "merchant");
+      const shopIds = [...new Set((ts ?? []).map((t) => t.shop_id as string | null).filter((s): s is string => !!s))];
+      const shopNames = new Map<string, string>();
+      if (shopIds.length) {
+        const { data: shops } = await supabaseAdmin.from("agent_shops").select("id, shop_name").in("id", shopIds);
+        for (const s of shops ?? []) if (s.shop_name) shopNames.set(s.id as string, s.shop_name as string);
+      }
+      for (const t of ts ?? [])
+        txs.set(t.id as string, {
+          id: t.id as string,
+          type: t.type as string,
+          status: t.status as string,
+          method: (t.method ?? null) as string | null,
+          amount: Number(t.amount),
+          fees: Number(t.fees),
+          total: Number(t.total),
+          completed_at: (t.completed_at ?? null) as string | null,
+          shop_name: t.shop_id ? (shopNames.get(t.shop_id as string) ?? null) : null,
+        });
+    }
+
     return c.json(
       {
         items: rows.map((r) => ({
@@ -226,11 +277,13 @@ app.openapi(
           memo: (r.memo ?? null) as string | null,
           created_at: r.created_at as string,
           order: r.ref_type === "flexy_order" && r.ref_id ? (orders.get(r.ref_id as string) ?? null) : null,
+          store_order: r.ref_type === "order" && r.ref_id ? (storeOrders.get(r.ref_id as string) ?? null) : null,
+          transaction: r.ref_type === "transaction" && r.ref_id ? (txs.get(r.ref_id as string) ?? null) : null,
         })),
         total: count ?? rows.length,
         page,
         limit,
-        balance: bal.balance,
+        ...wallet,
       },
       200
     );

@@ -1,6 +1,6 @@
 import { supabaseAdmin } from "../../lib/supabase";
 import { expirePending } from "../../lib/wallet";
-import { listScope } from "../../lib/blink-cash-role";
+import { cashCallerRole, listScope } from "../../lib/blink-cash-role";
 import { withRiders } from "../../lib/transactions";
 import { bearer, createRoute, errorResponses, json, router } from "../../openapi";
 import { listTransactionsSchema, TransactionListResponse } from "../../validators/transactions";
@@ -28,7 +28,8 @@ app.openapi(route, async (c) => {
   // role's wallet only (an account that is both never lists one wallet's rows under the other
   // role). No other role has any: an account holding rider + merchant must not list its rider
   // rows while it's a merchant.
-  const scope = listScope(user.role);
+  const role = cashCallerRole(user, c.get("pos"));
+  const scope = listScope(role);
   if (!scope) {
     return c.json({ transactions: [], pagination: { page, limit, total: 0 } }, 200);
   }
@@ -54,7 +55,7 @@ app.openapi(route, async (c) => {
   }
 
   // Agents get the rider's / customer's identity embedded on each row.
-  const transactions = user.role === "agent" ? await withRiders(data ?? []) : data ?? [];
+  const transactions = role === "agent" ? await withRiders(data ?? []) : data ?? [];
 
   return c.json(
     {

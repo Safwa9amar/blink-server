@@ -1,6 +1,6 @@
 import { expireIfLapsed } from "../../lib/blink-cash-requests";
 import { supabaseAdmin } from "../../lib/supabase";
-import { transactionViewer } from "../../lib/blink-cash-role";
+import { cashCallerRole, transactionViewer } from "../../lib/blink-cash-role";
 import { withRider } from "../../lib/transactions";
 import { bearer, createRoute, errorResponses, IdParam, json, router } from "../../openapi";
 import { TransactionResponse } from "../../validators/transactions";
@@ -37,7 +37,7 @@ app.openapi(route, async (c) => {
 
   // Only the active role's side: the agent who processed it, or the owner on the wallet the row
   // belongs to (a rider never opens their customer rows, nor a customer their rider rows).
-  const viewer = transactionViewer(user, data);
+  const viewer = transactionViewer({ id: user.id, role: cashCallerRole(user, c.get("pos")) }, data);
   if (!viewer) {
     return c.json({ error: "Access denied" }, 403);
   }

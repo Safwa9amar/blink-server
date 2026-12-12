@@ -102,7 +102,9 @@ export const auth = createMiddleware<AuthEnv>(async (c, next) => {
 export function requireRole(...roles: UserRole[]) {
   return createMiddleware<AuthEnv>(async (c, next) => {
     const user = c.get("user");
-    if (!roles.includes(user.role)) {
+    // A Blink POS token was checked as merchant + active store; the owner's ACTIVE app role may be anything.
+    const role: UserRole = c.get("pos") ? "merchant" : user.role;
+    if (!roles.includes(role)) {
       return c.json(
         { error: `Access denied. Required role: ${roles.join(" | ")}` },
         403

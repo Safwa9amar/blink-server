@@ -5,7 +5,7 @@ import { getBlinkCashSettings } from "../../lib/blink-cash-settings";
 import { checkPin, pinFailureBody } from "../../lib/pin";
 import { createWithdrawal, expirePending, ledgerWallet, walletError } from "../../lib/wallet";
 import { backfillRider } from "../../lib/wallet-backfill";
-import { cashWalletRole } from "../../lib/blink-cash-role";
+import { cashCallerRole, cashWalletRole } from "../../lib/blink-cash-role";
 import { requireRole } from "../../middleware/auth";
 import { bearer, createRoute, json, router } from "../../openapi";
 import { CashRequestError, createWithdrawalSchema, PinError, TransactionResponse } from "../../validators/transactions";
@@ -39,7 +39,7 @@ const route = createRoute({
 
 app.openapi(route, async (c) => {
   const user = c.get("user");
-  const walletRole = cashWalletRole(user.role);
+  const walletRole = cashWalletRole(cashCallerRole(user, c.get("pos")));
   const body = c.req.valid("json");
   const settings = await getBlinkCashSettings();
 

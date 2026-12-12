@@ -64,6 +64,16 @@ A token minted before an unlock/lock no longer matches the session -> 401 `stale
 Existing merchant order endpoints (`/merchant/orders*`) also accept the POS token, scoped to its store
 (`src/middleware/auth.ts`, `src/lib/pos-scope.ts`) — the orders domain does not need new auth code.
 
+## Blink Cash wallet (owner)
+The owner's wallet is `blink_wallets` role `merchant`: credited by online orders paid with Blink Cash (`order_earning`),
+by top-ups and staff adjustments; debited by Flexy purchases and withdrawals. The till reads it from
+`GET /pos/flexy/wallet/entries` (`?direction=in|out`): each line carries what is behind it (`order` = Flexy order,
+`store_order` = the online order, `transaction` = the cash request) and the answer carries `balance / held / available / frozen`.
+It does not depend on Flexy being configured. A withdrawal at an agent uses the app's own routes with the POS token
+(`posMerchantAccess` "account": `GET /transactions`, `GET /transactions/{id}`, `POST /transactions/{quote,withdrawal}`,
+`POST /transactions/{id}/cancel`). On those a POS session always acts on the MERCHANT wallet, whatever role the owner's
+account is switched to in the app (`cashCallerRole` in `src/lib/blink-cash-role.ts`; `requireRole` treats a POS session as merchant).
+
 ## Offline sync (`/pos/sync`, stage 0)
 `POST /heartbeat`, `POST /push`, `GET /pull`, `GET /devices`, `PATCH /devices/{id}`. Design:
 `safwanPos/docs/superpowers/specs/2026-12-05-pos-offline-sync-design.md`.

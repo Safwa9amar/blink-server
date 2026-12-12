@@ -19,6 +19,12 @@ export function walletRoleFor(role: string | null | undefined): WalletRole | nul
 export const cashWalletRole = (role: string | null | undefined): WalletRole =>
   role === "customer" ? "customer" : role === "merchant" ? "merchant" : "rider";
 
+/**
+ * The role a request acts as on Blink Cash. A Blink POS session (`pos` set by the auth middleware) is always the
+ * merchant, whatever role the owner's account is switched to in the app; the app itself acts as its active role.
+ */
+export const cashCallerRole = (user: { role: string }, pos: unknown): string => (pos ? "merchant" : user.role);
+
 /** The app role (notification audience) of the owner of a wallet: the wallet role itself. */
 export const walletOwnerRole = (walletRole: string | null | undefined): WalletRole =>
   walletRole === "customer" ? "customer" : walletRole === "merchant" ? "merchant" : "rider";

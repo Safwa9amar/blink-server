@@ -79,6 +79,8 @@ export async function isAccountVerified(userId: string, role: PartnerRole): Prom
 export function requireVerifiedPartner(opts: { prefix?: string; allow?: readonly AllowedRoute[]; skip?: string } = {}) {
   const { prefix = "", allow = [], skip } = opts;
   return createMiddleware<AuthEnv>(async (c, next) => {
+    // A Blink POS token already proved an active store of this merchant (resolvePosToken).
+    if (c.get("pos")) return next();
     const user = c.get("user");
     const role = user.role as string;
     if (!(PARTNER_ROLES as readonly string[]).includes(role)) return next();
