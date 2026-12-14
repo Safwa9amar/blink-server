@@ -39,10 +39,27 @@ export function blinkFundedDiscount(o: Row | null | undefined) {
 }
 
 /**
+ * What the rider collected in cash on a courier / ride that is Blink's, not
+ * theirs: the service fee and the VAT on the fare (0 for anything else).
+ */
+export function cashCollectedFees(o: Row | null | undefined) {
+  if (!o || !(CASH_FARE_TYPES as readonly string[]).includes(o.type)) return 0;
+  return Math.max(0, num(o.service_fee)) + Math.max(0, num(o.vat_amount));
+}
+
+/**
+ * A delivered cash job's adjustment to the commission the rider owes: plus
+ * the coupon discount Blink funds, minus the fees the rider collected for
+ * Blink (negative when the fees are larger). Pass it to tripWalletDelta.
+ */
+export const cashJobCredit = (o: Row | null | undefined) => blinkFundedDiscount(o) - cashCollectedFees(o);
+
+/**
  * One trip's effect on the rider's Blink Cash balance. A completed trip
  * charges Blink's commission (estimated − net payout) minus the discount Blink
- * funds on it (`fundedDiscount`, see blinkFundedDiscount) — it's a credit when
- * the discount is larger. A penalty (a dropped job) is charged whatever the
+ * funds on it and plus the service fee + VAT the rider collected in cash for
+ * Blink (`fundedDiscount` = cashJobCredit, negative when those fees are larger)
+ * — it's a credit when the discount is larger. A penalty (a dropped job) is charged whatever the
  * status.
  *
  * `blinkCash`: the job's customer paid with Blink Cash. The capture at delivery already
@@ -58,7 +75,7 @@ export function tripWalletDelta(
   let delta = 0;
   if (trip.status === "completed" && !blinkCash) {
     const commission = Math.max(0, num(trip.estimated_payout) - num(trip.net_payout));
-    delta -= commission - Math.max(0, fundedDiscount);
+    delta -= commission - fundedDiscount;
   }
   return delta - num(trip.penalty_amount);
 }

@@ -10,7 +10,14 @@ import {
 } from "./courier-pricing";
 import { PRICING_SEEDS } from "./pricing/catalog";
 
-const RATES = PRICING_SEEDS.courier_fare;
+const SEEDS = PRICING_SEEDS.courier_fare;
+// The mechanics (base within included km, per-km beyond, drop-offs) are checked with
+// legacy-style rates; the seeds themselves are flat per-km (see pricing-sheet.test.ts).
+const RATES = {
+  ...SEEDS,
+  bicycle: { ...SEEDS.bicycle, base: 140, included_km: 2, per_km: 35, max_km: 10 },
+  motorcycle: { ...SEEDS.motorcycle, base: 250, included_km: 3, per_km: 40, max_km: 40 },
+};
 const EXTRA_STOP_FEE = RATES.extra_stop_fee;
 
 // Algiers: Grande Poste → Hydra is ~4.3 km as the crow flies.

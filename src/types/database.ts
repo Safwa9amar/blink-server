@@ -262,6 +262,9 @@ export interface OrderRow {
   subtotal: number;
   delivery_fee: number;
   service_fee: number;
+  /** Courier / ride: VAT on the fare (DA) and the rate it was computed at. */
+  vat_amount: number;
+  vat_rate: number | null;
   discount: number;
   total: number;
   items: OrderItem[];

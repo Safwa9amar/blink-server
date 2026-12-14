@@ -1,5 +1,6 @@
 import { z } from "@hono/zod-openapi";
 import { CLASS_CODE_RE, PRICING_KEYS, TIER_CODE_RE } from "../lib/pricing/catalog";
+import { FARE_STEPS } from "../lib/pricing/fare";
 
 // ─── Staff (tag admin-pricing) ───────────────────────────────────────
 
@@ -53,7 +54,7 @@ export const PricingFee = z
         z.object({
           path: z.string().openapi({ description: 'Dot path into the value, e.g. "amount", "bicycle.base"' }),
           class: z.string().optional().openapi({ description: "Leg fields: the vehicle class code the field belongs to" }),
-          unit: z.enum(["da", "rate", "km", "multiplier", "kmh", "min", "bool", "choice", "tier"]),
+          unit: z.enum(["da", "rate", "km", "multiplier", "kmh", "min", "bool", "choice", "tier", "kg", "hour"]),
           min: z.number(),
           max: z.number(),
           step: z.number(),
@@ -292,6 +293,9 @@ export const PricingSimulateBody = z
         stops: z.number().int().min(1).max(10).optional(),
         vehicle: z.string().regex(CLASS_CODE_RE).optional().openapi({ description: "Any vehicle class code (default motorcycle)" }),
         amount: z.number().positive().optional(),
+        night: z.boolean().optional().openapi({ description: "Courier/ride: price at the night rate (default: from context.at, else day)" }),
+        weight_kg: z.number().min(0).max(1000).optional().openapi({ description: "Courier: the parcel's weight in kg" }),
+        female_rider_only: z.boolean().optional().openapi({ description: "Ride: adds the female-rider fee" }),
       })
       .optional(),
   })
@@ -306,7 +310,7 @@ export const PricingSimulateResponse = z
         party: z.enum(["merchant", "rider", "agent", "blink", "tax"]),
         label: z.enum([
           "merchant_keeps", "rider_keeps", "agent_keeps", "service_fee", "merchant_commission",
-          "rider_commission", "platform_share", "stamp_duty", "agent_tax",
+          "rider_commission", "platform_share", "stamp_duty", "agent_tax", "vat",
         ]),
         amount: z.number(),
       })
@@ -319,16 +323,16 @@ export const PricingSimulateResponse = z
         scope: z.object(scopeFields).nullable(),
       })
     ),
-    unavailable: z.enum(["too_far", "too_close", "out_of_service_area"]).nullable(),
+    unavailable: z.enum(["too_far", "too_close", "too_heavy", "out_of_service_area"]).nullable(),
     breakdown: z
       .array(
         z.object({
-          step: z.enum(["base", "distance", "time", "extra_stops", "dropoff_surcharge", "multiplier", "clamp", "rounding"]),
+          step: z.enum(FARE_STEPS),
           amount: z.number(),
         })
       )
       .optional()
-      .openapi({ description: "Courier/ride only: each step's contribution to the fare; they sum to payer_total" }),
+      .openapi({ description: "Courier/ride only: each step's contribution to the fare; they sum to payer_total minus the vat and service_fee lines" }),
     place: PricingPlaceView.nullable().openapi({ description: "The pricing place used (null when none was determined)" }),
     delivery_mode: z
       .enum(["merchant", "distance"])

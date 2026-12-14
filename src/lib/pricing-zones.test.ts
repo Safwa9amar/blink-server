@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import { courierFare, haversineKm, quoteRoute, routeKm } from "./courier-pricing";
 import { geometryAreaKm2, MAX_ZONE_VERTICES, normalizeGeometry, toRuntimeZone, zoneAt, type Position, type ZoneGeometry } from "./geo/zones";
 import { PRICING_FIELDS, type PricingKey, PRICING_SCHEMAS, PRICING_SCOPES, PRICING_SEEDS, scopeError } from "./pricing/catalog";
-import { fareBreakdown, legFare, roundTo, surchargeFor, type FareFormula } from "./pricing/fare";
+import { FARE_STEPS, fareBreakdown, legFare, roundTo, surchargeFor, type FareFormula } from "./pricing/fare";
 import { placeOf, unzonedTier, type PlaceData } from "./pricing/place";
 import { overlaps, resolveFrom, type OverrideLike, type PricingContext } from "./pricing/resolve";
 import { simulate, type SimPrices } from "./pricing/simulate";
@@ -290,7 +290,7 @@ describe("the 6-step fare formula", () => {
     assert.equal(legFare(timed, 14, { speedKmh: 28 }), 700);
     assert.equal(legFare(timed, 14), 640, "no speed → no time component");
     assert.equal(legFare(leg, 14, { speedKmh: 28 }), 640, "per_minute 0 changes nothing");
-    assert.equal(rideFare("motorcycle", 14, { motorcycle: timed }), 700);
+    assert.equal(rideFare("motorcycle", 14, { motorcycle: { ...PRICING_SEEDS.ride_fare.motorcycle, ...timed } }), 700);
   });
 
   it("the multiplier scales everything including the surcharge, then clamp, then rounding", () => {
@@ -305,7 +305,7 @@ describe("the 6-step fare formula", () => {
     assert.equal(surchargeFor(rule, "urban", null), 50, "an archived/missing drop-off tier counts as a change");
     assert.equal(surchargeFor({ amount: 50, only_when_tier_changes: false }, "rural", "rural"), 50);
     assert.equal(surchargeFor({ amount: 0, only_when_tier_changes: false }, "urban", "rural"), 0);
-    assert.equal(courierFare("motorcycle", 1, 1, PRICING_SEEDS.courier_fare, 1, { surcharge: 50 }), 300);
+    assert.equal(courierFare("motorcycle", 1, 1, PRICING_SEEDS.courier_fare, 1, { surcharge: 50 }), 70, "20 DA/km × 1 km + 50");
   });
 
   it("breakdown steps sum to the fare", () => {
@@ -319,7 +319,7 @@ describe("the 6-step fare formula", () => {
       const b = fareBreakdown({ ...leg, per_minute: 1.5 }, c.km, c.opts);
       const sum = b.steps.reduce((n, s) => n + s.amount, 0);
       assert.ok(Math.abs(sum - b.fare) < 1e-6, `${c.km}km: ${sum} vs ${b.fare}`);
-      assert.deepEqual(b.steps.map((s) => s.step), ["base", "distance", "time", "extra_stops", "dropoff_surcharge", "multiplier", "clamp", "rounding"]);
+      assert.deepEqual(b.steps.map((s) => s.step), FARE_STEPS);
     }
   });
 });
@@ -417,14 +417,17 @@ describe("simulate: breakdown", () => {
     rider_commission_rate: PRICING_SEEDS.rider_commission_rate,
   };
   const total = (r: ReturnType<typeof simulate>) => (r.breakdown ?? []).reduce((n, s) => n + s.amount, 0);
+  // payer_total = fare + VAT + service fee; the breakdown steps sum to the fare only.
+  const fareOf = (r: ReturnType<typeof simulate>) =>
+    r.payer_total - r.lines.filter((l) => l.label === "vat" || l.label === "service_fee").reduce((n, l) => n + l.amount, 0);
 
   it("the steps sum to the fare for courier and ride", () => {
     const c = simulate("courier", { km: 6.3, vehicle: "motorcycle", stops: 3, surcharge: 40 }, prices);
-    assert.ok(c.breakdown && c.breakdown.length === 8);
-    assert.ok(Math.abs(total(c) - c.payer_total) < 1e-6);
+    assert.ok(c.breakdown && c.breakdown.length === FARE_STEPS.length);
+    assert.ok(Math.abs(total(c) - fareOf(c)) < 1e-6);
     assert.equal(c.breakdown!.find((s) => s.step === "dropoff_surcharge")!.amount, 40);
     const r = simulate("ride", { km: 9 }, prices);
-    assert.ok(Math.abs(total(r) - r.payer_total) < 1e-6);
+    assert.ok(Math.abs(total(r) - fareOf(r)) < 1e-6);
   });
 
   it("unavailable reasons: out_of_service_area, too_close, too_far", () => {

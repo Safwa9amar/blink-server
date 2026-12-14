@@ -32,8 +32,8 @@ export const VEHICLE_CLASS_SEEDS: VehicleClass[] = [
   { code: "motorcycle", names: { en: "Moto", fr: "Moto", ar: "دراجة نارية" }, base_vehicle: "motorcycle", services: ["ride", "courier", "store"], exclusive: false, enabled: true, sort_order: 2 },
   // Disabled until the app can show it; staff enable it after the app update.
   { code: "motorcycle_comfort", names: { en: "Moto Comfort", fr: "Moto Confort", ar: "دراجة نارية مريحة" }, base_vehicle: "motorcycle", services: ["ride"], exclusive: true, enabled: false, sort_order: 3 },
-  // Car rides (20261204120000_car_rides.sql): only car drivers take them, and car drivers take nothing else.
-  { code: "car", names: { en: "Car", fr: "Voiture", ar: "سيارة" }, base_vehicle: "car", services: ["ride"], exclusive: false, enabled: true, sort_order: 4 },
+  // Cars (20261204120000_car_rides.sql, courier since 20261222120000_price_sheet.sql): only car drivers take car jobs, and car drivers take nothing else.
+  { code: "car", names: { en: "Car", fr: "Voiture", ar: "سيارة" }, base_vehicle: "car", services: ["ride", "courier"], exclusive: false, enabled: true, sort_order: 4 },
 ];
 
 /** Live classes serving `service`, in display order. `enabledOnly` = false includes disabled ones (staff views). */

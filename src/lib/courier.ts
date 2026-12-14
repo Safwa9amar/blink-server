@@ -55,7 +55,7 @@ export interface CourierDropOff extends CourierPoint {
 export interface CourierDetails {
   pickup: CourierPickup;
   drop_offs: CourierDropOff[];
-  parcel: { type: ParcelType; size: ParcelSize; note: string | null };
+  parcel: { type: ParcelType; size: ParcelSize; note: string | null; /** kg, when the customer gave it. */ weight_kg?: number | null };
   /** Who pays the rider in cash: at pickup (sender) or at the last drop-off (recipient). */
   paid_by: CourierPayer;
   /** Estimated road km of the whole route (pricing). */
@@ -68,7 +68,7 @@ type Row = Record<string, any>;
 export interface CourierRouteInput {
   pickup: CourierPoint & { contact_name?: string | null; contact_phone?: string | null; note?: string | null };
   drop_offs: (CourierPoint & { recipient_name: string; recipient_phone: string; note?: string | null })[];
-  parcel: { type: ParcelType; size: ParcelSize; note?: string | null };
+  parcel: { type: ParcelType; size: ParcelSize; note?: string | null; weight_kg?: number | null };
 }
 
 const clean = (s: string | null | undefined) => {
@@ -98,7 +98,12 @@ export function buildCourierDetails(route: CourierRouteInput, paidBy: CourierPay
       note: clean(d.note),
       delivered_at: null,
     })),
-    parcel: { type: route.parcel.type, size: route.parcel.size, note: clean(route.parcel.note) },
+    parcel: {
+      type: route.parcel.type,
+      size: route.parcel.size,
+      note: clean(route.parcel.note),
+      ...(route.parcel.weight_kg != null ? { weight_kg: route.parcel.weight_kg } : {}),
+    },
     paid_by: paidBy,
     distance_km: distanceKm,
   };

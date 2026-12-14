@@ -8,9 +8,9 @@ const S = PRICING_SEEDS;
 const ex = (k: (typeof PRICING_KEYS)[number]) => feeExample(k, S[k]);
 
 test("feeExample at the seeds", () => {
-  assert.deepEqual(ex("courier_fare"), { kind: "trip_km", vehicle: "motorcycle", km: 5, output: 330 });
-  assert.deepEqual(ex("ride_fare"), { kind: "trip_km", vehicle: "motorcycle", km: 5, output: 280 });
-  assert.deepEqual(ex("fare_multiplier"), { kind: "multiplier", km: 5, input: 280, output: 280 });
+  assert.deepEqual(ex("courier_fare"), { kind: "trip_km", vehicle: "motorcycle", km: 5, output: 100 });
+  assert.deepEqual(ex("ride_fare"), { kind: "trip_km", vehicle: "motorcycle", km: 5, output: 100 });
+  assert.deepEqual(ex("fare_multiplier"), { kind: "multiplier", km: 5, input: 100, output: 100 });
   assert.deepEqual(ex("rider_commission_rate"), { kind: "rate_on_amount", input: 400, output: 60 });
   assert.deepEqual(ex("merchant_commission_rate"), { kind: "rate_on_amount", input: 10000, output: 500 });
   assert.deepEqual(ex("stamp_duty_rate"), { kind: "rate_on_amount", input: 10000, output: 100 });
@@ -19,11 +19,14 @@ test("feeExample at the seeds", () => {
   assert.deepEqual(ex("agent_tax_rate"), { kind: "rate_on_amount", input: 80, output: 0.8 });
   assert.deepEqual(ex("agent_platform_share"), { kind: "agent_split", input: 100, output: 79.2 });
   assert.deepEqual(ex("rider_cancel_penalty"), { kind: "amount", output: 200 });
-  assert.deepEqual(ex("service_fee"), { kind: "per_checkout", output: 1.5 });
+  assert.deepEqual(ex("service_fee"), { kind: "per_checkout", output: 90 });
+  // 19% VAT on the 100 DA fare of a 5 km motorcycle ride; the traffic surcharge is shown as if it were on (car, 5 km → 1 × 10).
+  assert.deepEqual(ex("fare_extras"), { kind: "rate_on_amount", input: 100, output: 19 });
+  assert.deepEqual(ex("traffic_surcharge"), { kind: "amount", output: 10 });
 });
 
 test("feeExample uses other values and rejects invalid ones", () => {
-  assert.equal((feeExample("fare_multiplier", { multiplier: 1.5 }) as any).output, 420);
+  assert.equal((feeExample("fare_multiplier", { multiplier: 1.5 }) as any).output, 150);
   assert.equal((feeExample("agent_platform_share", { rate: 0.2 }, { agent_tax_rate: { rate: 0 } }) as any).output, 80);
   assert.equal(feeExample("service_fee", { amount: -1 }), null);
 });
@@ -34,21 +37,21 @@ const by = (r: ReturnType<typeof simulate>) => Object.fromEntries(r.lines.map((l
 
 test("simulate store worked example", () => {
   const r = simulate("store", { subtotal: 2000, delivery_fee: 200 }, prices);
-  assert.equal(r.payer_total, 2201.5);
+  assert.equal(r.payer_total, 2290);
   assert.deepEqual(by(r), {
-    merchant_keeps: 1880, rider_keeps: 170, service_fee: 1.5, merchant_commission: 100, rider_commission: 30, stamp_duty: 20,
+    merchant_keeps: 1880, rider_keeps: 170, service_fee: 90, merchant_commission: 100, rider_commission: 30, stamp_duty: 20,
   });
   assert.equal(sum(r), r.payer_total);
 });
 
-test("simulate courier and ride sum to the fare", () => {
+test("simulate courier and ride: fare + VAT + service fee", () => {
   const c = simulate("courier", { km: 5, vehicle: "motorcycle" }, prices);
-  assert.equal(c.payer_total, 330);
-  assert.equal(sum(c), 330);
-  assert.deepEqual(by(c), { rider_keeps: 281, rider_commission: 49 });
+  assert.equal(c.payer_total, 209); // 100 + 19 VAT + 90 service fee
+  assert.equal(sum(c), 209);
+  assert.deepEqual(by(c), { rider_keeps: 85, rider_commission: 15, service_fee: 90, vat: 19 });
   const r = simulate("ride", { km: 5 }, prices);
-  assert.equal(r.payer_total, 280);
-  assert.equal(sum(r), 280);
+  assert.equal(r.payer_total, 209);
+  assert.equal(sum(r), 209);
 });
 
 test("simulate deposit / withdrawal", () => {

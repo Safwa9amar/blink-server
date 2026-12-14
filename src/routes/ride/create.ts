@@ -2,7 +2,7 @@ import { claimCoupon, linkCoupon, releaseCoupon } from "../../lib/coupons";
 import { scheduleError } from "../../lib/courier";
 import { buildRideDetails, RIDE_STORE_NAME, rideItems } from "../../lib/ride";
 import { rideDuration, rideFare, rideKm, rideMaxKm, rideRouteError, type RideVehicle } from "../../lib/ride-pricing";
-import { placeColumns, rideFareConfig } from "../../lib/pricing/fare-config";
+import { fareCharges, placeColumns, rideFareConfig, tripExtras } from "../../lib/pricing/fare-config";
 import { withoutOffer } from "../../lib/rider-offer";
 import { supabaseAdmin } from "../../lib/supabase";
 import { requireRole } from "../../middleware/auth";
@@ -65,7 +65,9 @@ app.openapi(route, async (c) => {
   if (routeProblem === "too_far") {
     return c.json({ error: `Ride too long: ${km} km, a ride goes up to ${rideMaxKm(vehicle, cfg.rates, { classes: cfg.legs })} km` }, 400);
   }
-  const fare = rideFare(vehicle, km, cfg.rates, cfg.multiplier, { formula: cfg.formula, surcharge: cfg.surcharge, classes: cfg.legs });
+  const fare = rideFare(vehicle, km, cfg.rates, cfg.multiplier, tripExtras(cfg, { at: body.scheduled_at, femaleRiderOnly: body.female_rider_only }));
+  // On top of the fare: VAT on it and the service fee. Blink's, not the rider's.
+  const charges = fareCharges(cfg, fare);
 
   let discount = 0;
   let couponId: string | null = null;
@@ -77,7 +79,7 @@ app.openapi(route, async (c) => {
   }
 
   // Blink Cash: refused before anything is claimed or created (switch, PIN, wallet).
-  const total = Math.max(0, fare - discount);
+  const total = Math.max(0, fare - discount) + charges.charges;
   const plan = await planOrderPayment(user, body, total);
   if (!plan.ok) return plan.status === 403 ? c.json(plan.body, 403) : c.json(plan.body, 400);
 
@@ -98,7 +100,9 @@ app.openapi(route, async (c) => {
       items: rideItems(ride),
       subtotal: 0,
       delivery_fee: fare,
-      service_fee: 0,
+      service_fee: charges.service_fee,
+      vat_amount: charges.vat,
+      vat_rate: charges.vat_rate,
       discount,
       total,
       payment_method: plan.method,

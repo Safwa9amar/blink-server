@@ -2,7 +2,7 @@
 // a database (see ride-pricing.test.ts). The fare is ALWAYS computed here: the
 // app shows the quote from POST /ride/quote and POST /ride/requests prices the
 // same trip again, so a client can never pick its own fare.
-import { driveMinutes, legFare, SEED_FORMULA, type FareFormula } from "./pricing/fare";
+import { driveMinutes, legFare, recommendedVehicle, SEED_FORMULA, trafficFor, type FareFormula } from "./pricing/fare";
 import type { PricingValue } from "./pricing/catalog";
 import { classLegFor, haversineKm, type FareExtras, type LatLng } from "./courier-pricing";
 import { legacyLegs, type BaseVehicle, type ClassLeg } from "./pricing/vehicle-classes";
@@ -41,6 +41,9 @@ export function rideFare(vehicle: RideVehicle, km: number, rates: RideFareConfig
     formula,
     surcharge: extras.surcharge,
     speedKmh: formula.speed_kmh[base],
+    night: extras.night,
+    traffic: trafficFor(extras.traffic, base, km),
+    femaleRiderFee: extras.femaleRiderFee,
   });
 }
 
@@ -74,6 +77,8 @@ export interface RideQuoteOption {
   /** false when the trip is too short or too long for this vehicle. */
   available: boolean;
   unavailable_reason: "too_close" | "too_far" | "out_of_service_area" | null;
+  /** The vehicle Blink suggests for this distance (at most one option). */
+  recommended: boolean;
 }
 
 /** Every vehicle's quote for one trip. */
@@ -93,8 +98,11 @@ export function quoteRide(pickup: LatLng, destination: LatLng, rates: RideFareCo
       duration_minutes: rideDuration(vehicle, km, formula, cls.base_vehicle),
       available: problem == null,
       unavailable_reason: problem,
+      recommended: false,
     };
   });
+  const pick = recommendedVehicle(km, options, extras.recommend);
+  for (const o of options) o.recommended = o.vehicle_type === pick;
   return { distance_km: km, options };
 }
 

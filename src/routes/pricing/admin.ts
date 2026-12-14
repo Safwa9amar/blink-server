@@ -669,8 +669,8 @@ app.openapi(
 // ─── POST /pricing/admin/simulate ────────────────────────────────────
 const SIM_KEYS = {
   store: ["service_fee", "merchant_commission_rate", "stamp_duty_rate", "rider_commission_rate", "store_delivery", "fare_multiplier", "fare_formula"],
-  courier: ["courier_fare", "fare_multiplier", "fare_formula", "service_area", "rider_commission_rate"],
-  ride: ["ride_fare", "fare_multiplier", "fare_formula", "service_area", "rider_commission_rate"],
+  courier: ["courier_fare", "fare_multiplier", "fare_formula", "service_area", "rider_commission_rate", "fare_extras", "traffic_surcharge", "service_fee"],
+  ride: ["ride_fare", "fare_multiplier", "fare_formula", "service_area", "rider_commission_rate", "fare_extras", "traffic_surcharge", "service_fee"],
   deposit: ["blink_cash_fee_rate", "agent_platform_share", "agent_tax_rate"],
   withdrawal: ["blink_cash_fee_rate", "agent_platform_share", "agent_tax_rate"],
 } as const satisfies Record<string, readonly PricingKey[]>;
@@ -753,7 +753,7 @@ app.openapi(
     }
 
     // Pickup + drop-off: the server derives km, the drop-off surcharge and the service area.
-    const simInputs: SimInputs = { ...inputs, delivery_fee: delivery ?? SIM_DEFAULTS.delivery_fee };
+    const simInputs: SimInputs = { ...inputs, delivery_fee: delivery ?? SIM_DEFAULTS.delivery_fee, at };
     const extra: { key: PricingKey; value: unknown; override_id: string | null }[] = [];
     if (isFare && context.pickup && context.dropoff) {
       const formula = prices.fare_formula ?? SEED_FORMULA;

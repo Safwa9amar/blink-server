@@ -249,6 +249,8 @@ export const CourierDetailsSchema = z.object({
       type: z.enum(PARCEL_TYPES),
       size: z.enum(PARCEL_SIZES),
       note: z.string().nullable(),
+      /** kg, when the customer gave it. */
+      weight_kg: z.number().nullable().optional(),
     })
     .openapi("CourierParcel"),
   paid_by: z.enum(COURIER_PAYERS),
