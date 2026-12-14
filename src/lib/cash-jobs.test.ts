@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
 import { PRICING_SEEDS } from "./pricing/catalog";
-import { blinkFundedDiscount, releasesCoupon, tripPayout, tripWalletDelta } from "./cash-jobs";
+import { blinkFundedDiscount, cashCollectedFees, cashJobCredit, releasesCoupon, tripPayout, tripWalletDelta } from "./cash-jobs";
 
 describe("tripPayout", () => {
   it("takes Blink's commission off the fare", () => {
@@ -68,8 +68,47 @@ describe("tripWalletDelta", () => {
     assert.equal(tripWalletDelta({ ...done, status: "canceled" }, 0, true), 0);
   });
 
-  it("ignores a negative funded discount", () => {
-    assert.equal(tripWalletDelta(done, -50), -150);
+  it("a negative credit (fees collected for Blink) increases what the rider owes", () => {
+    assert.equal(tripWalletDelta(done, -50), -200);
+    assert.equal(tripWalletDelta(done, -300), -450);
+    // Blink Cash trips post the net payout in the ledger: no adjustment either way.
+    assert.equal(tripWalletDelta(done, -50, true), 0);
+  });
+});
+
+describe("cashCollectedFees", () => {
+  it("is the service fee plus the VAT on a courier or ride", () => {
+    assert.equal(cashCollectedFees({ type: "ride", service_fee: 90, vat_amount: 19 }), 109);
+    assert.equal(cashCollectedFees({ type: "courier", service_fee: "90", vat_amount: "38" }), 128);
+  });
+
+  it("ignores junk and negatives", () => {
+    assert.equal(cashCollectedFees({ type: "ride", service_fee: -10, vat_amount: 19 }), 19);
+    assert.equal(cashCollectedFees({ type: "ride", service_fee: null, vat_amount: null }), 0);
+    assert.equal(cashCollectedFees(null), 0);
+  });
+
+  it("is nothing on a store order", () => {
+    for (const type of ["merchant", "shopper", "store"]) {
+      assert.equal(cashCollectedFees({ type, service_fee: 90, vat_amount: 19 }), 0);
+    }
+  });
+});
+
+describe("cashJobCredit", () => {
+  it("is the funded discount minus the fees the rider collected", () => {
+    assert.equal(cashJobCredit({ type: "ride", discount: 200, delivery_fee: 1000, service_fee: 90, vat_amount: 19 }), 91);
+    assert.equal(cashJobCredit({ type: "ride", discount: 0, delivery_fee: 1000, service_fee: 90, vat_amount: 19 }), -109);
+  });
+
+  it("is nothing on a store order", () => {
+    assert.equal(cashJobCredit({ type: "merchant", discount: 200, delivery_fee: 1000, service_fee: 90, vat_amount: 19 }), 0);
+  });
+
+  it("feeds tripWalletDelta: the rider owes commission plus the fees he kept", () => {
+    const credit = cashJobCredit({ type: "ride", discount: 0, delivery_fee: 1000, service_fee: 90, vat_amount: 19 });
+    const done = { status: "completed", ...tripPayout(1000, PRICING_SEEDS.rider_commission_rate.rate), penalty_amount: null };
+    assert.equal(tripWalletDelta(done, credit), -150 - 109);
   });
 });
 

@@ -62,6 +62,10 @@ export const orders = pgTable(
     subtotal: money("subtotal").notNull().default(0),
     deliveryFee: money("delivery_fee").notNull().default(0),
     serviceFee: money("service_fee").notNull().default(0),
+    // Courier / ride (20261222120000_price_sheet.sql): VAT on the fare, in DA, and the rate
+    // it was computed at. total = delivery_fee − discount + vat_amount + service_fee.
+    vatAmount: money("vat_amount").notNull().default(0),
+    vatRate: numeric("vat_rate", { precision: 6, scale: 4 }).$type<number>(),
     discount: money("discount").notNull().default(0),
     total: money("total").notNull().default(0),
     items: jsonb("items").$type<OrderItem[]>().notNull().default([]),

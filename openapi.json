@@ -3280,6 +3280,10 @@
           "note": {
             "type": "string",
             "nullable": true
+          },
+          "weight_kg": {
+            "type": "number",
+            "nullable": true
           }
         },
         "required": [
@@ -3431,6 +3435,13 @@
           },
           "service_fee": {
             "type": "number"
+          },
+          "vat_amount": {
+            "type": "number"
+          },
+          "vat_rate": {
+            "type": "number",
+            "nullable": true
           },
           "discount": {
             "type": "number"
@@ -3797,6 +3808,8 @@
           "subtotal",
           "delivery_fee",
           "service_fee",
+          "vat_amount",
+          "vat_rate",
           "discount",
           "total",
           "items",
@@ -4384,7 +4397,8 @@
             "type": "string",
             "enum": [
               "bicycle",
-              "motorcycle"
+              "motorcycle",
+              "car"
             ]
           },
           "fare": {
@@ -4393,8 +4407,20 @@
           "discount": {
             "type": "number"
           },
+          "vat": {
+            "type": "number"
+          },
+          "service_fee": {
+            "type": "number"
+          },
+          "night": {
+            "type": "boolean"
+          },
           "total": {
             "type": "number"
+          },
+          "recommended": {
+            "type": "boolean"
           },
           "duration_minutes": {
             "type": "integer"
@@ -4407,6 +4433,7 @@
             "nullable": true,
             "enum": [
               "too_far",
+              "too_heavy",
               "out_of_service_area",
               null
             ]
@@ -4425,7 +4452,11 @@
           "base_vehicle",
           "fare",
           "discount",
+          "vat",
+          "service_fee",
+          "night",
           "total",
+          "recommended",
           "duration_minutes",
           "available",
           "unavailable_reason",
@@ -4502,6 +4533,10 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "scheduled_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -4521,6 +4556,11 @@
             },
             "minItems": 1,
             "maxItems": 5
+          },
+          "weight_kg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
           }
         },
         "required": [
@@ -4753,6 +4793,11 @@
               "large"
             ]
           },
+          "weight_kg": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
+          },
           "note": {
             "type": "string",
             "nullable": true,
@@ -4833,8 +4878,23 @@
           "discount": {
             "type": "number"
           },
+          "vat": {
+            "type": "number"
+          },
+          "service_fee": {
+            "type": "number"
+          },
+          "female_rider_fee": {
+            "type": "number"
+          },
+          "night": {
+            "type": "boolean"
+          },
           "total": {
             "type": "number"
+          },
+          "recommended": {
+            "type": "boolean"
           },
           "duration_minutes": {
             "type": "integer"
@@ -4867,7 +4927,12 @@
           "base_vehicle",
           "fare",
           "discount",
+          "vat",
+          "service_fee",
+          "female_rider_fee",
+          "night",
           "total",
+          "recommended",
           "duration_minutes",
           "available",
           "unavailable_reason",
@@ -4892,6 +4957,10 @@
           "female_rider_only": {
             "type": "boolean",
             "default": false
+          },
+          "scheduled_at": {
+            "type": "string",
+            "format": "date-time"
           }
         },
         "required": [
@@ -5107,7 +5176,9 @@
               "dropoff_surcharge",
               "service_area",
               "zone_defaults",
-              "store_delivery"
+              "store_delivery",
+              "fare_extras",
+              "traffic_surcharge"
             ]
           },
           "group": {
@@ -5194,7 +5265,9 @@
                     "min",
                     "bool",
                     "choice",
-                    "tier"
+                    "tier",
+                    "kg",
+                    "hour"
                   ]
                 },
                 "min": {
@@ -5562,7 +5635,9 @@
               "dropoff_surcharge",
               "service_area",
               "zone_defaults",
-              "store_delivery"
+              "store_delivery",
+              "fare_extras",
+              "traffic_surcharge"
             ]
           },
           "service": {
@@ -5880,7 +5955,9 @@
                     "dropoff_surcharge",
                     "service_area",
                     "zone_defaults",
-                    "store_delivery"
+                    "store_delivery",
+                    "fare_extras",
+                    "traffic_surcharge"
                   ]
                 },
                 "value": {
@@ -6045,7 +6122,9 @@
                   "dropoff_surcharge",
                   "service_area",
                   "zone_defaults",
-                  "store_delivery"
+                  "store_delivery",
+                  "fare_extras",
+                  "traffic_surcharge"
                 ]
               },
               "before": {
@@ -6148,7 +6227,9 @@
                   "dropoff_surcharge",
                   "service_area",
                   "zone_defaults",
-                  "store_delivery"
+                  "store_delivery",
+                  "fare_extras",
+                  "traffic_surcharge"
                 ]
               },
               "value": {
@@ -6207,7 +6288,8 @@
                     "rider_commission",
                     "platform_share",
                     "stamp_duty",
-                    "agent_tax"
+                    "agent_tax",
+                    "vat"
                   ]
                 },
                 "amount": {
@@ -6245,7 +6327,9 @@
                     "dropoff_surcharge",
                     "service_area",
                     "zone_defaults",
-                    "store_delivery"
+                    "store_delivery",
+                    "fare_extras",
+                    "traffic_surcharge"
                   ]
                 },
                 "value": {
@@ -6310,6 +6394,7 @@
             "enum": [
               "too_far",
               "too_close",
+              "too_heavy",
               "out_of_service_area",
               null
             ]
@@ -6325,8 +6410,12 @@
                     "base",
                     "distance",
                     "time",
+                    "night",
+                    "weight",
+                    "traffic",
                     "extra_stops",
                     "dropoff_surcharge",
+                    "female_rider",
                     "multiplier",
                     "clamp",
                     "rounding"
@@ -6341,7 +6430,7 @@
                 "amount"
               ]
             },
-            "description": "Courier/ride only: each step's contribution to the fare; they sum to payer_total"
+            "description": "Courier/ride only: each step's contribution to the fare; they sum to payer_total minus the vat and service_fee lines"
           },
           "place": {
             "$ref": "#/components/schemas/PricingPlace"
@@ -6538,6 +6627,20 @@
                 "type": "number",
                 "minimum": 0,
                 "exclusiveMinimum": true
+              },
+              "night": {
+                "type": "boolean",
+                "description": "Courier/ride: price at the night rate (default: from context.at, else day)"
+              },
+              "weight_kg": {
+                "type": "number",
+                "minimum": 0,
+                "maximum": 1000,
+                "description": "Courier: the parcel's weight in kg"
+              },
+              "female_rider_only": {
+                "type": "boolean",
+                "description": "Ride: adds the female-rider fee"
               }
             }
           }
@@ -6755,7 +6858,9 @@
                     "dropoff_surcharge",
                     "service_area",
                     "zone_defaults",
-                    "store_delivery"
+                    "store_delivery",
+                    "fare_extras",
+                    "traffic_surcharge"
                   ]
                 },
                 "service": {

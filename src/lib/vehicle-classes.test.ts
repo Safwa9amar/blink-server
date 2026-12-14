@@ -57,14 +57,14 @@ describe("stored fare values keep parsing (today's prices stay)", () => {
     assert.equal(VEHICLE_CLASS_SEEDS.find((c) => c.code === "motorcycle_comfort")!.enabled, false);
   });
 
-  it("quotes: ride motorcycle + car, courier bicycle + motorcycle", () => {
+  it("quotes: ride motorcycle + car, courier bicycle + motorcycle + car", () => {
     const a = { lat: 36.7731, lng: 3.0596 };
     const b = { lat: 36.7445, lng: 3.0283 };
     const legs = resolveClassLegs(defaults, [], "ride_fare", classes, {});
     assert.deepEqual(legs.map((l) => l.cls.code), ["motorcycle", "car"]);
     assert.deepEqual(quoteRide(a, b, PRICING_SEEDS.ride_fare, 1, { classes: legs }).options.map((o) => o.vehicle_type), ["motorcycle", "car"]);
     const cl = resolveClassLegs(defaults, [], "courier_fare", classes, {});
-    assert.deepEqual(quoteRoute(a, [b], PRICING_SEEDS.courier_fare, 1, { classes: cl }).options.map((o) => o.vehicle_type), ["bicycle", "motorcycle"]);
+    assert.deepEqual(quoteRoute(a, [b], PRICING_SEEDS.courier_fare, 1, { classes: cl }).options.map((o) => o.vehicle_type), ["bicycle", "motorcycle", "car"]);
   });
 
   it("enabling comfort adds a ride option with its own fare", () => {
@@ -308,7 +308,7 @@ describe("catalog fields per class", () => {
     const ride = fieldsFor("ride_fare", comfortOn);
     assert.deepEqual(
       ride.map((f) => f.path),
-      ["motorcycle", "motorcycle_comfort", "car"].flatMap((c) => ["base", "included_km", "per_km", "max_km", "per_minute"].map((p) => `${c}.${p}`))
+      ["motorcycle", "motorcycle_comfort", "car"].flatMap((c) => ["base", "included_km", "per_km", "max_km", "per_minute", "night_per_km", "free_kg", "per_kg", "max_kg"].map((p) => `${c}.${p}`))
     );
     assert.ok(ride.every((f) => f.class === f.path.split(".")[0]));
     const courier = fieldsFor("courier_fare", comfortOn).map((f) => f.path);

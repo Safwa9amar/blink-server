@@ -5,7 +5,7 @@
 import { distanceKm, fullName, IN_DELIVERY, usersById } from "../routes/merchant/orders-shared";
 import { orderRef } from "../routes/merchant/shared";
 import { bundleMembers, bundleStatus, leadOrder, orderStops } from "./bundle";
-import { blinkFundedDiscount, CASH_FARE_TYPES, tripPayout, tripWalletDelta } from "./cash-jobs";
+import { cashJobCredit, CASH_FARE_TYPES, tripPayout, tripWalletDelta } from "./cash-jobs";
 import { courierCopy, courierHref, type CourierEvent } from "./courier-copy";
 import { courierOf, currentDropOffIndex } from "./courier";
 import { wilayaAt } from "./geo/wilaya";
@@ -758,15 +758,15 @@ export async function riderWalletDerived(riderId: string) {
         .order("challenge_id")
         .range(from, to) as any
     ),
-    // Cash jobs this rider delivered with a coupon on them.
+    // Cash jobs this rider delivered with a coupon on them, or fees collected for Blink (service fee, VAT).
     fetchAllRows<Record<string, any>>((from, to) =>
       supabaseAdmin
         .from("orders")
-        .select("id, type, discount, delivery_fee")
+        .select("id, type, discount, delivery_fee, service_fee, vat_amount")
         .eq("rider_id", riderId)
         .eq("status", "delivered")
         .in("type", [...CASH_FARE_TYPES])
-        .gt("discount", 0)
+        .or("discount.gt.0,service_fee.gt.0,vat_amount.gt.0")
         .order("id")
         .range(from, to) as any
     ),
@@ -785,7 +785,7 @@ export async function riderWalletDerived(riderId: string) {
     riderOrderEarnings(riderId),
   ]);
   const blinkCashOrderIds = new Set(blinkCashOrders.map((o) => o.id as string));
-  const fundedDiscount = new Map(discounted.map((o) => [o.id as string, blinkFundedDiscount(o)]));
+  const fundedDiscount = new Map(discounted.map((o) => [o.id as string, cashJobCredit(o)]));
   let total = 0;
   let pending = 0;
   for (const t of txs) {

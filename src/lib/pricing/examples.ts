@@ -4,7 +4,7 @@
 import { tripPayout } from "../cash-jobs";
 import { round2, splitFee } from "../agent-split";
 import { legOf, PRICING_SCHEMAS, PRICING_SEEDS, type PricingKey, type PricingValue } from "./catalog";
-import { legFare } from "./fare";
+import { legFare, trafficFor, vatOn } from "./fare";
 import { clampDeliveryFee } from "./store-delivery";
 
 export type FeeExample =
@@ -86,6 +86,19 @@ export function feeExample(key: PricingKey, value: unknown, values: ExampleValue
     case "rider_cancel_penalty":
     case "dropoff_surcharge":
       return { kind: "amount", output: v.amount };
+    case "fare_extras": {
+      // VAT on a 5 km motorcycle ride.
+      const f = other("fare_formula");
+      const fare = legFare(legOf(other("ride_fare"), "motorcycle")!, EXAMPLE_KM, {
+        multiplier: other("fare_multiplier").multiplier,
+        formula: f,
+        speedKmh: f.speed_kmh.motorcycle,
+      });
+      return { kind: "rate_on_amount", input: fare, output: vatOn(fare, v.vat_rate) };
+    }
+    case "traffic_surcharge":
+      // What a 5 km car trip pays while it is on.
+      return { kind: "amount", output: trafficFor({ ...v, active: true }, "car", EXAMPLE_KM) };
     case "fare_formula": {
       // A 5 km motorcycle courier under this formula (the Formula tab shows the full breakdown).
       const c = other("courier_fare");

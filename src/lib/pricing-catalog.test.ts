@@ -3,8 +3,8 @@ import { describe, it } from "node:test";
 import { isWilayaCode, PRICING_FIELDS, PRICING_KEYS, PRICING_SCHEMAS, PRICING_SCOPES, PRICING_SEEDS, scopeError } from "./pricing/catalog";
 
 describe("pricing catalog", () => {
-  it("has 17 keys (12 + zone pricing + store_delivery) and every seed passes its own schema", () => {
-    assert.equal(PRICING_KEYS.length, 17);
+  it("has 19 keys (12 + zone pricing + store_delivery + fare_extras + traffic_surcharge) and every seed passes its own schema", () => {
+    assert.equal(PRICING_KEYS.length, 19);
     for (const k of PRICING_KEYS) {
       assert.ok(PRICING_SCHEMAS[k].safeParse(PRICING_SEEDS[k]).success, k);
       assert.ok(PRICING_SCOPES[k], k);
@@ -12,7 +12,7 @@ describe("pricing catalog", () => {
   });
 
   it("seeds equal today's constants", () => {
-    assert.equal(PRICING_SEEDS.service_fee.amount, 1.5);
+    assert.equal(PRICING_SEEDS.service_fee.amount, 90);
     assert.equal(PRICING_SEEDS.rider_commission_rate.rate, 0.15);
     assert.equal(PRICING_SEEDS.rider_cancel_penalty.amount, 200);
     assert.equal(PRICING_SEEDS.merchant_commission_rate.rate, 0.05);
@@ -22,9 +22,23 @@ describe("pricing catalog", () => {
     assert.equal(PRICING_SEEDS.agent_tax_rate.rate, 0.01);
     assert.equal(PRICING_SEEDS.dues_payment_fee_rate.rate, 0.002);
     assert.equal(PRICING_SEEDS.courier_fare.extra_stop_fee, 60);
-    assert.deepEqual(PRICING_SEEDS.courier_fare.bicycle, { base: 140, included_km: 2, per_km: 35, max_km: 10, per_minute: 0 });
-    assert.deepEqual(PRICING_SEEDS.courier_fare.motorcycle, { base: 250, included_km: 3, per_km: 40, max_km: 40, per_minute: 0 });
-    assert.deepEqual(PRICING_SEEDS.ride_fare.motorcycle, { base: 200, included_km: 3, per_km: 40, max_km: 40, per_minute: 0 });
+    const leg = { base: 0, included_km: 0, per_minute: 0, night_per_km: 0, free_kg: 0, per_kg: 0, max_kg: 0 };
+    assert.deepEqual(PRICING_SEEDS.courier_fare.bicycle, { ...leg, per_km: 15, max_km: 10, free_kg: 1, per_kg: 15, max_kg: 3 });
+    assert.deepEqual(PRICING_SEEDS.courier_fare.motorcycle, { ...leg, per_km: 20, max_km: 40, night_per_km: 15, free_kg: 2, per_kg: 20, max_kg: 5 });
+    assert.deepEqual(PRICING_SEEDS.courier_fare.car, { ...leg, per_km: 30, max_km: 60, night_per_km: 20, free_kg: 5, per_kg: 25 });
+    assert.deepEqual(PRICING_SEEDS.ride_fare.motorcycle, { ...leg, per_km: 20, max_km: 40, night_per_km: 15 });
+    assert.deepEqual(PRICING_SEEDS.ride_fare.car, { ...leg, per_km: 30, max_km: 60, night_per_km: 20 });
+    // The comfort class keeps its old base / included km.
+    assert.deepEqual(PRICING_SEEDS.ride_fare.motorcycle_comfort, { ...leg, base: 300, included_km: 3, per_km: 50, max_km: 40 });
+    assert.deepEqual(PRICING_SEEDS.fare_extras, {
+      night_start_hour: 22,
+      night_end_hour: 6,
+      female_rider_fee: 50,
+      vat_rate: 0.19,
+      recommend_bicycle_max_km: 5,
+      recommend_motorcycle_max_km: 15,
+    });
+    assert.deepEqual(PRICING_SEEDS.traffic_surcharge, { active: false, amount: 10, every_km: 3 });
   });
 
   it("enforces the spec bounds", () => {
@@ -49,7 +63,10 @@ describe("pricing catalog", () => {
 
   it("validates scopes per key", () => {
     assert.equal(scopeError("service_fee", { service: "merchant", wilaya_code: "16" }), null);
-    assert.ok(scopeError("service_fee", { service: "courier" }));
+    // The service fee now also applies to courier and ride requests.
+    assert.equal(scopeError("service_fee", { service: "courier" }), null);
+    assert.equal(scopeError("service_fee", { service: "ride" }), null);
+    assert.ok(scopeError("service_fee", { service: "deposit" }));
     assert.ok(scopeError("service_fee", { merchant_id: "m" }));
     assert.equal(scopeError("merchant_commission_rate", { merchant_id: "m", wilaya_code: "16" }), null);
     assert.ok(scopeError("merchant_commission_rate", { agent_id: "a" }));
@@ -81,8 +98,8 @@ describe("pricing precision + field metadata", () => {
     const paths = (k: (typeof PRICING_KEYS)[number]) => PRICING_FIELDS[k].map((f) => f.path);
     assert.deepEqual(paths("service_fee"), ["amount"]);
     assert.deepEqual(paths("fare_multiplier"), ["multiplier"]);
-    assert.deepEqual(paths("ride_fare"), ["motorcycle", "car"].flatMap((c) => ["base", "included_km", "per_km", "max_km", "per_minute"].map((p) => `${c}.${p}`)));
-    assert.equal(PRICING_FIELDS.courier_fare.length, 11);
+    assert.deepEqual(paths("ride_fare"), ["motorcycle", "car"].flatMap((c) => ["base", "included_km", "per_km", "max_km", "per_minute", "night_per_km", "free_kg", "per_kg", "max_kg"].map((p) => `${c}.${p}`)));
+    assert.equal(PRICING_FIELDS.courier_fare.length, 28);
     assert.ok(paths("courier_fare").includes("bicycle.base") && paths("courier_fare").includes("extra_stop_fee"));
     const m = PRICING_FIELDS.merchant_commission_rate[0];
     assert.deepEqual(m, { path: "rate", unit: "rate", min: 0, max: 0.5, step: 0.0001 });

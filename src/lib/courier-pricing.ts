@@ -3,7 +3,7 @@
 // shows the quote from POST /courier/quote and POST /courier/requests prices
 // the same route again, so a client can never pick its own delivery fee.
 
-import { driveMinutes, legFare, SEED_FORMULA, type FareFormula, type FareLeg } from "./pricing/fare";
+import { driveMinutes, legFare, recommendedVehicle, SEED_FORMULA, tooHeavy, trafficFor, type FareFormula, type FareLeg } from "./pricing/fare";
 import { legOf, type PricingValue } from "./pricing/catalog";
 import { legacyLegs, VEHICLE_CLASS_SEEDS, type BaseVehicle, type ClassLeg } from "./pricing/vehicle-classes";
 
@@ -67,9 +67,11 @@ export interface CourierQuoteOption {
   fare: number;
   /** Pickup → last drop-off, stops included. */
   duration_minutes: number;
-  /** false when the route is longer than this vehicle takes, or the pickup is outside the service area. */
+  /** false when the route is longer than this vehicle takes, the parcel is too heavy for it, or the pickup is outside the service area. */
   available: boolean;
-  unavailable_reason: "too_far" | "out_of_service_area" | null;
+  unavailable_reason: "too_far" | "too_heavy" | "out_of_service_area" | null;
+  /** The vehicle Blink suggests for this distance (at most one option). */
+  recommended: boolean;
 }
 
 /** What the pricing config adds on top of the rates (all default to the seeds). */
@@ -79,6 +81,16 @@ export type FareExtras = {
   enabled?: boolean;
   /** The priced classes (pricing config, per-class legs). Absent = the legacy `rates.bicycle` / `rates.motorcycle`. */
   classes?: ClassLeg[];
+  /** The trip starts in the night window (isNight): the legs' night_per_km applies. */
+  night?: boolean;
+  /** The high-traffic rule here (cars only). */
+  traffic?: PricingValue<"traffic_surcharge">;
+  /** Rides: the fee of a female-rider-only ride, in DA (0 / absent = not asked). */
+  femaleRiderFee?: number;
+  /** Courier: the parcel's weight in kg. */
+  weightKg?: number;
+  /** Distance bands of the recommended vehicle (fare_extras). */
+  recommend?: Pick<PricingValue<"fare_extras">, "recommend_bicycle_max_km" | "recommend_motorcycle_max_km">;
 };
 
 /** The leg + base vehicle of a class: from the resolved classes when given, else from `rates`. */
@@ -113,6 +125,9 @@ export function courierFare(
     formula,
     surcharge: extras.surcharge,
     speedKmh: formula.speed_kmh[base],
+    night: extras.night,
+    weightKg: extras.weightKg,
+    traffic: trafficFor(extras.traffic, base, km),
   });
 }
 
@@ -134,6 +149,7 @@ export function quoteRoute(
   const options: CourierQuoteOption[] = classes.map(({ cls, leg }) => {
     const vehicle = cls.code;
     const tooFar = km > leg.max_km;
+    const heavy = tooHeavy(leg, extras.weightKg);
     const outside = extras.enabled === false;
     return {
       vehicle_type: vehicle,
@@ -141,10 +157,19 @@ export function quoteRoute(
       base_vehicle: cls.base_vehicle,
       fare: courierFare(vehicle, km, dropOffs.length, rates, multiplier, { ...extras, classes }),
       duration_minutes: courierDuration(vehicle, km, dropOffs.length, formula, cls.base_vehicle),
-      available: !tooFar && !outside,
-      unavailable_reason: outside ? ("out_of_service_area" as const) : tooFar ? ("too_far" as const) : null,
+      available: !tooFar && !heavy && !outside,
+      unavailable_reason: outside
+        ? ("out_of_service_area" as const)
+        : tooFar
+          ? ("too_far" as const)
+          : heavy
+            ? ("too_heavy" as const)
+            : null,
+      recommended: false,
     };
   });
+  const pick = recommendedVehicle(km, options, extras.recommend);
+  for (const o of options) o.recommended = o.vehicle_type === pick;
   return { distance_km: km, options };
 }
 

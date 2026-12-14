@@ -62,6 +62,8 @@ const ParcelSchema = z
   .object({
     type: z.enum(PARCEL_TYPES),
     size: z.enum(PARCEL_SIZES),
+    /** Weight in kg: priced above the vehicle's free kg, refused above its limit (400 too_heavy). Omit when unknown. */
+    weight_kg: z.number().min(0).max(1000).multipleOf(0.1).optional(),
     /** What's inside / handling instructions. */
     note: z.string().trim().max(300).nullable().optional(),
   })
@@ -82,13 +84,20 @@ export const courierQuoteSchema = z
     routes: z
       .array(
         z
-          .object({ pickup: LatLngSchema, drop_offs: z.array(LatLngSchema).min(1).max(MAX_DROP_OFFS) })
+          .object({
+            pickup: LatLngSchema,
+            drop_offs: z.array(LatLngSchema).min(1).max(MAX_DROP_OFFS),
+            /** The parcel's weight in kg (see CourierParcelInput.weight_kg). */
+            weight_kg: z.number().min(0).max(1000).multipleOf(0.1).optional(),
+          })
           .openapi("CourierQuoteRoute")
       )
       .min(1)
       .max(MAX_COURIER_ROUTES),
     /** Priced against the fare (first route only); reported in `coupon`. */
     coupon_code: couponCode,
+    /** Pickup time of a scheduled request: decides the night rate. Omit for "now". */
+    scheduled_at: z.string().datetime({ offset: true }).optional(),
   })
   .openapi("CourierQuoteBody");
 
@@ -142,18 +151,26 @@ export const CourierQuoteOptionSchema = z
     /** The vehicle class code (send it back as the request's vehicle_type). */
     vehicle_type: vehicleClass,
     vehicle_name: VehicleNameSchema,
-    /** bicycle | motorcycle: pick the icon from it. */
-    base_vehicle: vehicle,
-    /** Delivery fees of every route, before the coupon. */
+    /** bicycle | motorcycle | car: pick the icon from it. */
+    base_vehicle: z.enum(["bicycle", "motorcycle", "car"]),
+    /** Delivery fees of every route, before the coupon (night rate, parcel weight and traffic included). */
     fare: z.number(),
     discount: z.number(),
-    /** fare − discount: what the customer pays. */
+    /** VAT on the fares, in DA. */
+    vat: z.number(),
+    /** Blink's service fee for the request, in DA (charged once, on the first route). */
+    service_fee: z.number(),
+    /** The night rate applies to this request. */
+    night: z.boolean(),
+    /** fare − discount + vat + service_fee: what the customer pays. */
     total: z.number(),
+    /** The vehicle Blink suggests for this distance (at most one option). */
+    recommended: z.boolean(),
     /** Longest route: pickup → last drop-off, stops included. */
     duration_minutes: z.number().int(),
-    /** false when a route is longer than this vehicle takes, or a pickup is outside the service area. */
+    /** false when a route is longer than this vehicle takes, a parcel is too heavy for it, or a pickup is outside the service area. */
     available: z.boolean(),
-    unavailable_reason: z.enum(["too_far", "out_of_service_area"]).nullable(),
+    unavailable_reason: z.enum(["too_far", "too_heavy", "out_of_service_area"]).nullable(),
     /** Nearest free rider with this vehicle → first pickup; null when none is known. */
     pickup_eta_minutes: z.number().int().nullable(),
     /** Free riders with this vehicle near the first pickup. */

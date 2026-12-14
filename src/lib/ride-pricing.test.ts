@@ -12,7 +12,10 @@ import {
 } from "./ride-pricing";
 import { PRICING_SEEDS } from "./pricing/catalog";
 
-const RATES = PRICING_SEEDS.ride_fare;
+const SEEDS = PRICING_SEEDS.ride_fare;
+// The base / included-km mechanics are checked with a legacy-style motorcycle rate;
+// the seeds themselves are flat per-km (see pricing-sheet.test.ts).
+const RATES = { ...SEEDS, motorcycle: { ...SEEDS.motorcycle, base: 200, included_km: 3, per_km: 40, max_km: 40 } };
 
 // Algiers: Grande Poste → Hydra is ~4.3 km as the crow flies.
 const GRANDE_POSTE = { lat: 36.7731, lng: 3.0596 };
@@ -75,18 +78,18 @@ describe("rideRouteError / quoteRide", () => {
   });
 
   it("prices a city ride with the same rules as rideFare", () => {
-    assert.equal(rideRouteError(GRANDE_POSTE, HYDRA, RATES), null);
-    const { distance_km, options } = quoteRide(GRANDE_POSTE, HYDRA, RATES);
+    assert.equal(rideRouteError(GRANDE_POSTE, HYDRA, SEEDS), null);
+    const { distance_km, options } = quoteRide(GRANDE_POSTE, HYDRA, SEEDS);
     assert.deepEqual(options.map((o) => o.vehicle_type), ["motorcycle", "car"]);
     const moto = options[0];
     assert.equal(moto.vehicle_type, "motorcycle");
     assert.equal(moto.available, true);
     assert.equal(moto.unavailable_reason, null);
-    assert.equal(moto.fare, rideFare("motorcycle", distance_km, RATES));
+    assert.equal(moto.fare, rideFare("motorcycle", distance_km, SEEDS));
     assert.equal(moto.duration_minutes, rideDuration("motorcycle", distance_km));
     const car = options[1];
     assert.equal(car.base_vehicle, "car");
-    assert.equal(car.fare, rideFare("car", distance_km, RATES));
+    assert.equal(car.fare, rideFare("car", distance_km, SEEDS));
     assert.ok(car.fare > moto.fare);
   });
 });

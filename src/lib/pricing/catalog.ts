@@ -29,6 +29,8 @@ export const PRICING_KEYS = [
   "service_area",
   "zone_defaults",
   "store_delivery",
+  "fare_extras",
+  "traffic_surcharge",
 ] as const;
 export type PricingKey = (typeof PRICING_KEYS)[number];
 
@@ -39,18 +41,20 @@ export const isPricingKey = (k: string): k is PricingKey => (PRICING_KEYS as rea
 // bool / choice / tier carry no numeric bounds (min = max = step = 0 for choice
 // and tier, 0..1 for bool); `options` lists the allowed values (tier: filled
 // with the live tier codes by the catalog endpoint).
-export type FieldUnit = "da" | "rate" | "km" | "multiplier" | "kmh" | "min" | "bool" | "choice" | "tier";
+export type FieldUnit = "da" | "rate" | "km" | "multiplier" | "kmh" | "min" | "bool" | "choice" | "tier" | "kg" | "hour";
 export type FieldSpec = { unit: FieldUnit; min: number; max: number; step: number; options?: string[] };
 /** `class` = the vehicle class a leg field belongs to (fields generated per class). */
 export type PricingField = FieldSpec & { path: string; class?: string };
 
-const DECIMALS: Record<FieldUnit, number> = { da: 2, rate: 4, km: 1, multiplier: 2, kmh: 0, min: 0, bool: 0, choice: 0, tier: 0 };
+const DECIMALS: Record<FieldUnit, number> = { da: 2, rate: 4, km: 1, multiplier: 2, kmh: 0, min: 0, bool: 0, choice: 0, tier: 0, kg: 1, hour: 0 };
 const da = (max: number, min = 0): FieldSpec => ({ unit: "da", min, max, step: 0.01 });
 const rateOf = (max: number): FieldSpec => ({ unit: "rate", min: 0, max, step: 0.0001 });
 const km = (max: number, min = 0): FieldSpec => ({ unit: "km", min, max, step: 0.1 });
 const multiplier = (min: number, max: number): FieldSpec => ({ unit: "multiplier", min, max, step: 0.01 });
 const kmh = (min: number, max: number): FieldSpec => ({ unit: "kmh", min, max, step: 1 });
 const minutes = (max: number): FieldSpec => ({ unit: "min", min: 0, max, step: 1 });
+const kg = (max: number): FieldSpec => ({ unit: "kg", min: 0, max, step: 0.1 });
+const hour: FieldSpec = { unit: "hour", min: 0, max: 23, step: 1 };
 const flag: FieldSpec = { unit: "bool", min: 0, max: 1, step: 1 };
 const choiceOf = (options: string[]): FieldSpec => ({ unit: "choice", min: 0, max: 0, step: 0, options });
 const tierField: FieldSpec = { unit: "tier", min: 0, max: 0, step: 0, options: [] };
@@ -102,6 +106,15 @@ const SPEC = {
   boardingMinutes: minutes(30),
   surcharge: da(5_000),
   deliveryFee: da(10_000),
+  nightPerKm: da(1_000),
+  freeKg: kg(1_000),
+  perKg: da(1_000),
+  maxKg: kg(1_000),
+  femaleRiderFee: da(1_000),
+  vat: rateOf(0.5),
+  recommendKm: km(500),
+  trafficAmount: da(1_000),
+  trafficEveryKm: km(100, 0.5),
 };
 
 /** Today's constants for the formula (courier-pricing.ts / ride-pricing.ts / fare.ts). */
@@ -128,8 +141,27 @@ const fareLeg = z
     max_km: num(SPEC.maxKm),
     // Added by zone pricing: rows stored before it have none, so default it.
     per_minute: num(SPEC.perMinute).default(0),
+    // Added with the 2026-12 price sheet; rows stored before it have none.
+    // Extra DA per charged km at night (fare_extras.night_*_hour).
+    night_per_km: num(SPEC.nightPerKm).default(0),
+    // Parcel weight (courier): kg carried at no extra, DA per started kg above
+    // it, and the heaviest parcel this vehicle takes (0 = no limit).
+    free_kg: num(SPEC.freeKg).default(0),
+    per_kg: num(SPEC.perKg).default(0),
+    max_kg: num(SPEC.maxKg).default(0),
   })
   .strict();
+
+/** What the 2026-12 price sheet adds on top of the per-vehicle rates. */
+const EXTRAS_SEED = {
+  night_start_hour: 22,
+  night_end_hour: 6,
+  female_rider_fee: 50,
+  vat_rate: 0.19,
+  recommend_bicycle_max_km: 5,
+  recommend_motorcycle_max_km: 15,
+};
+const TRAFFIC_SEED = { active: false, amount: 10, every_km: 3 };
 
 const fareFormula = z
   .object({
@@ -160,6 +192,10 @@ const legFields = (prefix: string): PricingField[] => [
   { path: `${prefix}.per_km`, ...SPEC.perKm },
   { path: `${prefix}.max_km`, ...SPEC.maxKm },
   { path: `${prefix}.per_minute`, ...SPEC.perMinute },
+  { path: `${prefix}.night_per_km`, ...SPEC.nightPerKm },
+  { path: `${prefix}.free_kg`, ...SPEC.freeKg },
+  { path: `${prefix}.per_kg`, ...SPEC.perKg },
+  { path: `${prefix}.max_kg`, ...SPEC.maxKg },
 ];
 
 /**
@@ -261,12 +297,34 @@ export const PRICING_SCHEMAS = {
     message: "max_fee must be 0 (off) or at least min_fee",
     path: ["max_fee"],
   }) as unknown as z.ZodType<LegValue<{ mode: (typeof DELIVERY_MODES)[number]; min_fee: number; max_fee: number }, "bicycle" | "motorcycle">>,
+  // Ride + courier extras: night window (Algeria time, start → end, may wrap
+  // midnight; equal hours = no night), the female-rider fee (in the fare), VAT
+  // on the fare, and the distance bands behind the "recommended" vehicle.
+  fare_extras: z
+    .object({
+      night_start_hour: whole(hour).default(EXTRAS_SEED.night_start_hour),
+      night_end_hour: whole(hour).default(EXTRAS_SEED.night_end_hour),
+      female_rider_fee: num(SPEC.femaleRiderFee).default(EXTRAS_SEED.female_rider_fee),
+      vat_rate: num(SPEC.vat).default(EXTRAS_SEED.vat_rate),
+      recommend_bicycle_max_km: num(SPEC.recommendKm).default(EXTRAS_SEED.recommend_bicycle_max_km),
+      recommend_motorcycle_max_km: num(SPEC.recommendKm).default(EXTRAS_SEED.recommend_motorcycle_max_km),
+    })
+    .strict(),
+  // High traffic, cars only: `amount` DA for every full `every_km` of the trip
+  // while `active`. Staff switch it on for a zone / a time window with a custom price.
+  traffic_surcharge: z
+    .object({
+      active: z.boolean().default(TRAFFIC_SEED.active),
+      amount: num(SPEC.trafficAmount).default(TRAFFIC_SEED.amount),
+      every_km: num(SPEC.trafficEveryKm).default(TRAFFIC_SEED.every_km),
+    })
+    .strict(),
 } as const satisfies Record<PricingKey, z.ZodType>;
 
 /** Per-key editable fields (dot paths into the value) — what the dashboard renders inputs from. */
 export const PRICING_FIELDS: Record<PricingKey, PricingField[]> = {
   service_fee: [{ path: "amount", ...SPEC.serviceFee }],
-  courier_fare: [...legFields("bicycle"), ...legFields("motorcycle"), { path: "extra_stop_fee", ...SPEC.extraStop }],
+  courier_fare: [...legFields("bicycle"), ...legFields("motorcycle"), ...legFields("car"), { path: "extra_stop_fee", ...SPEC.extraStop }],
   ride_fare: [...legFields("motorcycle"), ...legFields("car")],
   fare_multiplier: [{ path: "multiplier", ...SPEC.multiplier }],
   rider_commission_rate: [{ path: "rate", ...SPEC.riderCommission }],
@@ -302,6 +360,19 @@ export const PRICING_FIELDS: Record<PricingKey, PricingField[]> = {
     { path: "max_fee", ...SPEC.deliveryFee },
     ...legFields("bicycle"),
     ...legFields("motorcycle"),
+  ],
+  fare_extras: [
+    { path: "night_start_hour", ...hour },
+    { path: "night_end_hour", ...hour },
+    { path: "female_rider_fee", ...SPEC.femaleRiderFee },
+    { path: "vat_rate", ...SPEC.vat },
+    { path: "recommend_bicycle_max_km", ...SPEC.recommendKm },
+    { path: "recommend_motorcycle_max_km", ...SPEC.recommendKm },
+  ],
+  traffic_surcharge: [
+    { path: "active", ...flag },
+    { path: "amount", ...SPEC.trafficAmount },
+    { path: "every_km", ...SPEC.trafficEveryKm },
   ],
 };
 
@@ -380,10 +451,13 @@ export const PRICING_GROUPS: Record<PricingKey, PricingGroup> = {
   service_area: "zones",
   zone_defaults: "zones",
   store_delivery: "customer",
+  fare_extras: "formula",
+  traffic_surcharge: "customer",
 };
 
 export const PRICING_SCOPES: Record<PricingKey, PricingScopes> = {
-  service_fee: placed(ORDER_SERVICES),
+  // Store orders: once per checkout. Courier / ride: once per request.
+  service_fee: placed(ALL_SERVICES),
   courier_fare: placed(null),
   ride_fare: placed(null),
   fare_multiplier: placed(FORMULA_SERVICES),
@@ -401,6 +475,8 @@ export const PRICING_SCOPES: Record<PricingKey, PricingScopes> = {
   zone_defaults: { ...noScope, wilaya: true },
   // Resolved at the store place, for the store order's service; merchant = the store's owner.
   store_delivery: { ...placed(ORDER_SERVICES), merchant: true },
+  fare_extras: placed(FARE_SERVICES),
+  traffic_surcharge: placed(FARE_SERVICES),
 };
 
 /** Display hint for the dashboard: how to render/edit a key's value. */
@@ -423,22 +499,49 @@ export const PRICING_UNITS: Record<PricingKey, PricingUnit> = {
   service_area: "toggle",
   zone_defaults: "tier",
   store_delivery: "delivery",
+  fare_extras: "formula",
+  traffic_surcharge: "surcharge",
 };
 
-/** Today's constants (lib/service-fee.ts, courier-pricing.ts, ride-pricing.ts, cash-jobs.ts, …). */
+/** A flat per-km leg of the 2026-12 price sheet: no base, no included km. */
+const perKmLeg = (per_km: number, max_km: number, more: { night_per_km?: number; free_kg?: number; per_kg?: number; max_kg?: number } = {}) => ({
+  base: 0,
+  included_km: 0,
+  per_km,
+  max_km,
+  per_minute: 0,
+  night_per_km: 0,
+  free_kg: 0,
+  per_kg: 0,
+  max_kg: 0,
+  ...more,
+});
+const legacyLeg = (base: number, included_km: number, per_km: number, max_km: number) => ({
+  ...perKmLeg(per_km, max_km),
+  base,
+  included_km,
+});
+
+/**
+ * The defaults (2026-12 price sheet): per-km fares with a night premium,
+ * parcel weight, a 90 DA service fee and 19% VAT on ride / courier fares.
+ */
 export const PRICING_SEEDS: { [K in PricingKey]: PricingValue<K> } = {
-  service_fee: { amount: 1.5 },
+  service_fee: { amount: 90 },
   courier_fare: {
-    bicycle: { base: 140, included_km: 2, per_km: 35, max_km: 10, per_minute: 0 },
-    motorcycle: { base: 250, included_km: 3, per_km: 40, max_km: 40, per_minute: 0 },
+    // Bicycle: 15 DA/km, 1 kg free then 15 DA/kg, nothing above 3 kg.
+    bicycle: perKmLeg(15, 10, { free_kg: 1, per_kg: 15, max_kg: 3 }),
+    // Moto: the ride rate, 2 kg free then 20 DA/kg, up to 5 kg.
+    motorcycle: perKmLeg(20, 40, { night_per_km: 15, free_kg: 2, per_kg: 20, max_kg: 5 }),
+    // Car: the ride rate, 5 kg free then 25 DA/kg, no limit.
+    car: perKmLeg(30, 60, { night_per_km: 20, free_kg: 5, per_kg: 25 }),
     extra_stop_fee: 60,
   },
   // `motorcycle_comfort` is only used once staff enable that class.
   ride_fare: {
-    motorcycle: { base: 200, included_km: 3, per_km: 40, max_km: 40, per_minute: 0 },
-    motorcycle_comfort: { base: 300, included_km: 3, per_km: 50, max_km: 40, per_minute: 0 },
-    // Car rides: a stored ride_fare without a `car` leg falls back to this seed (resolveClassLeg).
-    car: { base: 300, included_km: 3, per_km: 50, max_km: 60, per_minute: 0 },
+    motorcycle: perKmLeg(20, 40, { night_per_km: 15 }),
+    motorcycle_comfort: legacyLeg(300, 3, 50, 40),
+    car: perKmLeg(30, 60, { night_per_km: 20 }),
   },
   fare_multiplier: { multiplier: 1 },
   rider_commission_rate: { rate: 0.15 },
@@ -458,9 +561,11 @@ export const PRICING_SEEDS: { [K in PricingKey]: PricingValue<K> } = {
     mode: "merchant",
     min_fee: 0,
     max_fee: 0,
-    bicycle: { base: 140, included_km: 2, per_km: 35, max_km: 10, per_minute: 0 },
-    motorcycle: { base: 250, included_km: 3, per_km: 40, max_km: 40, per_minute: 0 },
+    bicycle: legacyLeg(140, 2, 35, 10),
+    motorcycle: legacyLeg(250, 3, 40, 40),
   },
+  fare_extras: EXTRAS_SEED,
+  traffic_surcharge: TRAFFIC_SEED,
 };
 
 /** The tiers seeded by the migration (the runtime snapshot uses them when the DB is unreachable). */

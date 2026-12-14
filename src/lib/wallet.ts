@@ -9,7 +9,7 @@
 // the reconciliation report shows the drift.
 import { AGENT_SCAN_LOCK_SECONDS } from "./blink-cash-rules";
 import type { WalletRole } from "./blink-cash-role";
-import { blinkFundedDiscount, tripWalletDelta } from "./cash-jobs";
+import { cashJobCredit, tripWalletDelta } from "./cash-jobs";
 import { supabaseAdmin } from "./supabase";
 
 type Row = Record<string, any>;
@@ -290,15 +290,15 @@ async function postQuietly(what: string, a: PostArgs) {
   }
 }
 
-/** The coupon discount Blink funds on a delivered cash job (0 for anything else). */
+/** A delivered cash job's credit: the coupon discount Blink funds minus the service fee + VAT the rider collected for Blink (0 for anything else). */
 export async function fundedDiscountForOrder(orderId: string | null | undefined): Promise<number> {
   if (!orderId) return 0;
   const { data } = await supabaseAdmin
     .from("orders")
-    .select("type, discount, delivery_fee")
+    .select("type, discount, delivery_fee, service_fee, vat_amount")
     .eq("id", orderId)
     .maybeSingle();
-  return blinkFundedDiscount(data);
+  return cashJobCredit(data);
 }
 
 /** Was this order paid with Blink Cash? (false for no order, a cash order or a failed read: the cash behaviour is the default.) */

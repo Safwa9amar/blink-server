@@ -47,7 +47,7 @@ const RidePickupInputSchema = z
 
 const RideDestinationInputSchema = z.object(PointInput).openapi("RideDestinationInput");
 
-/** Only a female rider (users.gender = 'female') may take it. Free, subject to availability. */
+/** Only a female rider (users.gender = 'female') may take it. Adds the female-rider fee to the fare (pricing config `fare_extras`); subject to availability. */
 const femaleRiderOnly = z.boolean().default(false);
 
 export const rideQuoteSchema = z
@@ -58,6 +58,8 @@ export const rideQuoteSchema = z
     coupon_code: couponCode,
     /** Count (nearby_riders, ETA, availability) female riders only. */
     female_rider_only: femaleRiderOnly,
+    /** Pickup time of a scheduled ride: decides the night rate. Omit for "now". */
+    scheduled_at: z.string().datetime({ offset: true }).optional(),
   })
   .openapi("RideQuoteBody");
 
@@ -93,11 +95,21 @@ export const RideQuoteOptionSchema = z
     vehicle_name: VehicleNameSchema,
     /** bicycle | motorcycle | car: pick the icon from it. */
     base_vehicle: baseVehicle,
-    /** Fare before the coupon. */
+    /** Fare before the coupon (night rate, traffic and the female-rider fee included). */
     fare: z.number(),
     discount: z.number(),
-    /** fare − discount: what the passenger pays the rider in cash. */
+    /** VAT on the fare, in DA. */
+    vat: z.number(),
+    /** Blink's service fee for the ride, in DA. */
+    service_fee: z.number(),
+    /** The female-rider fee inside `fare` (0 when not asked). */
+    female_rider_fee: z.number(),
+    /** The night rate applies to this ride. */
+    night: z.boolean(),
+    /** fare − discount + vat + service_fee: what the passenger pays. */
     total: z.number(),
+    /** The vehicle Blink suggests for this distance (at most one option). */
+    recommended: z.boolean(),
     /** Pickup → destination. */
     duration_minutes: z.number().int(),
     /**

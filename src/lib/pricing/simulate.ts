@@ -5,14 +5,14 @@
 import { round2, splitFee } from "../agent-split";
 import { tripPayout } from "../cash-jobs";
 import type { PricingValue } from "./catalog";
-import { fareBreakdown, SEED_FORMULA, type FareStep } from "./fare";
+import { fareBreakdown, isNight, SEED_EXTRAS, SEED_FORMULA, tooHeavy, trafficFor, vatOn, type FareStep } from "./fare";
 import { legsFromValue, VEHICLE_CLASS_SEEDS, type ClassLeg, type VehicleClass } from "./vehicle-classes";
 
 export type Scenario = "store" | "courier" | "ride" | "deposit" | "withdrawal";
 export type Party = "merchant" | "rider" | "agent" | "blink" | "tax";
 export type Label =
   | "merchant_keeps" | "rider_keeps" | "agent_keeps" | "service_fee" | "merchant_commission"
-  | "rider_commission" | "platform_share" | "stamp_duty" | "agent_tax";
+  | "rider_commission" | "platform_share" | "stamp_duty" | "agent_tax" | "vat";
 export type SimLine = { party: Party; label: Label; amount: number };
 
 export type SimInputs = {
@@ -29,6 +29,14 @@ export type SimInputs = {
   in_service_area?: boolean;
   /** Ride: straight-line km, for the `min_ride_km` check. */
   straight_km?: number;
+  /** Courier / ride: price at the night rate (default: from `at`, else day). */
+  night?: boolean;
+  /** Courier / ride: when the trip starts (decides night when `night` is absent). */
+  at?: Date;
+  /** Courier: the parcel's weight in kg. */
+  weight_kg?: number;
+  /** Ride: the customer asked for a female rider. */
+  female_rider_only?: boolean;
 };
 
 /** The effective values a scenario needs (only the ones it uses are read). */
@@ -50,14 +58,16 @@ export type SimPrices = {
   agent_platform_share?: PricingValue<"agent_platform_share">;
   agent_tax_rate?: PricingValue<"agent_tax_rate">;
   store_delivery?: PricingValue<"store_delivery">;
+  fare_extras?: PricingValue<"fare_extras">;
+  traffic_surcharge?: PricingValue<"traffic_surcharge">;
 };
 
-export type SimUnavailable = "too_far" | "too_close" | "out_of_service_area";
+export type SimUnavailable = "too_far" | "too_close" | "too_heavy" | "out_of_service_area";
 export type SimResult = {
   payer_total: number;
   lines: SimLine[];
   unavailable: SimUnavailable | null;
-  /** Courier / ride: the fare's steps (base … rounding); they sum to payer_total. */
+  /** Courier / ride: the fare's steps (base … rounding); they sum to the fare (payer_total − VAT − service fee). */
   breakdown?: { step: FareStep; amount: number }[];
 };
 
@@ -100,7 +110,14 @@ export function simulate(scenario: Scenario, inputs: SimInputs, p: SimPrices): S
     if (inputs.in_service_area === false) return none("out_of_service_area");
     if (scenario === "ride" && inputs.straight_km != null && inputs.straight_km < formula.min_ride_km) return none("too_close");
     if (km > rates.max_km) return none("too_far");
+    const extras = p.fare_extras ?? SEED_EXTRAS;
+    const weightKg = scenario === "courier" ? inputs.weight_kg ?? 0 : 0;
+    if (tooHeavy(rates, weightKg)) return none("too_heavy");
     const { fare, steps } = fareBreakdown(rates, km, {
+      night: inputs.night ?? (inputs.at ? isNight(inputs.at, extras) : false),
+      weightKg,
+      traffic: trafficFor(p.traffic_surcharge, base, km),
+      femaleRiderFee: scenario === "ride" && inputs.female_rider_only ? extras.female_rider_fee : 0,
       stops: scenario === "courier" ? inputs.stops ?? SIM_DEFAULTS.stops : 1,
       extraStopFee: scenario === "courier" ? p.courier_fare!.extra_stop_fee : 0,
       multiplier,
@@ -109,11 +126,16 @@ export function simulate(scenario: Scenario, inputs: SimInputs, p: SimPrices): S
       speedKmh: formula.speed_kmh[base],
     });
     const riderKeeps = tripPayout(fare, p.rider_commission_rate!.rate).net_payout;
+    // On top of the fare: VAT on it and the service fee (both Blink's to collect).
+    const vat = vatOn(fare, extras.vat_rate);
+    const service = p.service_fee?.amount ?? 0;
     return {
-      payer_total: fare,
+      payer_total: round2(fare + vat + service),
       lines: [
         { party: "rider", label: "rider_keeps", amount: riderKeeps },
         { party: "blink", label: "rider_commission", amount: round2(fare - riderKeeps) },
+        { party: "blink", label: "service_fee", amount: service },
+        { party: "tax", label: "vat", amount: vat },
       ],
       unavailable: null,
       breakdown: steps,

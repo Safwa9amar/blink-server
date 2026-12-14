@@ -6,7 +6,8 @@ import {
   scheduleError,
 } from "../../lib/courier";
 import { courierFare, routeKm, type CourierVehicle } from "../../lib/courier-pricing";
-import { courierFareConfig, placeColumns } from "../../lib/pricing/fare-config";
+import { courierFareConfig, fareCharges, placeColumns, tripExtras } from "../../lib/pricing/fare-config";
+import { tooHeavy } from "../../lib/pricing/fare";
 import { claimCoupon, linkCoupon, releaseCoupon } from "../../lib/coupons";
 import { withoutOffer } from "../../lib/rider-offer";
 import { supabaseAdmin } from "../../lib/supabase";
@@ -57,23 +58,24 @@ app.openapi(route, async (c) => {
 
   // Rates + multiplier come from the pricing config for each route's pickup wilaya.
   const priced = await Promise.all(
-    body.routes.map(async (r) => {
+    body.routes.map(async (r, i) => {
       const cfg = await courierFareConfig(r.pickup, r.drop_offs[r.drop_offs.length - 1]);
       const km = routeKm(r.pickup, r.drop_offs, cfg.formula);
       const chosen = cfg.legs.find((l) => l.cls.code === vehicle);
+      const weightKg = r.parcel.weight_kg ?? 0;
+      const fare = chosen
+        ? courierFare(vehicle, km, r.drop_offs.length, cfg.rates, cfg.multiplier, tripExtras(cfg, { at: body.scheduled_at, weightKg }))
+        : 0;
       return {
         route: r,
         km,
         cfg,
         chosen,
         maxKm: chosen?.leg.max_km ?? 0,
-        fare: chosen
-          ? courierFare(vehicle, km, r.drop_offs.length, cfg.rates, cfg.multiplier, {
-              formula: cfg.formula,
-              surcharge: cfg.surcharge,
-              classes: cfg.legs,
-            })
-          : 0,
+        tooHeavy: chosen ? tooHeavy(chosen.leg, weightKg) : false,
+        fare,
+        // On top of the fare: VAT on it, and the service fee once per request (first route). Blink's, not the rider's.
+        charges: fareCharges(cfg, fare, i === 0),
         applied: cfg.appliedFor(vehicle),
       };
     })
@@ -98,6 +100,17 @@ app.openapi(route, async (c) => {
     );
   }
 
+  const heavy = priced.findIndex((p) => p.tooHeavy);
+  if (heavy !== -1) {
+    return c.json(
+      {
+        error: `Parcel too heavy: courier ${heavy + 1} is ${priced[heavy].route.parcel.weight_kg} kg, a ${vehicle} takes up to ${priced[heavy].chosen!.leg.max_kg} kg`,
+        code: "too_heavy",
+      },
+      400
+    );
+  }
+
   // The coupon is used once: on the first route.
   let discount = 0;
   let couponId: string | null = null;
@@ -110,7 +123,7 @@ app.openapi(route, async (c) => {
 
   // Blink Cash: every route is paid up front, so the balance must cover them all (the hold below takes
   // every route's total in ONE transaction: all routes are held or none). Refused before anything is claimed.
-  const totals = priced.map((p, i) => Math.max(0, p.fare - (i === 0 ? discount : 0)));
+  const totals = priced.map((p, i) => Math.max(0, p.fare - (i === 0 ? discount : 0)) + p.charges.charges);
   const plan = await planOrderPayment(user, body, totals.reduce((n, t) => n + t, 0));
   if (!plan.ok) return plan.status === 403 ? c.json(plan.body, 403) : c.json(plan.body, 400);
 
@@ -133,9 +146,11 @@ app.openapi(route, async (c) => {
       items: courierItems(courier),
       subtotal: 0,
       delivery_fee: p.fare,
-      service_fee: 0,
+      service_fee: p.charges.service_fee,
+      vat_amount: p.charges.vat,
+      vat_rate: p.charges.vat_rate,
       discount: off,
-      total: Math.max(0, p.fare - off),
+      total: totals[i],
       payment_method: plan.method,
       coupon_id: i === 0 ? couponId : null,
       pickup_address: courier.pickup.address,
