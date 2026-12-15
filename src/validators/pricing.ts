@@ -568,6 +568,12 @@ export const StoreDeliveryFeeSchema = z
     store_id: z.string().uuid(),
     delivery_fee: z.number().openapi({ description: "DZD, before any free-pack waiver; send it back as `expected_delivery_fee`" }),
     mode: z.enum(["merchant", "distance"]).openapi({ description: "How it was priced (distance falls back to merchant without a customer point)" }),
+    unavailable_reason: z
+      .enum(["too_far"])
+      .nullable()
+      .openapi({ description: "too_far: the store is past `max_km` from the customer point; POST /orders refuses it (code store_too_far)" }),
+    max_km: z.number().nullable().openapi({ description: "Longest store → customer trip delivered here (road km); null = no limit" }),
+    distance_km: z.number().nullable().openapi({ description: "Store → customer road km; null without both points" }),
   })
   .openapi("StoreDeliveryFee");
 

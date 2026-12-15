@@ -38,6 +38,20 @@ export const deliveryFeeChanged = (expected: number | null | undefined, actual: 
   expected != null && Math.abs(expected - actual) >= 0.005;
 
 /**
+ * The longest store → customer trip (road km) a store order may be: the widest
+ * `max_km` of the store classes priced here. null = no class, so no limit.
+ * Checked in both modes: a merchant's flat fee doesn't make a far trip doable.
+ */
+export const storeMaxKm = (legs: readonly ClassLeg[]): number | null =>
+  legs.length ? Math.max(...legs.map((l) => l.leg.max_km)) : null;
+
+/** Is the store too far from the customer to deliver? (unknown km / no class → no) */
+export function storeTooFar(km: number | null, legs: readonly ClassLeg[]): boolean {
+  const max = storeMaxKm(legs);
+  return km != null && max != null && km > max;
+}
+
+/**
  * Pure pricing of one store order's delivery. `km` = the store → customer road
  * km (null when the customer point is unknown); `legs` = the enabled store
  * classes that have a price here.
@@ -77,7 +91,7 @@ export function priceStoreDelivery(input: {
   const covering = priced.filter((p) => km <= p.l.leg.max_km);
   let pick = covering[0];
   for (const p of covering) if (p.b.fare < pick.b.fare) pick = p;
-  // No class covers the trip: the widest one still takes it (priced as usual).
+  // No class covers the trip: priced as the widest one, but the order is refused (storeTooFar).
   if (!pick) {
     pick = priced[0];
     for (const p of priced) if (p.l.leg.max_km > pick.l.leg.max_km) pick = p;

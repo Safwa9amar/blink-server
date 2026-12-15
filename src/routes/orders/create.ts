@@ -53,7 +53,7 @@ const route = createRoute({
     201: json(OrderResponse, "Created"),
     400: json(
       z.union([ErrorSchema, QuantityInvalidError, OrderPaymentError]),
-      "Bad request (code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product; a refused Blink Cash payment: order_payments_disabled, pin_required, pin_not_set, insufficient_funds, payment_method_mismatch. No order is created)"
+      "Bad request (code store_too_far: the store is past the delivery distance limit from the destination, with `max_km` / `distance_km`; code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product; a refused Blink Cash payment: order_payments_disabled, pin_required, pin_not_set, insufficient_funds, payment_method_mismatch. No order is created)"
     ),
     403: json(
       z.union([ErrorSchema, OrderPaymentError]),
@@ -137,6 +137,19 @@ app.openapi(route, async (c) => {
         ? { lat: body.destination_lat, lng: body.destination_lng }
         : null;
     delivery = await quoteStoreDelivery({ ctx: pricingCtx, merchantFee: storeDeliveryFee, store: storePoint, customer });
+    // The store is past the delivery distance limit (the widest store class's max_km).
+    // The app matches the "Store too far" prefix / the code.
+    if (delivery.tooFar) {
+      return c.json(
+        {
+          error: `Store too far: this store delivers up to ${delivery.maxKm} km`,
+          code: "store_too_far",
+          max_km: delivery.maxKm,
+          distance_km: delivery.tripKm,
+        },
+        400
+      );
+    }
   }
   const pricingApplied: Record<string, string | null> = {};
   // Where the order is priced (the store, or a courier's pickup); stored on the order.

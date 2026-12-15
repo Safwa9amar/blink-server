@@ -4197,12 +4197,34 @@
               "distance"
             ],
             "description": "How it was priced (distance falls back to merchant without a customer point)"
+          },
+          "unavailable_reason": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "too_far",
+              null
+            ],
+            "description": "too_far: the store is past `max_km` from the customer point; POST /orders refuses it (code store_too_far)"
+          },
+          "max_km": {
+            "type": "number",
+            "nullable": true,
+            "description": "Longest store → customer trip delivered here (road km); null = no limit"
+          },
+          "distance_km": {
+            "type": "number",
+            "nullable": true,
+            "description": "Store → customer road km; null without both points"
           }
         },
         "required": [
           "store_id",
           "delivery_fee",
-          "mode"
+          "mode",
+          "unavailable_reason",
+          "max_km",
+          "distance_km"
         ]
       },
       "QuoteOrderBody": {
@@ -38201,7 +38223,7 @@
             }
           },
           "400": {
-            "description": "Bad request (code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product; a refused Blink Cash payment: order_payments_disabled, pin_required, pin_not_set, insufficient_funds, payment_method_mismatch. No order is created)",
+            "description": "Bad request (code store_too_far: the store is past the delivery distance limit from the destination, with `max_km` / `distance_km`; code quantity_invalid: a line's quantity doesn't fit how it's sold, e.g. 1.5 of a by-the-piece product; a refused Blink Cash payment: order_payments_disabled, pin_required, pin_not_set, insufficient_funds, payment_method_mismatch. No order is created)",
             "content": {
               "application/json": {
                 "schema": {

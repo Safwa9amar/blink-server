@@ -57,7 +57,14 @@ app.openapi(route, async (c) => {
           const store =
             s.latitude != null && s.longitude != null ? { lat: Number(s.latitude), lng: Number(s.longitude) } : null;
           const q = await quoteStoreDelivery({ ctx: sctx, merchantFee: Number(s.delivery_fee ?? 0), store, customer });
-          return { store_id: id, delivery_fee: q.fee, mode: q.mode };
+          return {
+            store_id: id,
+            delivery_fee: q.fee,
+            mode: q.mode,
+            unavailable_reason: q.tooFar ? ("too_far" as const) : null,
+            max_km: q.maxKm,
+            distance_km: q.tripKm,
+          };
         })(),
       ];
     })

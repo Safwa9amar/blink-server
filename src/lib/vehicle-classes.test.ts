@@ -4,7 +4,7 @@ import { pickOfferRecipients } from "./offer-recipients";
 import { priceStoreOrder, type CustomerPack } from "./pack-pricing";
 import { fieldsFor, legClassError, PRICING_SCHEMAS, PRICING_SEEDS } from "./pricing/catalog";
 import type { OverrideLike } from "./pricing/resolve";
-import { clampDeliveryFee, deliveryFeeChanged, priceStoreDelivery } from "./pricing/store-delivery";
+import { clampDeliveryFee, deliveryFeeChanged, priceStoreDelivery, storeMaxKm, storeTooFar } from "./pricing/store-delivery";
 import {
   canTake,
   classesFor,
@@ -259,6 +259,16 @@ describe("store delivery", () => {
     const none = priceStoreDelivery({ ...base, km: 60 });
     assert.equal(none.vehicle, "motorcycle");
     assert.equal(none.mode, "distance");
+  });
+
+  it("the distance limit is the widest class's max_km, in either mode", () => {
+    assert.equal(storeMaxKm(storeLegs), 40);
+    assert.equal(storeTooFar(40, storeLegs), false);
+    assert.equal(storeTooFar(40.1, storeLegs), true);
+    // unknown distance or no class priced here: no limit
+    assert.equal(storeTooFar(null, storeLegs), false);
+    assert.equal(storeMaxKm([]), null);
+    assert.equal(storeTooFar(500, []), false);
   });
 
   it("the clamp applies to the distance fee too", () => {

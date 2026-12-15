@@ -6,7 +6,7 @@ import { haversineKm } from "../courier-pricing";
 import { surchargeFor } from "./fare";
 import { storeContextOf } from "./fees";
 import { getClassLegs, getPrice, getPrices, placeContext, pricingPlace, type PricingContext, type PricingPlace } from "./index";
-import { priceStoreDelivery, type StoreDeliveryQuote } from "./store-delivery";
+import { priceStoreDelivery, storeMaxKm, storeTooFar, type StoreDeliveryQuote } from "./store-delivery";
 
 type LatLng = { lat: number; lng: number };
 const round1 = (n: number) => Math.round(n * 10) / 10;
@@ -16,13 +16,20 @@ export type StoreDeliveryResult = StoreDeliveryQuote & {
   configuredMode: "merchant" | "distance";
   /** `{ key: overrideId }` to merge into `orders.pricing_applied`. */
   applied: Record<string, string | null>;
+  /** The store → customer road km is past `maxKm`: the order must be refused (both modes). */
+  tooFar: boolean;
+  /** The widest store class's max_km here; null without a class (no limit). */
+  maxKm: number | null;
+  /** Store → customer road km; null without both points. */
+  tripKm: number | null;
 };
 
 /**
  * The delivery fee of a store order. `ctx` = orderPricingContext (the store
  * place, merchant and service); `customer` = where it's delivered (null → the
  * merchant fee). Distance mode also resolves fare_formula / fare_multiplier at
- * the store place and the drop-off surcharge at the customer place.
+ * the store place and the drop-off surcharge at the customer place. With both
+ * points known, either mode reports whether the trip is past the distance limit.
  */
 export async function quoteStoreDelivery(input: {
   ctx: PricingContext & { place: PricingPlace | null };
@@ -35,20 +42,26 @@ export async function quoteStoreDelivery(input: {
   const configuredMode = rule.value.mode;
   const applied: Record<string, string | null> = { store_delivery: rule.overrideId };
 
-  if (configuredMode !== "distance" || !input.customer || !input.store) {
+  if (!input.customer || !input.store) {
     // Distance mode without a customer (or store) point prices as the merchant fee, flagged as a fallback.
     const q = priceStoreDelivery({ rule: rule.value, merchantFee: input.merchantFee, km: null, legs: [] });
-    return { ...q, configuredMode, applied };
+    return { ...q, configuredMode, applied, tooFar: false, maxKm: null, tripKm: null };
   }
 
-  const [p, legs, customerPlace] = await Promise.all([
+  const [p, legs] = await Promise.all([
     getPrices(["fare_multiplier", "fare_formula"] as const, ctx),
     getClassLegs("store_delivery", ctx),
-    pricingPlace(input.customer),
   ]);
-  const surchargeRule = await getPrice("dropoff_surcharge", { service: ctx.service, ...placeContext(customerPlace) });
   const formula = p.fare_formula.value;
   const km = round1(haversineKm(input.store, input.customer) * formula.road_factor);
+  const limit = { tooFar: storeTooFar(km, legs), maxKm: storeMaxKm(legs), tripKm: km };
+  if (configuredMode !== "distance") {
+    const q = priceStoreDelivery({ rule: rule.value, merchantFee: input.merchantFee, km: null, legs: [] });
+    return { ...q, configuredMode, applied, ...limit };
+  }
+
+  const customerPlace = await pricingPlace(input.customer);
+  const surchargeRule = await getPrice("dropoff_surcharge", { service: ctx.service, ...placeContext(customerPlace) });
   const q = priceStoreDelivery({
     rule: rule.value,
     merchantFee: input.merchantFee,
@@ -65,7 +78,7 @@ export async function quoteStoreDelivery(input: {
     applied.fare_formula = p.fare_formula.overrideId;
     applied.dropoff_surcharge = surchargeRule.overrideId;
   }
-  return { ...q, configuredMode, applied };
+  return { ...q, configuredMode, applied, ...limit };
 }
 
 /** The configured delivery mode of several stores (customer-facing store payloads), one cache read each. */
