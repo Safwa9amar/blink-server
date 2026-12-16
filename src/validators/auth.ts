@@ -58,8 +58,8 @@ export const updateProfileSchema = z.object({
   last_name: z.string().min(1).optional(),
   middle_name: z.string().optional(),
   email: z.string().email().optional(),
-  // International format, e.g. +213555123456. Unique across users — a duplicate
-  // surfaces as a 400 from the DB.
+  // Only the number already saved is accepted (older apps always send it): a
+  // different one is a 400 phone_verification_required, see /auth/phone/change/*.
   phone_number: z
     .string()
     .regex(/^\+\d{9,15}$/, "Phone must be in international format (e.g. +213XXXXXXXXX)")
@@ -140,6 +140,20 @@ export const registerPhoneSchema = z
 export const linkPhoneSchema = z
   .object({ phone_token: z.string().min(1) })
   .openapi("LinkPhoneBody");
+
+/** POST /auth/phone/change/send — the new number, which gets the code. */
+export const changePhoneSendSchema = z
+  .object({ phone_number: sendOtpSchema.shape.phone_number })
+  .openapi("ChangePhoneSendBody");
+
+/** POST /auth/phone/change/verify — the code, plus the Blink PIN when the account has one. */
+export const changePhoneVerifySchema = z
+  .object({
+    phone_number: sendOtpSchema.shape.phone_number,
+    otp: z.string().regex(/^\d{6}$/, "OTP must be 6 digits"),
+    pin: z.string().regex(/^\d{4}$/, "PIN must be 4 digits").optional(),
+  })
+  .openapi("ChangePhoneVerifyBody");
 
 /** GET /auth/email-available — the address typed on the sign-up details form. */
 export const emailAvailableQuerySchema = z.object({
@@ -273,6 +287,13 @@ export const CustomerProfileSchema = rowSchema(customerProfiles, "CustomerProfil
 export const MessageResponse = z
   .object({ message: z.string() })
   .openapi("AuthMessageResponse");
+
+export const ChangePhoneSendResponse = z
+  .object({
+    message: z.string(),
+    pin_required: z.boolean().openapi({ description: "The account has a Blink PIN: verify needs it too" }),
+  })
+  .openapi("ChangePhoneSendResponse");
 
 export const EmailAvailableResponse = z
   .object({ available: z.boolean() })

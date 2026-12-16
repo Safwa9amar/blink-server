@@ -327,111 +327,39 @@
           "phone_token"
         ]
       },
-      "SocialSyncBody": {
-        "type": "object",
-        "properties": {
-          "role": {
-            "type": "string"
-          }
-        }
-      },
-      "SessionTokens": {
-        "type": "object",
-        "properties": {
-          "access_token": {
-            "type": "string"
-          },
-          "refresh_token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "access_token",
-          "refresh_token"
-        ]
-      },
-      "RefreshTokenBody": {
-        "type": "object",
-        "properties": {
-          "refresh_token": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "refresh_token"
-        ]
-      },
-      "SelectRoleResponse": {
+      "ChangePhoneSendResponse": {
         "type": "object",
         "properties": {
           "message": {
             "type": "string"
           },
-          "role": {
-            "type": "string",
-            "enum": [
-              "customer",
-              "rider",
-              "merchant",
-              "agent"
-            ]
+          "pin_required": {
+            "type": "boolean",
+            "description": "The account has a Blink PIN: verify needs it too"
           }
         },
         "required": [
           "message",
-          "role"
+          "pin_required"
         ]
       },
-      "SelectRoleBody": {
+      "ChangePhoneSendBody": {
         "type": "object",
         "properties": {
-          "role": {
+          "phone_number": {
             "type": "string",
-            "enum": [
-              "customer",
-              "rider",
-              "merchant",
-              "agent"
-            ]
+            "pattern": "^\\+\\d{9,15}$"
           }
         },
         "required": [
-          "role"
+          "phone_number"
         ]
       },
-      "AuthProfileResponse": {
+      "AuthUserResponse": {
         "type": "object",
         "properties": {
           "user": {
             "$ref": "#/components/schemas/User"
-          },
-          "rider_profile": {
-            "$ref": "#/components/schemas/RiderProfile"
-          },
-          "vehicle": {
-            "$ref": "#/components/schemas/Vehicle"
-          },
-          "shop": {
-            "$ref": "#/components/schemas/AgentShop"
-          },
-          "agent_profile": {
-            "$ref": "#/components/schemas/AgentProfile"
-          },
-          "merchant_profile": {
-            "$ref": "#/components/schemas/MerchantProfile"
-          },
-          "customer_profile": {
-            "$ref": "#/components/schemas/CustomerProfile"
-          },
-          "rider_verification_status": {
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/RiderVerificationStatus"
-              },
-              {
-                "nullable": true
-              }
-            ]
           }
         },
         "required": [
@@ -573,6 +501,163 @@
           "pin_last_attempt_at",
           "created_at",
           "updated_at"
+        ]
+      },
+      "PinError": {
+        "type": "object",
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string",
+            "enum": [
+              "pin_locked",
+              "wallet_frozen",
+              "pin_reset_required"
+            ]
+          },
+          "retry_after": {
+            "type": "number"
+          },
+          "attempts_left": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "error"
+        ]
+      },
+      "ChangePhoneVerifyBody": {
+        "type": "object",
+        "properties": {
+          "phone_number": {
+            "type": "string",
+            "pattern": "^\\+\\d{9,15}$"
+          },
+          "otp": {
+            "type": "string",
+            "pattern": "^\\d{6}$"
+          },
+          "pin": {
+            "type": "string",
+            "pattern": "^\\d{4}$"
+          }
+        },
+        "required": [
+          "phone_number",
+          "otp"
+        ]
+      },
+      "SocialSyncBody": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string"
+          }
+        }
+      },
+      "SessionTokens": {
+        "type": "object",
+        "properties": {
+          "access_token": {
+            "type": "string"
+          },
+          "refresh_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "access_token",
+          "refresh_token"
+        ]
+      },
+      "RefreshTokenBody": {
+        "type": "object",
+        "properties": {
+          "refresh_token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "refresh_token"
+        ]
+      },
+      "SelectRoleResponse": {
+        "type": "object",
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "rider",
+              "merchant",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "message",
+          "role"
+        ]
+      },
+      "SelectRoleBody": {
+        "type": "object",
+        "properties": {
+          "role": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "rider",
+              "merchant",
+              "agent"
+            ]
+          }
+        },
+        "required": [
+          "role"
+        ]
+      },
+      "AuthProfileResponse": {
+        "type": "object",
+        "properties": {
+          "user": {
+            "$ref": "#/components/schemas/User"
+          },
+          "rider_profile": {
+            "$ref": "#/components/schemas/RiderProfile"
+          },
+          "vehicle": {
+            "$ref": "#/components/schemas/Vehicle"
+          },
+          "shop": {
+            "$ref": "#/components/schemas/AgentShop"
+          },
+          "agent_profile": {
+            "$ref": "#/components/schemas/AgentProfile"
+          },
+          "merchant_profile": {
+            "$ref": "#/components/schemas/MerchantProfile"
+          },
+          "customer_profile": {
+            "$ref": "#/components/schemas/CustomerProfile"
+          },
+          "rider_verification_status": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/RiderVerificationStatus"
+              },
+              {
+                "nullable": true
+              }
+            ]
+          }
+        },
+        "required": [
+          "user"
         ]
       },
       "RiderProfile": {
@@ -1198,17 +1283,6 @@
           "role"
         ]
       },
-      "AuthUserResponse": {
-        "type": "object",
-        "properties": {
-          "user": {
-            "$ref": "#/components/schemas/User"
-          }
-        },
-        "required": [
-          "user"
-        ]
-      },
       "UpdateAuthProfileBody": {
         "type": "object",
         "properties": {
@@ -1326,31 +1400,6 @@
         },
         "required": [
           "otp"
-        ]
-      },
-      "PinError": {
-        "type": "object",
-        "properties": {
-          "error": {
-            "type": "string"
-          },
-          "code": {
-            "type": "string",
-            "enum": [
-              "pin_locked",
-              "wallet_frozen",
-              "pin_reset_required"
-            ]
-          },
-          "retry_after": {
-            "type": "number"
-          },
-          "attempts_left": {
-            "type": "number"
-          }
-        },
-        "required": [
-          "error"
         ]
       },
       "SetupPinBody": {
@@ -35344,6 +35393,188 @@
         }
       }
     },
+    "/auth/phone/change/send": {
+      "post": {
+        "operationId": "sendPhoneChangeOtp",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePhoneSendBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChangePhoneSendResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number is another account's or a business number (code: phone_in_use)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Supabase unreachable — safe to retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/phone/change/verify": {
+      "post": {
+        "operationId": "verifyPhoneChange",
+        "tags": [
+          "auth"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "description": "OK",
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePhoneVerifyBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthUserResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Wrong or expired code (code: invalid_code), or the PIN is missing (code: pin_required)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Wrong PIN, or pin_locked (with retry_after seconds) after 5 wrong tries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PinError"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The number is another account's or a business number (code: phone_in_use)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Supabase unreachable — safe to retry",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/auth/google": {
       "post": {
         "operationId": "syncGoogleUser",
@@ -35819,7 +36050,7 @@
             }
           },
           "400": {
-            "description": "Bad request",
+            "description": "Bad request (code: phone_verification_required when the body carries a different phone number)",
             "content": {
               "application/json": {
                 "schema": {
