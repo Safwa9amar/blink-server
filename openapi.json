@@ -627,6 +627,10 @@
           "user": {
             "$ref": "#/components/schemas/User"
           },
+          "has_pin": {
+            "type": "boolean",
+            "description": "The account has a Blink PIN (ask for it instead of creating one)"
+          },
           "rider_profile": {
             "$ref": "#/components/schemas/RiderProfile"
           },
@@ -657,7 +661,8 @@
           }
         },
         "required": [
-          "user"
+          "user",
+          "has_pin"
         ]
       },
       "RiderProfile": {

@@ -64,6 +64,8 @@ export async function authProfilePayload(user: UserRow) {
 
   return {
     user: { ...publicUser(user), granted_roles: normalizeGranted(user.granted_roles, user.role) },
+    // The PIN itself never leaves the server: a new phone only learns that one exists.
+    has_pin: !!user.pin_hash,
     ...roleData,
   };
 }

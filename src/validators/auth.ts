@@ -333,6 +333,7 @@ export const AuthUserResponse = z.object({ user: UserSchema }).openapi("AuthUser
 export const AuthProfileResponse = z
   .object({
     user: UserSchema,
+    has_pin: z.boolean().openapi({ description: "The account has a Blink PIN (ask for it instead of creating one)" }),
     rider_profile: RiderProfileSchema.nullable().optional(),
     vehicle: VehicleSchema.nullable().optional(),
     shop: AgentShopSchema.nullable().optional(),
