@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { describe, it } from "node:test";
+import { withExtraEntries } from "./blink-cash-admin";
 import { openingAmount, postedFingerprint } from "./wallet-backfill";
 import { walletError, walletErrorCode, walletErrorExtras, WALLET_ERROR_CODES, WALLET_ERROR_HTTP } from "./wallet";
 
@@ -62,6 +63,29 @@ describe("walletError → HTTP", () => {
       code: "expired",
     });
     assert.equal(walletError({ message: "boom", code: "XX000" }), null);
+  });
+});
+
+describe("withExtraEntries (rider wallet before its backfill)", () => {
+  it("shows a staff credit on a wallet with no other activity", () => {
+    const empty = { total: 0, available: 0, pending: 0, currency: "DZD" };
+    assert.deepEqual(withExtraEntries(empty, [{ kind: "adjustment", amount: "5000.00" }]), { ...empty, total: 5000, available: 5000 });
+    assert.deepEqual(withExtraEntries(empty, []), empty);
+  });
+
+  it("equals the ledger balance the backfill produces, and keeps the pending hold", () => {
+    const entries = [
+      { kind: "deposit", amount: 1000 },
+      { kind: "trip", amount: -7 },
+      { kind: "adjustment", amount: -200 },
+      { kind: "offer_bonus", amount: 100 },
+      { kind: "reversal", amount: -100, idempotency_key: "reverse-bonus:x" },
+      { kind: "reversal", amount: -1000, idempotency_key: "reverse:x" },
+    ];
+    const shown = withExtraEntries({ total: 4000, available: 3500, pending: 500 }, entries);
+    const posted = entries.reduce((n, e) => n + e.amount, 0);
+    assert.equal(shown.total, openingAmount(4000, entries) + posted);
+    assert.deepEqual(shown, { total: 3800, available: 3300, pending: 500 });
   });
 });
 

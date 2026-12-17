@@ -26,6 +26,15 @@ export function extraEntriesTotal(entries: readonly LedgerEntryLite[]): number {
   return round2(t);
 }
 
+/**
+ * A derived rider balance plus the extra entries its ledger holds: what the
+ * wallet shows before its backfill, and exactly its balance after it.
+ */
+export function withExtraEntries<W extends { total: number; available: number }>(derived: W, entries: readonly LedgerEntryLite[]): W {
+  const extras = extraEntriesTotal(entries);
+  return { ...derived, total: round2(derived.total + extras), available: round2(derived.available + extras) };
+}
+
 export type WalletReconciliation = { ledger: number; expected: number; diff: number; drift: boolean };
 
 /** ledger.balance vs riderWalletDerived().total + Σ(adjustment, offer_bonus). */

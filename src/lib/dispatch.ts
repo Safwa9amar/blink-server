@@ -17,6 +17,7 @@ import { rideOf, ridePassenger } from "./ride";
 import { heldSinceIso, requestFields } from "./rider-offer";
 import { supabaseAdmin } from "./supabase";
 import { fetchAllRows } from "./agent-finance";
+import { withExtraEntries, type LedgerEntryLite } from "./blink-cash-admin";
 import { cashToCollect, jobPaymentMethod } from "./order-payments";
 import { customerLedgerWallet, ledgerWallet, merchantLedgerWallet } from "./wallet";
 import type { WalletRole } from "./blink-cash-role";
@@ -692,10 +693,31 @@ export async function releaseRiderRequests(riderId: string, opts: { keepOrderId?
 /**
  * The rider's Blink Cash balance: the ledger (blink_wallets) once their wallet
  * was backfilled, otherwise derived from transactions, trips and challenge
- * rewards (riderWalletDerived).
+ * rewards (riderWalletDerived) plus the staff adjustments and deposit bonuses,
+ * which exist only in the ledger.
  */
 export async function riderWallet(riderId: string) {
-  return (await ledgerWallet(riderId)) ?? (await riderWalletDerived(riderId));
+  const ledger = await ledgerWallet(riderId);
+  if (ledger) return ledger;
+  const [derived, extras] = await Promise.all([riderWalletDerived(riderId), riderExtraEntries(riderId)]);
+  return withExtraEntries(derived, extras);
+}
+
+/** The rider wallet's entries of the kinds the derived balance can't see (isExtraEntry picks the bonus reversals). */
+async function riderExtraEntries(riderId: string): Promise<LedgerEntryLite[]> {
+  const { data: wallet, error } = await supabaseAdmin.from("blink_wallets").select("id").eq("user_id", riderId).eq("role", "rider").maybeSingle();
+  // Never hide a credit because a read failed.
+  if (error) throw new Error(`[wallet] rider wallet read failed: ${error.message}`);
+  if (!wallet?.id) return [];
+  return fetchAllRows<LedgerEntryLite>((from, to) =>
+    supabaseAdmin
+      .from("blink_wallet_entries")
+      .select("kind, amount, idempotency_key")
+      .eq("wallet_id", wallet.id)
+      .in("kind", ["adjustment", "offer_bonus", "reversal"])
+      .order("id")
+      .range(from, to) as any
+  );
 }
 
 /** The Blink Cash balance of the wallet an active role owns: a rider's (above), a customer's or a merchant's (ledger only). */
