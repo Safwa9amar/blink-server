@@ -1,12 +1,13 @@
-// Multi-store checkout: a store that never answers its order must not hold
-// back the whole checkout. After BUNDLE_STORE_TIMEOUT_MS the order goes to a
-// Blink shopper, exactly like a `too_busy` rejection. This is driven by
-// POST /cron/bundle-timeouts every minute.
+// A store that never answers its order must not hold the customer hostage.
+// After BUNDLE_STORE_TIMEOUT_MS the order goes to a Blink shopper, exactly like
+// a `too_busy` rejection — for a checkout member or a single-store order.
+// Driven by POST /cron/bundle-timeouts every minute (and by pg_cron).
 import { SHOPPER_HANDOVER_PATCH, shopperHandoverCopy } from "../routes/merchant/orders-shared";
 import { orderRef } from "../routes/merchant/shared";
-import { BUNDLE_STORE_TIMEOUT_MS, isStoreTimedOut } from "./bundle";
+import { BUNDLE_STORE_TIMEOUT_MS } from "./bundle";
 import { createNotification } from "./notifications";
 import { pushNewOffer } from "./offer-push";
+import { isStorePendingTimeout } from "./store-timeouts";
 import { supabaseAdmin } from "./supabase";
 
 export async function processBundleTimeouts(now = Date.now()) {
@@ -14,7 +15,6 @@ export async function processBundleTimeouts(now = Date.now()) {
   const { data, error } = await supabaseAdmin
     .from("orders")
     .select("id, customer_id, store_name, checkout_id, merchant_status, status, created_at, store:stores(owner_id)")
-    .not("checkout_id", "is", null)
     .eq("merchant_status", "pending")
     // A canceled order keeps merchant_status `pending`. Only live orders are handed over.
     .eq("status", "processing")
@@ -22,7 +22,7 @@ export async function processBundleTimeouts(now = Date.now()) {
     .limit(200);
   if (error) return { checked: 0, converted: 0, error: error.message };
 
-  const due = (data ?? []).filter((o) => isStoreTimedOut(o, now));
+  const due = (data ?? []).filter((o) => isStorePendingTimeout(o, now));
   let converted = 0;
   for (const o of due) {
     // Conditional on `pending`: if the merchant answered in the meantime, the merchant wins.
